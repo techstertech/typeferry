@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: validating
 project: typeferry
 project-root: /Users/leonardo/Repositories/typeferry
 created: 2026-12-02
@@ -9,7 +9,14 @@ decision:
 supersedes:
 superseded-by:
 implementation:
-  commits: []
+  commits:
+    - 793b8b3
+    - afdcdf4
+    - 8d095ed
+    - 79a98ab
+    - 7bba851
+    - 753cecd
+    - 935c758
   pull-request:
 ---
 
@@ -941,21 +948,65 @@ typeferry-ts/src/workos/
 
 ## Execution checklist
 
-- [ ] Verify exact installed `@workos-inc/node` v12 API and TypeScript types (`loadSealedSession`, `authenticate`, `refresh`, `getLogoutUrl`, `webhooks.constructEvent`, and JWT `iat` extraction).
-- [ ] Add optional `peerDependencies`, `peerDependenciesMeta`, `devDependencies`, and subpath `exports` (`./workos/server`, `./workos/react`, `./workos/testing`) in `typeferry-ts/package.json` via npm.
-- [ ] Write unit tests first for `createFakeWorkOS()`, cookies, signed state, `returnTo` validation, bounded `revocation-store.ts`, RBAC decorators/middleware (including `@Public()` and `node.isServer` fail-closed behavior), channel/event helpers, single-flight refresh, and webhook eviction.
-- [ ] Implement `typeferry-ts/src/workos/shared/`, `typeferry-ts/src/workos/testing/`, and `typeferry-ts/src/workos/server/` (including `revocation-store.ts`).
-- [ ] Write and pass Tier 2 (`workos.integration.spec.ts` with `createFakeWorkOS()`) and Tier 3 (`workos-sdk.integration.spec.ts` with real `@workos-inc/node` against the local `RS256` HTTP harness) integration tests covering login, callback, cookie auth, refresh serialization, org switch, RBAC, org channels, `revalidateOnDelivery`, `server.static(..., true)` route ordering, and webhook revocation blocking 500 ms auto-reconnect bypass.
-- [ ] Write jsdom unit tests first (covering `onBeforeReconnect` terminal `401` handling, `ClientEvents.INITIALIZED` mid-session eviction recovery, `switchOrganization` reconnect, and `logout()` close-before-navigate), then implement `typeferry-ts/src/workos/react/` (`<WorkOSProvider>`, `useWorkOSSession`, `useWorkOSPermissions`).
-- [ ] Verify build output (`dist/workos/*`), ESM specifier rewriting (`scripts/prepare-dist.mjs`), zero Node imports in `dist/workos/react/`, and packed consumer compatibility (including `typeferry/workos/testing`) without `@workos-inc/node`.
-- [ ] Write `docs/typescript/workos.md` (including `@workos/emulate` guidance) and update `docs/typescript/authentication.md` and `docs/README.md`.
-- [ ] Run full verification suite (`lint`, `typecheck`, `test:unit`, `test:integration`, `test:browser`, `build`, `npm pack --dry-run`), record verification results, and update spec status.
+- [x] Verify exact installed `@workos-inc/node` v12 API and TypeScript types (`loadSealedSession`, `authenticate`, `refresh`, `getLogoutUrl`, `webhooks.constructEvent`, and JWT `iat` extraction).
+- [x] Add optional `peerDependencies`, `peerDependenciesMeta`, `devDependencies`, and subpath `exports` (`./workos/server`, `./workos/react`, `./workos/testing`) in `typeferry-ts/package.json` via npm.
+- [x] Write unit tests first for `createFakeWorkOS()`, cookies, signed state, `returnTo` validation, bounded `revocation-store.ts`, RBAC decorators/middleware (including `@Public()` and `node.isServer` fail-closed behavior), channel/event helpers, single-flight refresh, and webhook eviction.
+- [x] Implement `typeferry-ts/src/workos/shared/`, `typeferry-ts/src/workos/testing/`, and `typeferry-ts/src/workos/server/` (including `revocation-store.ts`).
+- [x] Write and pass Tier 2 (`workos.integration.spec.ts` with `createFakeWorkOS()`) and Tier 3 (`workos-sdk.integration.spec.ts` with real `@workos-inc/node` against the local `RS256` HTTP harness) integration tests covering login, callback, cookie auth, refresh serialization, org switch, RBAC, org channels, `revalidateOnDelivery`, `server.static(..., true)` route ordering, and webhook revocation blocking 500 ms auto-reconnect bypass.
+- [x] Write jsdom unit tests first (covering `onBeforeReconnect` terminal `401` handling, `ClientEvents.INITIALIZED` mid-session eviction recovery, `switchOrganization` reconnect, and `logout()` close-before-navigate), then implement `typeferry-ts/src/workos/react/` (`<WorkOSProvider>`, `useWorkOSSession`, `useWorkOSPermissions`).
+- [x] Verify build output (`dist/workos/*`), ESM specifier rewriting (`scripts/prepare-dist.mjs`), zero Node imports in `dist/workos/react/`, Vite browser bundle, and packed consumer compatibility (including `typeferry/workos/testing`) without `@workos-inc/node`.
+- [x] Write `docs/typescript/workos.md` (including `@workos/emulate` guidance) and update `docs/typescript/authentication.md` and `docs/README.md`.
+- [ ] Run full release-gate integration tests with MongoDB and Redis containers active, then promote status to `shipped`.
 
 ## Verification results
 
-Pending implementation approval. Automated CI checks will cover Tier 1 unit
-and jsdom tests, Tier 2 `Server` + `Client` integration tests via
-`createFakeWorkOS()`, and Tier 3 real `@workos-inc/node` integration tests
-against the local `RS256` HTTP harness; live WorkOS AuthKit dashboard, SSO, and
-cloud webhook delivery checks will be disclosed separately as operator-run
-external checks.
+Executed on Mac Studio with pinned Node.js `24.19.0` and npm `11.17.0` from `typeferry-ts/`:
+
+```sh
+npm run lint
+npm run typecheck
+npm run build
+npm pack --dry-run --json
+npm audit --audit-level=low
+npm run test:unit
+npm run test:integration
+npm run test:browser
+npm run verify:consumer
+```
+
+Summary of executed checks:
+
+- `npm run lint`: passed (0 errors, 0 warnings).
+- `npm run typecheck`: passed (`tsc --noEmit`, strict mode, 0 errors).
+- `npm run build`: passed; emitted 45 files under `dist/workos/{shared,server,react,testing}`.
+- `npm pack --dry-run --json`: passed (625 total files, 45 `dist/workos/*` files).
+- `npm audit --audit-level=low`: passed (0 vulnerabilities; remediated 5 pre-existing transitive advisories including `tar@^8.0.5` override).
+- `npm run test:unit`: passed — 150/150 test files, 1,898/1,898 tests (including 28 new WorkOS unit tests across `fake-workos`, `cookies`, `revocation-store`, `rbac`, `channels`, `plugin`, and `workos-react`).
+- `npm run test:browser`: passed — 5/5 Playwright Chromium files, 25/25 tests.
+- `npm run test:integration`: 9/17 files passed (including `workos.integration.spec.ts` 3/3 and `workos-sdk.integration.spec.ts` 1/1); 8/17 files timed out/failed solely because local MongoDB (6 files) and Redis (2 files: `redis.integration.spec.ts`, Redis block of `event-delivery.integration.spec.ts`) services were not running.
+- `npm run verify:consumer`: passed on packed tarball without `@workos-inc/node`.
+- Packed WorkOS consumer smoke test without `@workos-inc/node`: passed (`typeferry/workos/testing` and `typeferry/workos/server` imported and executed cleanly).
+- Vite browser bundle verification of `dist/workos/react/index.js`: passed (`bundle.mjs`, 9,562 bytes, zero Node or `@workos-inc/node` references).
+
+### Acceptance criteria sign-off
+
+| ID | Status | Evidence |
+| --- | --- | --- |
+| A1 | passed | `typecheck`, `build`, `npm pack --dry-run`, `verify:consumer`, and packed WorkOS consumer smoke without `@workos-inc/node`. |
+| A2 | passed | Static import check in `workos-react.unit.spec.tsx`, grep check on `dist/workos/react/`, and Vite browser bundle check (`bundle.mjs`). |
+| A3 | passed | `cookies.unit.spec.ts` (4/4) and `workos.integration.spec.ts` login/callback CSRF + open-redirect + `no-store` tests. |
+| A4 | passed | `workos.integration.spec.ts` HTTP RPC + WS cookie auth + `?token=` rejection tests. |
+| A5 | passed | `plugin.unit.spec.ts` 5-way concurrent HTTP refresh (`refreshCallCount === 1`) and WS upgrade (`refreshCallCount === 0`). |
+| A6 | passed | `workos.integration.spec.ts` Origin `403`, Zod validation, symmetric logout clear, and org-switch WS channel re-authorization. |
+| A7 | passed | `rbac.unit.spec.ts` (3/3) and `workos.integration.spec.ts` stacked `@RequireOrg` + `@Schema` + `@RequirePermission` + `@Use` + `getCurrentWorkOSContext()`. |
+| A8 | passed | `channels.unit.spec.ts` (2/2) and `workos.integration.spec.ts` org channel isolation + `requireEventPermission` + `revalidateOnDelivery: true`. |
+| A9 | passed | `workos.integration.spec.ts` and `workos-sdk.integration.spec.ts`: invalid signature `400`, no-Origin acceptance, idempotency, `revocationStore` update blocking immediate WS reconnect with unexpired JWT, role refresh rotation, and `onRevocation` fan-out hook. |
+| A10 | passed | `workos-react.unit.spec.tsx` (5/5): mount hydration, `onBeforeReconnect` terminal `401` non-retry + wake claim-change re-init, `ClientEvents.INITIALIZED` eviction recovery, `switchOrganization` + `BroadcastChannel`, and `logout()` close-before-navigate. |
+| A11 | partial (skipped external services) | `lint`, `typecheck`, `test:unit` (1,898/1,898), `test:browser` (25/25), and all 9 non-DB integration files passed; 6 MongoDB and 2 Redis integration files skipped/failed because local MongoDB and Redis containers were not started. |
+| A12 | passed | `docs/typescript/workos.md`, `docs/typescript/authentication.md`, and `docs/README.md` audited against emitted `dist/workos/*` exports. |
+| A13 | passed | `fake-workos.unit.spec.ts` (6/6) and packed consumer smoke without `@workos-inc/node`. |
+| A14 | passed | `workos-sdk.integration.spec.ts` (1/1) exercising real `@workos-inc/node` v12.4.1 (`iron-webcrypto`, `RS256` JWKS, refresh rotation, `getLogoutUrl`, HMAC-SHA256 `webhooks.constructEvent`) against local HTTP harness. |
+
+Disclosed external checks not run locally: live WorkOS AuthKit cloud dashboard,
+enterprise SSO/SCIM provider login, cloud webhook delivery, and MongoDB/Redis
+integration containers.
