@@ -79,6 +79,9 @@ failure modes:
   `session.authenticate`, `session.refresh`, `session.getLogoutUrl`, and
   `webhooks.constructEvent` (specifically whether `constructEvent` accepts a
   raw payload string or a parsed JSON object in v12).
+- Also verify how JWT `iat` (issued-at timestamp) is obtained from
+  `session.authenticate()` (either directly from the result or decoded from its
+  verified `accessToken`) for organization-membership staleness comparison.
 
 ## Scope and non-goals
 
@@ -234,6 +237,23 @@ export interface WorkOSCookieOptions {
   readonly domain?: string
 }
 
+export interface WorkOSRevocationStore {
+  /** Records a revoked session ID until its sealed cookie JWT can no longer authenticate. */
+  markSessionRevoked(sessionId: string, ttlMs: number): void | Promise<void>
+  isSessionRevoked(sessionId: string): boolean | Promise<boolean>
+  /** Records an organization membership change timestamp (ms) for staleness comparison against JWT `iat`. */
+  markOrgMemberInvalidated(
+    userId: string,
+    organizationId: string,
+    invalidatedAtMs: number,
+    ttlMs: number,
+  ): void | Promise<void>
+  getOrgMemberInvalidatedAt(
+    userId: string,
+    organizationId: string,
+  ): number | null | Promise<number | null>
+}
+
 export interface WorkOSRevocationEvent {
   readonly type:
     | 'session.revoked'
@@ -255,7 +275,7 @@ export interface WorkOSWebhookOptions {
   readonly markEventProcessed?: (eventId: string) => void | Promise<void>
   /**
    * Optional multi-instance fan-out or external revocation store update.
-   * Called after local eviction on webhook revocation and logout.
+   * Called after local revocation store update and socket eviction on webhook revocation and logout.
    */
   readonly onRevocation?: (event: WorkOSRevocationEvent) => void | Promise<void>
   /** Optional observer for any signature-verified WorkOS webhook event. */
@@ -287,14 +307,25 @@ export interface WorkOSPluginOptions {
    * `createOrgChannelAuthorizer()` during `attach(server)`.
    */
   readonly orgChannelAuthorization?: boolean | OrgChannelAuthorizerOptions
+  /**
+   * Bounded TTL store tracking revoked sessions and invalidated org memberships.
+   * Defaults to a built-in bounded in-memory TTL store for single-instance servers.
+   * Provide a shared store (e.g. Redis) for multi-instance deployments.
+   */
+  readonly revocationStore?: WorkOSRevocationStore
+  /** TTL (ms) for entries written to `revocationStore`. Default: `15 * 60 * 1000` (15 minutes). */
+  readonly revocationTtlMs?: number
   /** Optional live revocation check invoked during HTTP auth and WS handshake. */
   readonly isSessionRevoked?: (
     context: WorkOSAuthContext,
   ) => boolean | Promise<boolean>
-  /** Optional hook to enrich or reject login after code exchange (e.g. local user upsert). */
+  /**
+   * Optional hook to validate or reject login after code exchange (e.g. local user upsert).
+   * Returning `false` or throwing rejects login; context enrichment belongs exclusively in `enrichContext`.
+   */
   readonly onLogin?: (
     context: WorkOSAuthContext,
-  ) => Record<string, unknown> | void | false | Promise<Record<string, unknown> | void | false>
+  ) => void | false | Promise<void | false>
   /** Optional hook to enrich `ClientNode.context` on every authenticated request/handshake. */
   readonly enrichContext?: (
     context: WorkOSAuthContext,
@@ -336,10 +367,14 @@ Startup validation invariants:
   - `redirectUri` is not a valid `http:` or `https:` URL
   - `routePrefix` does not start with `/` or ends with `/`
   - `defaultReturnTo` fails relative-path validation
+  - `revocationTtlMs` is provided and is not a positive finite number
   - `webhooks` is provided with an empty `secret`
 - `wsOptions.allowQueryToken` MUST always be `false`.
 - `attach(server)` MUST reject being called more than once for the same plugin
   instance.
+- Applications MUST call `workos.attach(server)` before
+  `server.static(..., true)` so Hono's `GET *` SPA catch-all does not
+  intercept `<routePrefix>/*`.
 
 ### 4. HTTP BFF route contracts
 
@@ -349,11 +384,11 @@ All BFF responses MUST include `Cache-Control: no-store` and `Pragma: no-cache`.
 |---|---|---|---|
 | `<prefix>/login` | `GET` | Validates `returnTo` as safe relative path | Generates 256-bit CSPRNG `state`, stores HMAC-signed `{ state, returnTo, exp }` in `stateCookieName` (`HttpOnly`, `SameSite=Lax`, `Path=<prefix>`, `Max-Age=600`), redirects `302` to WorkOS authorization URL. |
 | `<prefix>/callback` | `GET` | Verifies HMAC signature, expiry, and constant-time `state` match; clears state cookie immediately | Rejects missing `code` or `error` query (`400`, no secret reflection). Exchanges `code` via `authenticateWithCode({ ..., session: { sealSession: true, cookiePassword } })`. Runs `onLogin` if configured (failing closed with `403` and no cookie if `false` or throws). Sets `wos-session` cookie and redirects `302` to verified `returnTo`. |
-| `<prefix>/session` | `GET` | Cookie-only read | Unseals `wos-session`. Calls `session.authenticate()`. If JWT expired, runs single-flight `session.refresh()` and emits rotated `Set-Cookie`. Checks `isSessionRevoked`. Returns `200` `{ authenticated: true, session }` or `200` `{ authenticated: false, session: null }` (clearing invalid/revoked cookie). |
+| `<prefix>/session` | `GET` | Cookie-only read | Unseals `wos-session`. Calls `session.authenticate()`. Checks `revocationStore` (if session revoked, clears cookie and returns unauthenticated; if org membership was invalidated at or after JWT `iat`, runs single-flight `session.refresh()`). If JWT expired, runs single-flight `session.refresh()` and emits rotated `Set-Cookie`. Checks `isSessionRevoked`. Returns `200` `{ authenticated: true, session }` or `200` `{ authenticated: false, session: null }` (clearing invalid/revoked cookie). |
 | `<prefix>/refresh` | `POST` | Strict `Origin` check against `allowedOrigins` | Runs single-flight `session.refresh()`. On success, emits rotated `Set-Cookie` and returns `200` `{ authenticated: true, session }`. On failure or missing cookie, clears cookie and returns `401` `{ authenticated: false, session: null }`. |
 | `<prefix>/switch-organization` | `POST` | Strict `Origin` check; Zod body `{ organizationId: z.string().min(1) }` | Runs single-flight `session.refresh({ organizationId })`. On success, emits rotated `Set-Cookie` and returns `200` `{ authenticated: true, session }`. On failure, does NOT clear an otherwise valid session unless WorkOS reports invalid/revoked refresh token; returns `403` or `401`. |
-| `<prefix>/logout` | `POST` | Strict `Origin` check; optional JSON `{ returnTo?: string }` (validated relative path) | Unseals cookie if present, calls `session.getLogoutUrl(...)`, evicts local WebSocket(s) for that `sessionId` (and triggers `onRevocation`), clears `wos-session` cookie symmetrically, returns `200` `{ logoutUrl: string \| null }`. Never fails with `500` when cookie is already missing/expired. |
-| `<prefix>/webhook` | `POST` | Signature check on `workos-signature` header via `workos.webhooks.constructEvent` | Mounted only when `webhooks` is configured. Reads raw body once before parsing. Rejects missing/invalid signature with `400`. Checks `hasProcessedEvent(event.id)`. Handles revocation events, invokes `onRevocation` and `onEvent`, calls `markEventProcessed(event.id)`, returns `200` `{ received: true }`. |
+| `<prefix>/logout` | `POST` | Strict `Origin` check; optional JSON `{ returnTo?: string }` (validated relative path) | Unseals cookie if present, records `markSessionRevoked(sessionId, revocationTtlMs)` in `revocationStore`, calls `session.getLogoutUrl(...)`, evicts local WebSocket(s) for that `sessionId` (and triggers `onRevocation`), clears `wos-session` cookie symmetrically, returns `200` `{ logoutUrl: string \| null }`. Never fails with `500` when cookie is already missing/expired. |
+| `<prefix>/webhook` | `POST` | Signature check on `workos-signature` header via `workos.webhooks.constructEvent`; does **not** require an `Origin` header (server-to-server) | Mounted only when `webhooks` is configured. Reads raw body once before parsing. Rejects missing/invalid signature with `400`. Checks `hasProcessedEvent(event.id)`. Updates `revocationStore` before evicting local sockets, invokes `onRevocation` and `onEvent`, calls `markEventProcessed(event.id)`, returns `200` `{ received: true }`. |
 
 `returnTo` validation invariant:
 
@@ -371,11 +406,18 @@ All BFF responses MUST include `Cache-Control: no-store` and `Pragma: no-cache`.
   - `auth` extracts `wos-session` from `this.req?.headers?.cookie` using
     `getRefreshTokenFromRequest`-equivalent parsing.
   - Calls `session.authenticate()`.
-  - If unauthenticated due to expired JWT and `autoRefreshOnHttpRpc` is `true`
-    and `this.res` is present: runs single-flight `session.refresh()` keyed by
-    `SHA-256(sealedCookie)`. On success, emits rotated `Set-Cookie` via
-    `this.res.setHeader('Set-Cookie', ...)`. On terminal refresh failure, clears
-    the cookie and returns `false`.
+  - Checks `revocationStore.isSessionRevoked(sessionId)`; if revoked, clears the
+    cookie (when `this.res` is present) and returns `false`.
+  - Checks `revocationStore.getOrgMemberInvalidatedAt(userId, organizationId)`:
+    if `jwtIatMs <= invalidatedAtMs`, treats the JWT claims as stale and
+    triggers the single-flight refresh path below (even if the JWT `exp` has not
+    elapsed).
+  - If unauthenticated due to expired JWT (or stale org claims) and
+    `autoRefreshOnHttpRpc` is `true` and `this.res` is present: runs
+    single-flight `session.refresh()` keyed by `SHA-256(sealedCookie)`. On
+    success, emits rotated `Set-Cookie` via `this.res.setHeader('Set-Cookie', ...)`
+    and re-checks `revocationStore`. On terminal refresh failure, clears the
+    cookie and returns `false`.
   - Runs `isSessionRevoked` and `enrichContext` (any `false` or thrown error
     fails closed and returns `false`).
   - Returns `WorkOSAuthContext` (with any `enrichContext` fields merged without
@@ -389,17 +431,31 @@ All BFF responses MUST include `Cache-Control: no-store` and `Pragma: no-cache`.
   - Calls `session.authenticate()` ONLY. **MUST NEVER call `session.refresh()`**
     during WebSocket upgrade because the upgrade path cannot persist rotated
     `Set-Cookie` headers safely.
+  - Checks `revocationStore.isSessionRevoked(sessionId)` and
+    `revocationStore.getOrgMemberInvalidatedAt(userId, organizationId)`. If
+    revoked OR stale (`jwtIatMs <= invalidatedAtMs`), fails closed (`return false`)
+    without calling `session.refresh()`, forcing the React client to refresh via
+    HTTP and reconnect cleanly.
   - Runs `isSessionRevoked` and `enrichContext`; returns `WorkOSAuthContext` or
     `false`.
 
 ### 6. RBAC method decorators, middleware, and context helpers
 
 ```ts
+export interface OrgMatchOptions {
+  /** Error message thrown via `PublicError`. Default: `Errors.METHOD_FORBIDDEN`. */
+  readonly errorMessage?: string
+  /** Permit internal `server.call(...)` invocations (`node.isServer === true`). Default: `false`. */
+  readonly allowServerCalls?: boolean
+}
+
 export interface RoleMatchOptions {
   /** Default: `'any'`. */
   readonly match?: 'any' | 'all'
   /** Error message thrown via `PublicError`. Default: `Errors.METHOD_FORBIDDEN`. */
   readonly errorMessage?: string
+  /** Permit internal `server.call(...)` invocations (`node.isServer === true`). Default: `false`. */
+  readonly allowServerCalls?: boolean
 }
 
 export interface PermissionMatchOptions {
@@ -407,12 +463,14 @@ export interface PermissionMatchOptions {
   readonly match?: 'any' | 'all'
   /** Error message thrown via `PublicError`. Default: `Errors.METHOD_FORBIDDEN`. */
   readonly errorMessage?: string
+  /** Permit internal `server.call(...)` invocations (`node.isServer === true`). Default: `false`. */
+  readonly allowServerCalls?: boolean
 }
 
 export function getWorkOSContext(client: ClientNode): WorkOSAuthContext | null
 export function getCurrentWorkOSContext(): WorkOSAuthContext | null
 
-export function requireOrg(options?: { readonly errorMessage?: string }): MethodMiddleware
+export function requireOrg(options?: OrgMatchOptions): MethodMiddleware
 export function requireRole(
   roles: string | readonly string[],
   options?: RoleMatchOptions,
@@ -422,7 +480,7 @@ export function requirePermission(
   options?: PermissionMatchOptions,
 ): MethodMiddleware
 
-export function RequireOrg(options?: { readonly errorMessage?: string }): MethodDecorator
+export function RequireOrg(options?: OrgMatchOptions): MethodDecorator
 export function RequireRole(
   roles: string | readonly string[],
   options?: RoleMatchOptions,
@@ -439,6 +497,12 @@ Invariants:
   method `protected: true` in decorator metadata AND attach their middleware via
   the same metadata queue used by `@Use(...)` so an omitted `@Protected()` can
   never expose a guarded method anonymously.
+- RBAC middleware MUST check `client.authenticated` at runtime regardless of
+  `meta.protected`, so accidentally combining `@Public()` with `@RequireOrg`,
+  `@RequireRole`, or `@RequirePermission` still fails closed.
+- Internal `server.call(...)` invocations (`node.isServer === true`,
+  `node.authenticated === false`) MUST fail closed by default unless
+  `allowServerCalls: true` is explicitly set.
 - Empty role/permission arrays MUST throw at registration time (fail fast; never
   silently allow everything).
 - Default error is `new PublicError(Errors.METHOD_FORBIDDEN)` so the server does
@@ -522,21 +586,25 @@ Invariants:
 
 Handled WorkOS events:
 
-| WorkOS event | Trigger condition | Local eviction action |
+| WorkOS event | Trigger condition | Revocation store & local eviction action |
 |---|---|---|
-| `session.revoked` | Always | Close active sockets where `node.context.sessionId === data.id` (falling back to `evictUser(data.user_id)` only if `data.id` is absent). |
-| `organization_membership.deleted` | Always | `evictOrganizationMember(data.user_id, data.organization_id)` — closes sockets for `user_id` currently scoped to `organization_id`. |
-| `organization_membership.updated` | `data.status !== 'active'` OR role/permission change (always evict org-scoped sockets so reconnect loads updated RBAC claims) | `evictOrganizationMember(data.user_id, data.organization_id)`. |
+| `session.revoked` | Always | Record `markSessionRevoked(data.id, revocationTtlMs)` (when `data.id` is present), then close active sockets where `node.context.sessionId === data.id` (falling back to `evictUser(data.user_id)` only if `data.id` is absent). |
+| `organization_membership.deleted` | Always | Record `markOrgMemberInvalidated(data.user_id, data.organization_id, nowMs, revocationTtlMs)`, then call `evictOrganizationMember(data.user_id, data.organization_id)` — closes sockets for `user_id` currently scoped to `organization_id`. |
+| `organization_membership.updated` | `data.status !== 'active'` OR role/permission change (always record staleness and evict org-scoped sockets so reconnect refreshes RBAC claims) | Record `markOrgMemberInvalidated(data.user_id, data.organization_id, nowMs, revocationTtlMs)`, then call `evictOrganizationMember(data.user_id, data.organization_id)`. |
 
 Invariants:
 
+- Webhook handling MUST update `revocationStore` **before** calling
+  `evictSession` / `evictOrganizationMember` so `ClientSocket`'s 500 ms
+  auto-reconnect cannot re-authenticate with a still-unexpired sealed cookie JWT.
 - `evictSession`, `evictUser`, and `evictOrganizationMember` MUST snapshot node
   sets before calling `node.close()` (matching `server.disconnectUser` in
   `typeferry-ts/src/server/server.ts`) and return the count of closed sockets.
 - Multi-instance deployments wire `webhooks.onRevocation` to publish a compact
-  revocation message over Redis (or update a shared revocation store checked by
-  `isSessionRevoked` and `validateLiveAccess`), and each peer calls
-  `workos.evictSession` / `workos.evictOrganizationMember` upon receipt.
+  revocation message over Redis (and share a Redis-backed `revocationStore` plus
+  optional `isSessionRevoked` / `validateLiveAccess`), and each peer updates its
+  local sockets via `workos.evictSession` / `workos.evictOrganizationMember`
+  upon receipt.
 
 ### 9. React client contract (`typeferry/workos/react`)
 
@@ -587,16 +655,35 @@ Behavioral invariants:
   and `/session` just rotated it), `<WorkOSProvider>` calls
   `client.setContextAndReInit({})` once so the WebSocket upgrades with the fresh
   cookie.
+- `<WorkOSProvider>` subscribes to `ClientEvents.INITIALIZED`. When the
+  WebSocket finishes initialization unauthenticated (`authenticated === false`)
+  while React session state was authenticated (for example after a webhook
+  evicted the socket for role updates or revocation and `ClientSocket`
+  auto-reconnected), it runs one bounded, cooldown-guarded `refreshSession()`
+  call: on `200`, it updates React session state and calls
+  `client.setContextAndReInit({})`; on `401`, it clears React session state
+  immediately.
 - `<WorkOSProvider>` registers `client.visibilityManager.onBeforeReconnect` to
   call `refreshSession()` serialized under `navigator.locks` (when available) so
   waking tabs rotate expired cookies before opening the WebSocket.
+  `onBeforeReconnect` MUST catch terminal `401` responses, clear local React
+  session state, and resolve cleanly (rejecting only on transient network
+  errors so `VisibilityManager`'s 3-attempt wake retry does not retry revoked
+  sessions). When `POST /refresh` succeeds on wake and `organizationId`, `roles`,
+  or `permissions` changed, it MUST call `client.setContextAndReInit({})` so a
+  surviving socket does not keep stale claims.
 - `switchOrganization(organizationId)` calls `POST <routePrefix>/switch-organization`,
   updates React session state, calls `await client.setContextAndReInit({})` (so
   the WebSocket reconnects with the new org cookie and re-authorizes all channel
   subscriptions), and broadcasts the change across tabs via `BroadcastChannel`.
 - `logout()` calls `POST <routePrefix>/logout`, broadcasts logout across tabs,
-  clears local React session state, retires/re-inits the client socket, and
-  navigates to `logoutUrl` when returned.
+  and clears local React session state. When `logoutUrl` is non-null, it calls
+  `await client.close()` and navigates directly to `logoutUrl` without opening
+  a fresh anonymous socket; only when `logoutUrl` is `null` does it call
+  `client.setContextAndReInit({})`.
+- Applications MUST use `useWorkOSSession().logout()` rather than TypeFerry's
+  built-in `client.logout()` (`rpc:logout`), because WebSocket RPC cannot clear
+  the `HttpOnly` `wos-session` cookie.
 - `useWorkOSPermissions()` is a UI convenience only; the TypeFerry server
   remains the sole authorization authority.
 
@@ -645,6 +732,7 @@ WorkOS (SCIM / Admin Portal)
   |-- POST /oauth/workos/webhook (WorkOS-Signature) ---> Hono route (raw body)
   |                                                       |-- webhooks.constructEvent()
   |                                                       |-- idempotency check
+  |                                                       |-- revocationStore.markSessionRevoked / markOrgMemberInvalidated
   |                                                       |-- evictSession / evictOrganizationMember
   |                                                       |     `-> server.getClientsByUserId -> node.close()
   |                                                       `-- webhooks.onRevocation(event)
@@ -661,12 +749,13 @@ typeferry-ts/src/workos/
     index.ts                  # Public exports for `typeferry/workos/server`
     types.ts                  # WorkOSPluginOptions, WorkOSClientLike, WorkOSAuthContext
     cookies.ts                # Session & signed HMAC state cookie helpers, returnTo validator
+    revocation-store.ts       # WorkOSRevocationStore + bounded in-memory TTL store
     plugin.ts                 # createWorkOSPlugin(), single-flight refresh, WS & HTTP auth
     routes.ts                 # Hono BFF routes (/login, /callback, /session, /refresh, /switch-organization, /logout)
-    webhooks.ts               # Signed webhook route + eviction dispatch
+    webhooks.ts               # Signed webhook route + revocation store + eviction dispatch
     rbac.ts                   # @RequireOrg, @RequireRole, @RequirePermission, middleware, context getters
     channels.ts               # createOrgChannelAuthorizer, requireEventOrg/Role/Permission
-    *.unit.spec.ts            # Unit tests for cookies, RBAC, channels, webhooks, single-flight refresh
+    *.unit.spec.ts            # Unit tests for cookies, revocation store, RBAC, channels, webhooks, single-flight refresh
     workos.integration.spec.ts# Real Hono + WebSocket + TypeFerry Client end-to-end integration tests
   react/
     index.ts                  # Public exports for `typeferry/workos/react`
@@ -718,10 +807,10 @@ typeferry-ts/src/workos/
 | A4 | Authenticated HTTP RPC (`/__h`) and WebSocket upgrade (`/typeferry-ws` with `allowQueryToken: false`) both resolve `WorkOSAuthContext` (`user._id === user.id`) from `wos-session` and reject `?token=` query auth. | Real `Server` + `Client` WebSocket/HTTP integration tests. |
 | A5 | WebSocket upgrade NEVER invokes `session.refresh()`, while concurrent HTTP RPCs or `/refresh` calls with an expired JWT serialize into a single `session.refresh()` call and deliver the rotated `Set-Cookie` to callers. | Concurrency unit + integration tests asserting exact refresh invocation count `=== 1` and cookie rotation. |
 | A6 | `POST /logout`, `POST /refresh`, and `POST /switch-organization` reject missing/disallowed `Origin` headers (`403`), enforce Zod input validation, clear cookies symmetrically on logout, and re-authenticate WebSocket connections under the new `organizationId` after org switch. | Real `Server` + `Client` integration tests including org-switch channel re-authorization. |
-| A7 | `@RequireOrg()`, `@RequireRole()`, and `@RequirePermission()` automatically enforce `protected: true`, compose cleanly with `@Schema(...)` and stacked `@Use(...)` middleware, fail closed with `METHOD_FORBIDDEN`, and expose `getWorkOSContext` / `getCurrentWorkOSContext`. | Focused decorator, middleware, and `TypeFerryAsyncLocalStorage` unit + integration tests. |
+| A7 | `@RequireOrg()`, `@RequireRole()`, and `@RequirePermission()` automatically enforce `protected: true`, compose cleanly with `@Schema(...)` and stacked `@Use(...)` middleware, check `client.authenticated` at runtime (failing closed even if paired with `@Public()`), fail closed on `node.isServer` by default unless `allowServerCalls: true` is set, return `METHOD_FORBIDDEN`, and expose `getWorkOSContext` / `getCurrentWorkOSContext`. | Focused decorator, middleware, and `TypeFerryAsyncLocalStorage` unit + integration tests. |
 | A8 | `createOrgChannelAuthorizer` and `requireEventOrg` / `requireEventRole` / `requireEventPermission` prevent cross-tenant subscriptions, fail closed on predicate errors, and stop live delivery when paired with `revalidateOnDelivery: true`. | Real multi-client WebSocket channel/event integration tests. |
-| A9 | `POST /webhook` rejects invalid `workos-signature` headers (`400`), honors idempotency hooks, disconnects matching local WebSocket sockets on `session.revoked`, `organization_membership.deleted`, and `organization_membership.updated`, and invokes `onRevocation` for cluster fan-out. | Real `Server` + WebSocket integration tests asserting immediate socket closure for affected sessions while leaving unaffected peers connected. |
-| A10 | `<WorkOSProvider>`, `useWorkOSSession()`, and `useWorkOSPermissions()` hydrate session state without exposing tokens, refresh expired sessions before reconnect (`onBeforeReconnect`), reconnect on `switchOrganization`, and sync logout/org-switch across tabs. | jsdom React unit tests with mocked `fetch`, `BroadcastChannel`, `navigator.locks`, and TypeFerry `Client`. |
+| A9 | `POST /webhook` rejects invalid `workos-signature` headers (`400`), accepts server-to-server requests without `Origin`, honors idempotency hooks, updates `revocationStore` before disconnecting local WebSocket sockets on `session.revoked`, `organization_membership.deleted`, and `organization_membership.updated` (blocking 500 ms `ClientSocket` auto-reconnect bypass while the JWT `exp` is unexpired and forcing refresh to updated roles), and invokes `onRevocation` for cluster fan-out. | Real `Server` + WebSocket integration tests asserting immediate socket closure and auto-reconnect rejection/refresh for affected sessions while leaving unaffected peers connected. |
+| A10 | `<WorkOSProvider>`, `useWorkOSSession()`, and `useWorkOSPermissions()` hydrate session state without exposing tokens, resolve cleanly without wake-retrying terminal `401` errors in `onBeforeReconnect` (while re-initializing the socket when wake refresh changes claims), recover mid-session evictions on `ClientEvents.INITIALIZED`, reconnect on `switchOrganization`, close without re-opening an anonymous socket when `logout()` redirects to `logoutUrl`, and sync logout/org-switch across tabs. | jsdom React unit tests with mocked `fetch`, `BroadcastChannel`, `navigator.locks`, and TypeFerry `Client`. |
 | A11 | Existing TypeFerry test suites (`test:unit`, `test:integration`, `test:browser`), lint, and typecheck remain green with zero regressions. | `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`, `npm pack --dry-run`. |
 | A12 | Consumer documentation (`docs/typescript/workos.md`, `docs/typescript/authentication.md`, `docs/README.md`) accurately reflects all exports, options, security requirements, and the 3-layer enterprise RBAC pattern. | Manual doc link and API symbol audit against emitted `.d.ts` files. |
 
@@ -748,12 +837,12 @@ typeferry-ts/src/workos/
 
 ## Execution checklist
 
-- [ ] Verify exact installed `@workos-inc/node` v12 API and TypeScript types (`loadSealedSession`, `authenticate`, `refresh`, `getLogoutUrl`, `webhooks.constructEvent`).
+- [ ] Verify exact installed `@workos-inc/node` v12 API and TypeScript types (`loadSealedSession`, `authenticate`, `refresh`, `getLogoutUrl`, `webhooks.constructEvent`, and JWT `iat` extraction).
 - [ ] Add optional `peerDependencies`, `peerDependenciesMeta`, `devDependencies`, and subpath `exports` (`./workos/server`, `./workos/react`) in `typeferry-ts/package.json` via npm.
-- [ ] Write unit tests first for cookies, signed state, `returnTo` validation, RBAC decorators/middleware, channel/event helpers, single-flight refresh, and webhook eviction.
-- [ ] Implement `typeferry-ts/src/workos/shared/` and `typeferry-ts/src/workos/server/`.
-- [ ] Write and pass real `Server` + `Client` HTTP/WebSocket integration tests covering login, callback, cookie auth, refresh serialization, org switch, RBAC, org channels, `revalidateOnDelivery`, and webhook socket eviction.
-- [ ] Write jsdom unit tests first, then implement `typeferry-ts/src/workos/react/` (`<WorkOSProvider>`, `useWorkOSSession`, `useWorkOSPermissions`).
+- [ ] Write unit tests first for cookies, signed state, `returnTo` validation, bounded `revocation-store.ts`, RBAC decorators/middleware (including `@Public()` and `node.isServer` fail-closed behavior), channel/event helpers, single-flight refresh, and webhook eviction.
+- [ ] Implement `typeferry-ts/src/workos/shared/` and `typeferry-ts/src/workos/server/` (including `revocation-store.ts`).
+- [ ] Write and pass real `Server` + `Client` HTTP/WebSocket integration tests covering login, callback, cookie auth, refresh serialization, org switch, RBAC, org channels, `revalidateOnDelivery`, `server.static(..., true)` route ordering, and webhook revocation blocking 500 ms auto-reconnect bypass.
+- [ ] Write jsdom unit tests first (covering `onBeforeReconnect` terminal `401` handling, `ClientEvents.INITIALIZED` mid-session eviction recovery, `switchOrganization` reconnect, and `logout()` close-before-navigate), then implement `typeferry-ts/src/workos/react/` (`<WorkOSProvider>`, `useWorkOSSession`, `useWorkOSPermissions`).
 - [ ] Verify build output (`dist/workos/*`), ESM specifier rewriting (`scripts/prepare-dist.mjs`), zero Node imports in `dist/workos/react/`, and packed consumer compatibility without `@workos-inc/node`.
 - [ ] Write `docs/typescript/workos.md` and update `docs/typescript/authentication.md` and `docs/README.md`.
 - [ ] Run full verification suite (`lint`, `typecheck`, `test:unit`, `test:integration`, `test:browser`, `build`, `npm pack --dry-run`), record verification results, and update spec status.
