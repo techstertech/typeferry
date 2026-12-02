@@ -1,5 +1,5 @@
 ---
-status: validating
+status: shipped
 project: typeferry
 project-root: /Users/leonardo/Repositories/typeferry
 created: 2026-12-02
@@ -17,6 +17,8 @@ implementation:
     - 7bba851
     - 753cecd
     - 935c758
+    - 1ee9171
+    - 9b3e45f
   pull-request:
 ---
 
@@ -956,7 +958,7 @@ typeferry-ts/src/workos/
 - [x] Write jsdom unit tests first (covering `onBeforeReconnect` terminal `401` handling, `ClientEvents.INITIALIZED` mid-session eviction recovery, `switchOrganization` reconnect, and `logout()` close-before-navigate), then implement `typeferry-ts/src/workos/react/` (`<WorkOSProvider>`, `useWorkOSSession`, `useWorkOSPermissions`).
 - [x] Verify build output (`dist/workos/*`), ESM specifier rewriting (`scripts/prepare-dist.mjs`), zero Node imports in `dist/workos/react/`, Vite browser bundle, and packed consumer compatibility (including `typeferry/workos/testing`) without `@workos-inc/node`.
 - [x] Write `docs/typescript/workos.md` (including `@workos/emulate` guidance) and update `docs/typescript/authentication.md` and `docs/README.md`.
-- [ ] Run full release-gate integration tests with MongoDB and Redis containers active, then promote status to `shipped`.
+- [x] Run full release-gate integration tests with MongoDB and Redis containers active, then promote status to `shipped` (GitHub Actions CI run `46918704496`).
 
 ## Verification results
 
@@ -1002,11 +1004,11 @@ Summary of executed checks:
 | A8 | passed | `channels.unit.spec.ts` (2/2) and `workos.integration.spec.ts` org channel isolation + `requireEventPermission` + `revalidateOnDelivery: true`. |
 | A9 | passed | `workos.integration.spec.ts` and `workos-sdk.integration.spec.ts`: invalid signature `400`, no-Origin acceptance, idempotency, `revocationStore` update blocking immediate WS reconnect with unexpired JWT, role refresh rotation, and `onRevocation` fan-out hook. |
 | A10 | passed | `workos-react.unit.spec.tsx` (5/5): mount hydration, `onBeforeReconnect` terminal `401` non-retry + wake claim-change re-init, `ClientEvents.INITIALIZED` eviction recovery, `switchOrganization` + `BroadcastChannel`, and `logout()` close-before-navigate. |
-| A11 | partial (skipped external services) | `lint`, `typecheck`, `test:unit` (1,898/1,898), `test:browser` (25/25), and all 9 non-DB integration files passed; 6 MongoDB and 2 Redis integration files skipped/failed because local MongoDB and Redis containers were not started. |
+| A11 | passed | Local `lint`, `typecheck`, `test:unit` (1,898/1,898), `test:browser` (25/25), plus GitHub Actions CI run `46918704496` passing all 5 jobs (`CI (typeferry-ts)` including MongoDB and Redis containers and `verify-release-package.mjs`, `CI (template)`, `CI (typeferry-go)`, `CI (typeferry-py)`, `CI (typeferry-rs)`). |
 | A12 | passed | `docs/typescript/workos.md`, `docs/typescript/authentication.md`, and `docs/README.md` audited against emitted `dist/workos/*` exports. |
 | A13 | passed | `fake-workos.unit.spec.ts` (6/6) and packed consumer smoke without `@workos-inc/node`. |
 | A14 | passed | `workos-sdk.integration.spec.ts` (1/1) exercising real `@workos-inc/node` v12.4.1 (`iron-webcrypto`, `RS256` JWKS, refresh rotation, `getLogoutUrl`, HMAC-SHA256 `webhooks.constructEvent`) against local HTTP harness. |
 
-Disclosed external checks not run locally: live WorkOS AuthKit cloud dashboard,
-enterprise SSO/SCIM provider login, cloud webhook delivery, and MongoDB/Redis
-integration containers.
+Disclosed external checks not run: live WorkOS AuthKit cloud dashboard,
+enterprise SSO/SCIM provider login, and cloud webhook delivery remain
+operator-run checks against a live WorkOS tenant.
