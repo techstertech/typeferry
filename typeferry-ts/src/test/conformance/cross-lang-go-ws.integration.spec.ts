@@ -139,16 +139,31 @@ describe('TypeScript WebSocket client ↔ Go server', () => {
         closed = true
       })
       const duplicate = new WS(`ws://127.0.0.1:${port}/typeferry-ws?uuid=${client.uuid}`)
+
       duplicate.on('error', () => undefined)
-      await new Promise<void>((resolve, reject) => {
+
+      // Attach both listeners immediately so an auth frame delivered on the
+      // upgrade tick cannot fire before the message listener is registered.
+      const openPromise = new Promise<void>((resolve, reject) => {
         duplicate.once('open', () => resolve())
         duplicate.once('error', reject)
       })
-      const authFrame = await new Promise<string>(resolve => {
+      const authFramePromise = new Promise<string>((resolve, reject) => {
         duplicate.once('message', data => resolve(data.toString()))
+        duplicate.once('error', reject)
+        duplicate.once('close', code => {
+          reject(new Error(`duplicate socket closed before auth frame (${code})`))
+        })
       })
-      expect(JSON.parse(authFrame)).toEqual({ t: 'auth', authenticated: false })
-      duplicate.terminate()
+
+      try {
+        const [, authFrame] = await Promise.all([openPromise, authFramePromise])
+
+        expect(JSON.parse(authFrame)).toEqual({ t: 'auth', authenticated: false })
+      } finally {
+        duplicate.terminate()
+      }
+
       expect(closed).toBe(false)
       const received = new Promise(resolve => channel.once('ping.tick', resolve))
       await client.call('emit_ping', { channel: 'room-reconnect', params: { n: 8 } })

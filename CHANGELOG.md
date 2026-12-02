@@ -4,6 +4,7 @@
 
 - security(ts): prevent EventEmitter2 from dispatching prototype methods
 - remove(server): retire the Rust implementation
+- test(conformance): attach duplicate WebSocket message listener before open
 
 ## 2026-11-25
 
