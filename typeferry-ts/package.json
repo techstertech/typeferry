@@ -84,6 +84,18 @@
     "./auth/client": {
       "types": "./dist/auth/client/index.d.ts",
       "import": "./dist/auth/client/index.js"
+    },
+    "./workos/server": {
+      "types": "./dist/workos/server/index.d.ts",
+      "import": "./dist/workos/server/index.js"
+    },
+    "./workos/react": {
+      "types": "./dist/workos/react/index.d.ts",
+      "import": "./dist/workos/react/index.js"
+    },
+    "./workos/testing": {
+      "types": "./dist/workos/testing/index.d.ts",
+      "import": "./dist/workos/testing/index.js"
     }
   },
   "scripts": {
@@ -133,6 +145,7 @@
   "peerDependencies": {
     "@capacitor/core": ">=8 <9",
     "@react-oauth/google": ">=0.12",
+    "@workos-inc/node": ">=12 <13",
     "mongodb": ">=6",
     "react": ">=18"
   },
@@ -147,6 +160,9 @@
       "optional": true
     },
     "@capacitor/core": {
+      "optional": true
+    },
+    "@workos-inc/node": {
       "optional": true
     }
   },
@@ -164,6 +180,7 @@
     "@types/sinon": "^10.0.16",
     "@types/ws": "^8",
     "@vitest/coverage-v8": "4.1.12",
+    "@workos-inc/node": "^12.4.1",
     "eslint": "^10.9.0",
     "eslint-plugin-security": "^4.0.1",
     "globals": "^17.7.0",
@@ -184,6 +201,7 @@
     "nanoid": "^6.0.1",
     "postcss": "^8.5.26",
     "qs": "^6.15.3",
+    "tar": "^8.0.5",
     "undici": "^7.29.0",
     "uuid": "^11.1.1",
     "minimatch@>=7 <11": "^11.0.1"
