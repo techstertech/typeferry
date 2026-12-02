@@ -1,0 +1,19 @@
+name: "TypeFerry CodeQL Config"
+
+queries:
+  - uses: security-extended
+
+paths-ignore:
+  - "**/dist/**"
+  - "**/coverage/**"
+  - "**/node_modules/**"
+  - "**/*.spec.ts"
+  - "**/*.spec.tsx"
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "typeferry-ts/src/test/**"
+  - "typeferry-py/tests/**"
+  - "typeferry-go/**/*_test.go"
+  - "typeferry-rs/**/tests/**"
+  - "template/test/**"
+  - "docs/conformance/**"
