@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
+import os
 import re
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -103,3 +106,54 @@ def test_security_and_scorecard_workflows_cover_tier1_controls() -> None:
         "id-token": "write",
         "contents": "read",
     }
+
+
+def test_install_script_guard_passes_current_lockfiles_and_rejects_unexpected(
+    tmp_path: Path,
+) -> None:
+    node = subprocess.run(
+        ["mise", "exec", "--", "node", "-p", "process.execPath"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    script = ROOT / "scripts" / "verify-install-scripts.mjs"
+
+    ok = subprocess.run(
+        [node, str(script)],
+        cwd=ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert ok.returncode == 0, ok.stderr
+    assert "typeferry-ts/package-lock.json" in ok.stdout
+    assert "template/package-lock.json" in ok.stdout
+
+    fake_ts = tmp_path / "typeferry-ts"
+    fake_ts.mkdir()
+    (fake_ts / "package-lock.json").write_text(
+        json.dumps(
+            {
+                "packages": {
+                    "": {"name": "typeferry"},
+                    "node_modules/esbuild": {"hasInstallScript": True},
+                    "node_modules/rogue-pkg": {"hasInstallScript": True},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    bad = subprocess.run(
+        [node, str(script), "typeferry-ts"],
+        cwd=ROOT,
+        env={**os.environ, "TYPEFERRY_REPO_ROOT": str(tmp_path)},
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert bad.returncode == 1
+    assert "node_modules/rogue-pkg" in bad.stderr
+

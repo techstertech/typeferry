@@ -19,6 +19,8 @@ jobs:
     timeout-minutes: 40
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     defaults:
       run:
         working-directory: typeferry-ts
@@ -28,6 +30,11 @@ jobs:
       TYPEFERRY_MONGODB_TEST_URI: mongodb://127.0.0.1:27018/?replicaSet=typeferry-ci
       TYPEFERRY_MONGODB_TEST_DB: typeferry_mongodb_ci_test
     steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
@@ -77,7 +84,10 @@ jobs:
         timeout-minutes: 10
 
       - name: Security audit
-        run: npm audit --audit-level=low
+        run: |
+          node ../scripts/verify-install-scripts.mjs typeferry-ts
+          npm audit --audit-level=low
+          npm audit signatures
 
       - name: Lint
         run: npm run lint
@@ -177,17 +187,21 @@ jobs:
       - name: Verify release package
         run: node ../scripts/verify-release-package.mjs
 
-      - name: Pack release tarball
+      - name: Pack release tarball and SBOM
         id: pack
         shell: bash
+        env:
+          VERSION: ${{ steps.release_meta.outputs.version }}
         run: |
           set -euo pipefail
-          version="${{ steps.release_meta.outputs.version }}"
-          tarball_name="typeferry-${version}.tgz"
+          tarball_name="typeferry-${VERSION}.tgz"
           sha256_name="${tarball_name}.sha256"
+          sbom_name="${tarball_name}.spdx.json"
           mkdir -p ../release-artifacts
           npm pack --pack-destination ../release-artifacts
           test -f "../release-artifacts/${tarball_name}"
+          npm sbom --sbom-format=spdx --omit=dev > "../release-artifacts/${sbom_name}"
+          test -s "../release-artifacts/${sbom_name}"
           (
             cd ../release-artifacts
             sha256sum "${tarball_name}" > "${sha256_name}"
@@ -197,8 +211,21 @@ jobs:
             echo "tarball_name=${tarball_name}"
             echo "tarball_path=../release-artifacts/${tarball_name}"
             echo "sha256_path=../release-artifacts/${sha256_name}"
+            echo "sbom_name=${sbom_name}"
+            echo "sbom_path=../release-artifacts/${sbom_name}"
             echo "sha256=${sha256}"
           } >> "$GITHUB_OUTPUT"
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release-artifacts/${{ steps.pack.outputs.tarball_name }}
+
+      - name: Attest SBOM
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: release-artifacts/${{ steps.pack.outputs.tarball_name }}
+          sbom-path: release-artifacts/${{ steps.pack.outputs.sbom_name }}
 
       - name: Publish GitHub Release
         shell: bash
@@ -208,6 +235,8 @@ jobs:
           TARBALL_NAME: ${{ steps.pack.outputs.tarball_name }}
           TARBALL_PATH: ${{ steps.pack.outputs.tarball_path }}
           SHA256_PATH: ${{ steps.pack.outputs.sha256_path }}
+          SBOM_NAME: ${{ steps.pack.outputs.sbom_name }}
+          SBOM_PATH: ${{ steps.pack.outputs.sbom_path }}
           SHA256: ${{ steps.pack.outputs.sha256 }}
         run: |
           set -euo pipefail
@@ -219,11 +248,19 @@ jobs:
           npm install ${tarball_url}
           \`\`\`
 
+          Verify cryptographic SLSA build provenance and SBOM attestations:
+
+          \`\`\`sh
+          gh attestation verify ${TARBALL_NAME} --repo ${GITHUB_REPOSITORY}
+          gh attestation verify ${TARBALL_NAME} --repo ${GITHUB_REPOSITORY} --predicate-type https://spdx.dev/Document
+          \`\`\`
+
           - Tarball: \`${TARBALL_NAME}\`
           - SHA-256: \`${SHA256}\`
+          - SBOM: \`${SBOM_NAME}\`
           EOF
           )"
-          gh release create "$TAG" "$TARBALL_PATH" "$SHA256_PATH" \
+          gh release create "$TAG" "$TARBALL_PATH" "$SHA256_PATH" "$SBOM_PATH" \
             --verify-tag \
             --title "$TAG" \
             --generate-notes \

@@ -13,6 +13,7 @@ on:
       - ".github/workflows/ci.yml"
       - ".github/workflows/release.yml"
       - "scripts/verify-release-package.mjs"
+      - "scripts/verify-install-scripts.mjs"
   pull_request:
     paths:
       - "typeferry-ts/**"
@@ -24,6 +25,7 @@ on:
       - ".github/workflows/ci.yml"
       - ".github/workflows/release.yml"
       - "scripts/verify-release-package.mjs"
+      - "scripts/verify-install-scripts.mjs"
 
 permissions:
   contents: read
@@ -48,6 +50,11 @@ jobs:
     env:
       TYPEFERRY_TEST_REDIS_URL: redis://127.0.0.1:16379
     steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
@@ -80,6 +87,11 @@ jobs:
       TYPEFERRY_MONGODB_TEST_URI: mongodb://127.0.0.1:27018/?replicaSet=typeferry-ci
       TYPEFERRY_MONGODB_TEST_DB: typeferry_mongodb_ci_test
     steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
@@ -110,6 +122,7 @@ jobs:
 
       - name: Security audit
         run: |
+          node ../scripts/verify-install-scripts.mjs typeferry-ts
           npm audit --audit-level=low
           npm audit signatures
 
@@ -219,6 +232,11 @@ jobs:
       run:
         working-directory: typeferry-py
     steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
@@ -252,6 +270,11 @@ jobs:
       run:
         working-directory: template
     steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
@@ -270,6 +293,7 @@ jobs:
 
       - name: Security audit
         run: |
+          node ../scripts/verify-install-scripts.mjs template
           npm audit --audit-level=low
           npm audit signatures
 

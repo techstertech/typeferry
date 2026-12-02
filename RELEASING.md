@@ -293,7 +293,16 @@ git tag -a v<version> -m "Release v<version>"
 git push origin v<version>
 ```
 
-The release workflow verifies that the tag matches `typeferry-ts/package.json`, runs the complete TypeScript verification gate (audit, lint, typecheck, unit, Docker-backed MongoDB/Redis integration, Playwright browser tests, build, `verify:consumer`, and `verify-release-package.mjs`), packs `typeferry-<version>.tgz` and `typeferry-<version>.tgz.sha256`, and creates the GitHub Release. It does not touch npm or store registry credentials.
+The release workflow verifies that the tag matches `typeferry-ts/package.json`, runs `step-security/harden-runner` in audit mode, executes the complete TypeScript verification gate (install-script allowlist, `npm audit`, `npm audit signatures`, lint, typecheck, unit, Docker-backed MongoDB/Redis integration, Playwright browser tests, build, `verify:consumer`, and `verify-release-package.mjs`), packs `typeferry-<version>.tgz`, `typeferry-<version>.tgz.sha256`, and `typeferry-<version>.tgz.spdx.json`, signs SLSA build provenance and SPDX SBOM attestations via `actions/attest-build-provenance` and `actions/attest-sbom`, and creates the GitHub Release. It does not touch npm or store registry credentials.
+
+Consumers can verify any downloaded release tarball with the GitHub CLI:
+
+```sh
+gh attestation verify typeferry-<version>.tgz --repo techstertech/typeferry
+gh attestation verify typeferry-<version>.tgz \
+  --repo techstertech/typeferry \
+  --predicate-type https://spdx.dev/Document
+```
 
 ## Other Implementations
 

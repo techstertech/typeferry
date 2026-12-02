@@ -70,7 +70,11 @@ def test_release_workflow_publishes_verified_github_tarball() -> None:
     assert isinstance(jobs, dict)
     release_job = jobs["release"]
     assert isinstance(release_job, dict)
-    assert release_job["permissions"] == {"contents": "write"}
+    assert release_job["permissions"] == {
+        "contents": "write",
+        "id-token": "write",
+        "attestations": "write",
+    }
 
     steps = release_job["steps"]
     assert isinstance(steps, list)
@@ -80,6 +84,7 @@ def test_release_workflow_publishes_verified_github_tarball() -> None:
         if isinstance(step, dict) and "name" in step
     }
     assert {
+        "Harden Runner",
         "Pin npm",
         "Verify toolchain",
         "Verify tag matches package version",
@@ -94,12 +99,18 @@ def test_release_workflow_publishes_verified_github_tarball() -> None:
         "Build",
         "Verify packed consumer",
         "Verify release package",
-        "Pack release tarball",
+        "Pack release tarball and SBOM",
+        "Attest build provenance",
+        "Attest SBOM",
         "Publish GitHub Release",
     } <= step_names
 
     assert "verify-release-package.mjs" in workflow_text
+    assert "verify-install-scripts.mjs" in workflow_text
     assert "npm pack" in workflow_text
+    assert "npm sbom --sbom-format=spdx --omit=dev" in workflow_text
+    assert "actions/attest-build-provenance@" in workflow_text
+    assert "actions/attest-sbom@" in workflow_text
     assert "gh release create" in workflow_text
     assert "npm publish" not in workflow_text
     assert "registry.npmjs.org" not in workflow_text
