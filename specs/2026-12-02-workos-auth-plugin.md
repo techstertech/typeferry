@@ -20,10 +20,11 @@ implementation:
 TypeScript TypeFerry applications can opt into WorkOS AuthKit authentication,
 organization-scoped RBAC (Role-Based Access Control), multi-tenant channel and
 event guards, and immediate webhook-driven WebSocket revocation by importing
-`typeferry/workos/server` and `typeferry/workos/react`. No JWT (JSON Web Token)
-enters browser JavaScript, `localStorage`, or WebSocket `?token=` query strings.
-Applications that do not import these subpaths incur zero WorkOS runtime
-dependencies and zero wire or behavioral changes.
+`typeferry/workos/server` and `typeferry/workos/react`, with deterministic
+in-process testing via `typeferry/workos/testing` (`createFakeWorkOS()`). No JWT
+(JSON Web Token) enters browser JavaScript, `localStorage`, or WebSocket
+`?token=` query strings. Applications that do not import these subpaths incur
+zero WorkOS runtime dependencies and zero wire or behavioral changes.
 
 ## Problem and evidence
 
@@ -90,6 +91,7 @@ failure modes:
 - Optional package subpaths in `typeferry-ts/package.json`:
   - `typeferry/workos/server`
   - `typeferry/workos/react`
+  - `typeferry/workos/testing`
 - Optional peer dependency `@workos-inc/node` in `typeferry-ts/package.json`
   (`peerDependenciesMeta["@workos-inc/node"].optional = true`), plus matching
   `devDependency` for typechecking and tests.
@@ -121,8 +123,16 @@ failure modes:
   `useWorkOSSession()`, `useWorkOSPermissions()`, pre-reconnect cookie refresh
   via `client.visibilityManager.onBeforeReconnect`, org-switch socket
   re-initialization via `client.setContextAndReInit({})`, and cross-tab sync.
-- Consumer documentation at `docs/typescript/workos.md`, linked from
-  `docs/typescript/authentication.md` and `docs/README.md`.
+- Three-tier verification architecture:
+  - Tier 1: Vitest unit and jsdom React tests.
+  - Tier 2: Real TypeFerry `Server` + `Client` integration tests using
+    `createFakeWorkOS()` from `typeferry/workos/testing`.
+  - Tier 3: Real `@workos-inc/node` SDK integration tests against an ephemeral
+    local `RS256` HTTP WorkOS harness (zero extra npm dependencies, zero
+    external network).
+- Consumer documentation at `docs/typescript/workos.md` (including `@workos/emulate`
+  guidance for consumer local development and Playwright E2E suites), linked
+  from `docs/typescript/authentication.md` and `docs/README.md`.
 
 ### Non-goals
 
@@ -149,6 +159,9 @@ Add to `typeferry-ts/package.json`:
 - `exports["./workos/react"]`:
   - `types`: `./dist/workos/react/index.d.ts`
   - `import`: `./dist/workos/react/index.js`
+- `exports["./workos/testing"]`:
+  - `types`: `./dist/workos/testing/index.d.ts`
+  - `import`: `./dist/workos/testing/index.js`
 - `peerDependencies["@workos-inc/node"]`: compatible range verified against the
   installed v12 SDK (for example `>=12 <13`), marked `"optional": true` in
   `peerDependenciesMeta`.
@@ -158,6 +171,8 @@ Module isolation invariants:
 - `typeferry/workos/react` MUST NOT import `@workos-inc/node` or any Node
   built-in (`node:crypto`, `async_hooks`, etc.). It depends only on `react`,
   `typeferry/client`, and `typeferry/react`.
+- `typeferry/workos/testing` MUST have zero dependency on `@workos-inc/node` and
+  MUST work cleanly in consumer test suites without network access.
 - `typeferry/workos/server` MUST interact with WorkOS through a narrow
   structural interface (`WorkOSClientLike`) satisfied by `WorkOS` from
   `@workos-inc/node`, enabling deterministic unit and integration tests without
@@ -687,6 +702,88 @@ Behavioral invariants:
 - `useWorkOSPermissions()` is a UI convenience only; the TypeFerry server
   remains the sole authorization authority.
 
+### 10. Testing subpath and 3-tier verification contract
+
+#### `typeferry/workos/testing` (`createFakeWorkOS`)
+
+```ts
+export interface FakeWorkOSOptions {
+  /** Initial simulated clock in ms. Default: `Date.now()`. */
+  readonly nowMs?: number
+  /** Access token lifetime in ms. Default: `5 * 60 * 1000`. */
+  readonly accessTokenTtlMs?: number
+}
+
+export interface DeferredRefreshHandle {
+  /** Resolves when a `session.refresh()` call has entered the paused gate. */
+  readonly entered: Promise<void>
+  /** Resumes the paused refresh attempt (optionally failing with an error). */
+  resume(error?: Error): void
+}
+
+export interface FakeWorkOSController {
+  /** Pass directly into `createWorkOSPlugin({ workos: fake.workos, ... })`. */
+  readonly workos: WorkOSClientLike
+  seedUser(input: Partial<WorkOSUser> & { readonly id: string; readonly email: string }): WorkOSUser
+  seedOrganization(input: { readonly id: string; readonly name?: string }): void
+  setMembership(input: {
+    readonly userId: string
+    readonly organizationId: string
+    readonly role: string
+    readonly roles?: readonly string[]
+    readonly permissions?: readonly string[]
+    readonly status?: 'active' | 'inactive' | 'pending'
+  }): void
+  issueAuthCode(input: { readonly userId: string; readonly organizationId?: string }): string
+  expireAccessToken(sessionId: string): void
+  revokeSession(sessionId: string): void
+  /** Pauses the next `session.refresh()` call to deterministically verify single-flight deduplication. */
+  pauseNextRefresh(): DeferredRefreshHandle
+  /** Generates a raw JSON body and valid `workos-signature` header for webhook tests. */
+  signWebhookPayload(
+    event: { readonly id?: string; readonly event: string; readonly data: Record<string, unknown> },
+    secret: string,
+  ): { readonly body: string; readonly signature: string }
+  advanceTime(ms: number): void
+  setNow(ms: number): void
+  reset(): void
+}
+
+export function createFakeWorkOS(options?: FakeWorkOSOptions): FakeWorkOSController
+```
+
+Invariants:
+
+- `createFakeWorkOS` MUST enforce single-use authorization codes and single-use
+  refresh tokens so tests catch accidental double-refresh bugs (such as refresh
+  inside WebSocket upgrade).
+- `typeferry/workos/testing` MUST NOT import `@workos-inc/node` and MUST NOT
+  perform network I/O.
+
+#### Tier 3: Real `@workos-inc/node` SDK local HTTP harness (`typeferry-ts` integration tests)
+
+- `typeferry-ts/src/workos/server/workos-sdk.integration.spec.ts` MUST exercise
+  an unmodified `new WorkOS('sk_test_default', { apiHostname: '127.0.0.1', port, https: false, clientId })`
+  instance against an ephemeral Node `http.createServer` bound to `127.0.0.1:0`
+  with a runtime-generated `RS256` keypair (`node:crypto`).
+- The local harness MUST serve JWKS (`/sso/jwks/:clientId`) and token exchange /
+  refresh endpoints so the test verifies:
+  - real `authenticateWithCode({ ..., session: { sealSession: true, cookiePassword } })`
+    (`iron-webcrypto` cookie sealing),
+  - real `loadSealedSession(...).authenticate()` (JWKS `RS256` signature
+    verification and `iat` extraction),
+  - real `session.refresh()` (single-use rotation and `organizationId` switch),
+  - real `session.getLogoutUrl()`, and
+  - real `webhooks.constructEvent(...)` (`workos-signature` HMAC-SHA256 verification).
+
+#### Consumer local dev and E2E guidance
+
+- `docs/typescript/workos.md` documents `@workos/emulate` as the recommended
+  local WorkOS emulator for consumer application development and Playwright
+  end-to-end suites (`--interactive`).
+- `@workos/emulate` is NOT added as a dependency or `devDependency` of
+  `typeferry-ts`.
+
 ## Design
 
 ### End-to-end BFF authentication, refresh, and WebSocket flow
@@ -755,13 +852,18 @@ typeferry-ts/src/workos/
     webhooks.ts               # Signed webhook route + revocation store + eviction dispatch
     rbac.ts                   # @RequireOrg, @RequireRole, @RequirePermission, middleware, context getters
     channels.ts               # createOrgChannelAuthorizer, requireEventOrg/Role/Permission
-    *.unit.spec.ts            # Unit tests for cookies, revocation store, RBAC, channels, webhooks, single-flight refresh
-    workos.integration.spec.ts# Real Hono + WebSocket + TypeFerry Client end-to-end integration tests
+    *.unit.spec.ts                # Unit tests for cookies, revocation store, RBAC, channels, webhooks, single-flight refresh
+    workos.integration.spec.ts    # Tier 2: real Hono + WS + TypeFerry Client tests via `createFakeWorkOS()`
+    workos-sdk.integration.spec.ts# Tier 3: real `@workos-inc/node` SDK + local RS256 HTTP harness tests
   react/
-    index.ts                  # Public exports for `typeferry/workos/react`
-    workos-provider.tsx       # <WorkOSProvider>, useWorkOSSession, visibility & cross-tab sync
-    use-workos-permissions.ts # useWorkOSPermissions()
-    workos-react.unit.spec.tsx# jsdom React hook and provider tests
+    index.ts                      # Public exports for `typeferry/workos/react`
+    workos-provider.tsx           # <WorkOSProvider>, useWorkOSSession, visibility & cross-tab sync
+    use-workos-permissions.ts     # useWorkOSPermissions()
+    workos-react.unit.spec.tsx    # jsdom React hook and provider tests
+  testing/
+    index.ts                      # Public exports for `typeferry/workos/testing`
+    fake-workos.ts                # createFakeWorkOS() stateful test double & webhook signer
+    fake-workos.unit.spec.ts      # Unit tests for single-use code/refresh, clock control, and webhook signing
 ```
 
 ## Security and data
@@ -801,18 +903,20 @@ typeferry-ts/src/workos/
 
 | ID | Observable behavior | Verification method |
 | --- | --- | --- |
-| A1 | Optional subpaths `typeferry/workos/server` and `typeferry/workos/react` build, emit strict `.d.ts` declarations, and bundle cleanly without requiring `@workos-inc/node` for apps that do not import them. | `npm run typecheck`, `npm run build`, `npm pack --dry-run`, and packed consumer import test without `@workos-inc/node` installed. |
+| A1 | Optional subpaths `typeferry/workos/server`, `typeferry/workos/react`, and `typeferry/workos/testing` build, emit strict `.d.ts` declarations, and bundle cleanly without requiring `@workos-inc/node` for apps that do not import `typeferry/workos/server`. | `npm run typecheck`, `npm run build`, `npm pack --dry-run`, and packed consumer import test without `@workos-inc/node` installed. |
 | A2 | `typeferry/workos/react` contains zero Node or `@workos-inc/node` imports and bundles in a browser environment. | Unit/import boundary check and Vite client build check. |
-| A3 | `GET /login` → `GET /callback` sets an `HttpOnly` sealed `wos-session` cookie, rejects forged/expired/replayed `state`, rejects open-redirect `returnTo` values, and sets `Cache-Control: no-store`. | Unit tests on cookie/state/redirect helpers + real Hono integration tests with mock `WorkOSClientLike`. |
+| A3 | `GET /login` → `GET /callback` sets an `HttpOnly` sealed `wos-session` cookie, rejects forged/expired/replayed `state`, rejects open-redirect `returnTo` values, and sets `Cache-Control: no-store`. | Unit tests on cookie/state/redirect helpers + real Hono integration tests with `createFakeWorkOS()`. |
 | A4 | Authenticated HTTP RPC (`/__h`) and WebSocket upgrade (`/typeferry-ws` with `allowQueryToken: false`) both resolve `WorkOSAuthContext` (`user._id === user.id`) from `wos-session` and reject `?token=` query auth. | Real `Server` + `Client` WebSocket/HTTP integration tests. |
-| A5 | WebSocket upgrade NEVER invokes `session.refresh()`, while concurrent HTTP RPCs or `/refresh` calls with an expired JWT serialize into a single `session.refresh()` call and deliver the rotated `Set-Cookie` to callers. | Concurrency unit + integration tests asserting exact refresh invocation count `=== 1` and cookie rotation. |
+| A5 | WebSocket upgrade NEVER invokes `session.refresh()`, while concurrent HTTP RPCs or `/refresh` calls with an expired JWT serialize into a single `session.refresh()` call and deliver the rotated `Set-Cookie` to callers. | Concurrency unit + integration tests using `pauseNextRefresh()` asserting exact refresh invocation count `=== 1` and cookie rotation. |
 | A6 | `POST /logout`, `POST /refresh`, and `POST /switch-organization` reject missing/disallowed `Origin` headers (`403`), enforce Zod input validation, clear cookies symmetrically on logout, and re-authenticate WebSocket connections under the new `organizationId` after org switch. | Real `Server` + `Client` integration tests including org-switch channel re-authorization. |
 | A7 | `@RequireOrg()`, `@RequireRole()`, and `@RequirePermission()` automatically enforce `protected: true`, compose cleanly with `@Schema(...)` and stacked `@Use(...)` middleware, check `client.authenticated` at runtime (failing closed even if paired with `@Public()`), fail closed on `node.isServer` by default unless `allowServerCalls: true` is set, return `METHOD_FORBIDDEN`, and expose `getWorkOSContext` / `getCurrentWorkOSContext`. | Focused decorator, middleware, and `TypeFerryAsyncLocalStorage` unit + integration tests. |
 | A8 | `createOrgChannelAuthorizer` and `requireEventOrg` / `requireEventRole` / `requireEventPermission` prevent cross-tenant subscriptions, fail closed on predicate errors, and stop live delivery when paired with `revalidateOnDelivery: true`. | Real multi-client WebSocket channel/event integration tests. |
 | A9 | `POST /webhook` rejects invalid `workos-signature` headers (`400`), accepts server-to-server requests without `Origin`, honors idempotency hooks, updates `revocationStore` before disconnecting local WebSocket sockets on `session.revoked`, `organization_membership.deleted`, and `organization_membership.updated` (blocking 500 ms `ClientSocket` auto-reconnect bypass while the JWT `exp` is unexpired and forcing refresh to updated roles), and invokes `onRevocation` for cluster fan-out. | Real `Server` + WebSocket integration tests asserting immediate socket closure and auto-reconnect rejection/refresh for affected sessions while leaving unaffected peers connected. |
 | A10 | `<WorkOSProvider>`, `useWorkOSSession()`, and `useWorkOSPermissions()` hydrate session state without exposing tokens, resolve cleanly without wake-retrying terminal `401` errors in `onBeforeReconnect` (while re-initializing the socket when wake refresh changes claims), recover mid-session evictions on `ClientEvents.INITIALIZED`, reconnect on `switchOrganization`, close without re-opening an anonymous socket when `logout()` redirects to `logoutUrl`, and sync logout/org-switch across tabs. | jsdom React unit tests with mocked `fetch`, `BroadcastChannel`, `navigator.locks`, and TypeFerry `Client`. |
 | A11 | Existing TypeFerry test suites (`test:unit`, `test:integration`, `test:browser`), lint, and typecheck remain green with zero regressions. | `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`, `npm pack --dry-run`. |
-| A12 | Consumer documentation (`docs/typescript/workos.md`, `docs/typescript/authentication.md`, `docs/README.md`) accurately reflects all exports, options, security requirements, and the 3-layer enterprise RBAC pattern. | Manual doc link and API symbol audit against emitted `.d.ts` files. |
+| A12 | Consumer documentation (`docs/typescript/workos.md`, `docs/typescript/authentication.md`, `docs/README.md`) accurately reflects all exports (including `typeferry/workos/testing`), options, security requirements, `@workos/emulate` E2E guidance, and the 3-layer enterprise RBAC pattern. | Manual doc link and API symbol audit against emitted `.d.ts` files. |
+| A13 | `typeferry/workos/testing` (`createFakeWorkOS()`) provides deterministic user/org/RBAC seeding, single-use code/refresh enforcement, token expiry, `pauseNextRefresh()` gating, session revocation, and signed webhook generation without `@workos-inc/node` or external network calls. | Unit tests in `fake-workos.unit.spec.ts` and packed consumer test without `@workos-inc/node`. |
+| A14 | Tier 3 real `@workos-inc/node` integration suite passes against the ephemeral local `RS256` HTTP WorkOS harness, exercising real cookie sealing/unsealing, real JWKS verification, real refresh rotation, and real webhook HMAC verification. | `workos-sdk.integration.spec.ts` in `npm run test:integration`. |
 
 ## Risks and recovery
 
@@ -838,17 +942,20 @@ typeferry-ts/src/workos/
 ## Execution checklist
 
 - [ ] Verify exact installed `@workos-inc/node` v12 API and TypeScript types (`loadSealedSession`, `authenticate`, `refresh`, `getLogoutUrl`, `webhooks.constructEvent`, and JWT `iat` extraction).
-- [ ] Add optional `peerDependencies`, `peerDependenciesMeta`, `devDependencies`, and subpath `exports` (`./workos/server`, `./workos/react`) in `typeferry-ts/package.json` via npm.
-- [ ] Write unit tests first for cookies, signed state, `returnTo` validation, bounded `revocation-store.ts`, RBAC decorators/middleware (including `@Public()` and `node.isServer` fail-closed behavior), channel/event helpers, single-flight refresh, and webhook eviction.
-- [ ] Implement `typeferry-ts/src/workos/shared/` and `typeferry-ts/src/workos/server/` (including `revocation-store.ts`).
-- [ ] Write and pass real `Server` + `Client` HTTP/WebSocket integration tests covering login, callback, cookie auth, refresh serialization, org switch, RBAC, org channels, `revalidateOnDelivery`, `server.static(..., true)` route ordering, and webhook revocation blocking 500 ms auto-reconnect bypass.
+- [ ] Add optional `peerDependencies`, `peerDependenciesMeta`, `devDependencies`, and subpath `exports` (`./workos/server`, `./workos/react`, `./workos/testing`) in `typeferry-ts/package.json` via npm.
+- [ ] Write unit tests first for `createFakeWorkOS()`, cookies, signed state, `returnTo` validation, bounded `revocation-store.ts`, RBAC decorators/middleware (including `@Public()` and `node.isServer` fail-closed behavior), channel/event helpers, single-flight refresh, and webhook eviction.
+- [ ] Implement `typeferry-ts/src/workos/shared/`, `typeferry-ts/src/workos/testing/`, and `typeferry-ts/src/workos/server/` (including `revocation-store.ts`).
+- [ ] Write and pass Tier 2 (`workos.integration.spec.ts` with `createFakeWorkOS()`) and Tier 3 (`workos-sdk.integration.spec.ts` with real `@workos-inc/node` against the local `RS256` HTTP harness) integration tests covering login, callback, cookie auth, refresh serialization, org switch, RBAC, org channels, `revalidateOnDelivery`, `server.static(..., true)` route ordering, and webhook revocation blocking 500 ms auto-reconnect bypass.
 - [ ] Write jsdom unit tests first (covering `onBeforeReconnect` terminal `401` handling, `ClientEvents.INITIALIZED` mid-session eviction recovery, `switchOrganization` reconnect, and `logout()` close-before-navigate), then implement `typeferry-ts/src/workos/react/` (`<WorkOSProvider>`, `useWorkOSSession`, `useWorkOSPermissions`).
-- [ ] Verify build output (`dist/workos/*`), ESM specifier rewriting (`scripts/prepare-dist.mjs`), zero Node imports in `dist/workos/react/`, and packed consumer compatibility without `@workos-inc/node`.
-- [ ] Write `docs/typescript/workos.md` and update `docs/typescript/authentication.md` and `docs/README.md`.
+- [ ] Verify build output (`dist/workos/*`), ESM specifier rewriting (`scripts/prepare-dist.mjs`), zero Node imports in `dist/workos/react/`, and packed consumer compatibility (including `typeferry/workos/testing`) without `@workos-inc/node`.
+- [ ] Write `docs/typescript/workos.md` (including `@workos/emulate` guidance) and update `docs/typescript/authentication.md` and `docs/README.md`.
 - [ ] Run full verification suite (`lint`, `typecheck`, `test:unit`, `test:integration`, `test:browser`, `build`, `npm pack --dry-run`), record verification results, and update spec status.
 
 ## Verification results
 
-Pending implementation approval. Automated CI checks will use a deterministic
-`WorkOSClientLike` test double; live WorkOS AuthKit dashboard, SSO, and webhook
-delivery checks will be disclosed separately as operator-run external checks.
+Pending implementation approval. Automated CI checks will cover Tier 1 unit
+and jsdom tests, Tier 2 `Server` + `Client` integration tests via
+`createFakeWorkOS()`, and Tier 3 real `@workos-inc/node` integration tests
+against the local `RS256` HTTP harness; live WorkOS AuthKit dashboard, SSO, and
+cloud webhook delivery checks will be disclosed separately as operator-run
+external checks.
