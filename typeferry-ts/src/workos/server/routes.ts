@@ -1,0 +1,517 @@
+import type { Context, Hono } from 'hono'
+import { z } from 'zod'
+
+import type {
+  WorkOSLogoutEnvelope,
+  WorkOSPublicSession,
+  WorkOSSessionEnvelope,
+} from '../shared/types'
+import {
+  clearSessionCookieHeader,
+  clearStateCookieHeader,
+  createSignedStateCookieValue,
+  isSafeRelativeReturnTo,
+  parseCookieValue,
+  sanitizeReturnTo,
+  serializeSessionCookieHeader,
+  serializeStateCookieHeader,
+  verifySignedStateCookieValue,
+  type ResolvedWorkOSCookieConfig,
+} from './cookies'
+import type {
+  WorkOSAuthContext,
+  WorkOSClientLike,
+  WorkOSPluginOptions,
+  WorkOSRevocationEvent,
+  WorkOSRevocationStore,
+} from './types'
+import { createWebhookRouteHandler, type WorkOSWebhookRouteDeps } from './webhooks'
+
+const NO_STORE_CACHE_CONTROL = 'no-store'
+const NO_CACHE_PRAGMA = 'no-cache'
+const DEFAULT_AUTHKIT_PROVIDER = 'authkit'
+
+const SwitchOrganizationSchema = z.object({
+  organizationId: z.string().min(1),
+})
+
+const LogoutBodySchema = z.object({
+  returnTo: z.string().optional(),
+})
+
+/**
+ * Result of resolving or refreshing a sealed WorkOS session inside HTTP routes.
+ */
+export interface SessionResolutionResult {
+  readonly authenticated: boolean
+  readonly context: WorkOSAuthContext | null
+  readonly publicSession: WorkOSPublicSession | null
+  readonly rotatedSealedSession?: string
+  readonly shouldClearCookie?: boolean
+  readonly retryableFailure?: boolean
+}
+
+/**
+ * Internal route dependencies provided by `plugin.ts`.
+ */
+export interface WorkOSRouteDeps {
+  readonly workos: WorkOSClientLike
+  readonly clientId: string
+  readonly redirectUri: string
+  readonly cookiePassword: string
+  readonly routePrefix: string
+  readonly defaultReturnTo: string
+  readonly allowedOrigins: ReadonlySet<string>
+  readonly cookieConfig: ResolvedWorkOSCookieConfig
+  readonly revocationStore: WorkOSRevocationStore
+  readonly revocationTtlMs: number
+  readonly now: () => number
+  readonly onLogin?: WorkOSPluginOptions['onLogin']
+  readonly resolveLoginOptions?: WorkOSPluginOptions['resolveLoginOptions']
+  readonly webhooks?: WorkOSPluginOptions['webhooks']
+  readonly recordMintedCookie: (sealedSession: string) => void
+  readonly resolveHttpSession: (
+    sealedSession: string | undefined,
+    options: { readonly allowRefresh: boolean },
+  ) => Promise<SessionResolutionResult>
+  readonly refreshSealedSession: (
+    sealedSession: string,
+    organizationId?: string,
+  ) => Promise<SessionResolutionResult>
+  readonly buildContextFromCodeExchange: (
+    exchange: Awaited<ReturnType<WorkOSClientLike['userManagement']['authenticateWithCode']>>,
+    sealedSession: string,
+  ) => Promise<WorkOSAuthContext | null>
+  readonly evictSession: (sessionId: string, userId?: string) => number
+  readonly evictUser: (userId: string) => number
+  readonly evictOrganizationMember: (
+    userId: string,
+    organizationId: string,
+  ) => number
+}
+
+function applyNoStoreHeaders(c: Context): void {
+  c.header('Cache-Control', NO_STORE_CACHE_CONTROL)
+  c.header('Pragma', NO_CACHE_PRAGMA)
+}
+
+function appendSetCookie(c: Context, value: string): void {
+  c.header('Set-Cookie', value, { append: true })
+}
+
+function hasAllowedOrigin(
+  c: Context,
+  allowedOrigins: ReadonlySet<string>,
+): boolean {
+  // Reject duplicate or missing Origin headers on state-changing POST endpoints.
+  const rawOrigin = c.req.header('origin')
+  if (!rawOrigin || rawOrigin.includes(',')) return false
+
+  return allowedOrigins.has(rawOrigin)
+}
+
+function normalizeScreenHint(
+  value: string | undefined,
+): 'sign-in' | 'sign-up' | undefined {
+  if (value === 'sign-in' || value === 'sign-up') return value
+  return undefined
+}
+
+/**
+ * Mounts all WorkOS BFF HTTP routes under `deps.routePrefix` on `app`.
+ */
+export function mountWorkOSRoutes(app: Hono, deps: WorkOSRouteDeps): void {
+  const prefix = deps.routePrefix
+
+  app.get(`${prefix}/login`, c => {
+    applyNoStoreHeaders(c)
+
+    const returnTo = sanitizeReturnTo(
+      c.req.query('returnTo'),
+      deps.defaultReturnTo,
+    )
+    const { state, cookieValue } = createSignedStateCookieValue({
+      returnTo,
+      cookiePassword: deps.cookiePassword,
+      nowMs: deps.now(),
+    })
+
+    appendSetCookie(
+      c,
+      serializeStateCookieHeader(cookieValue, deps.cookieConfig, prefix),
+    )
+
+    const requestedOrgId = c.req.query('organizationId')
+    const requestedScreenHint = normalizeScreenHint(c.req.query('screenHint'))
+
+    const resolvedLogin = deps.resolveLoginOptions
+      ? deps.resolveLoginOptions({
+          ...(requestedOrgId ? { organizationId: requestedOrgId } : {}),
+          ...(requestedScreenHint ? { screenHint: requestedScreenHint } : {}),
+        })
+      : {
+          ...(requestedOrgId ? { organizationId: requestedOrgId } : {}),
+          ...(requestedScreenHint ? { screenHint: requestedScreenHint } : {}),
+        }
+
+    const provider =
+      resolvedLogin.provider ??
+      (resolvedLogin.connectionId ? undefined : DEFAULT_AUTHKIT_PROVIDER)
+
+    const authUrl = deps.workos.userManagement.getAuthorizationUrl({
+      clientId: deps.clientId,
+      redirectUri: deps.redirectUri,
+      state,
+      ...(provider === undefined ? {} : { provider }),
+      ...(resolvedLogin.organizationId === undefined
+        ? {}
+        : { organizationId: resolvedLogin.organizationId }),
+      ...(resolvedLogin.connectionId === undefined
+        ? {}
+        : { connectionId: resolvedLogin.connectionId }),
+      ...(resolvedLogin.screenHint === undefined
+        ? {}
+        : { screenHint: resolvedLogin.screenHint }),
+    })
+
+    return c.redirect(authUrl, 302)
+  })
+
+  app.get(`${prefix}/callback`, async c => {
+    applyNoStoreHeaders(c)
+    // Always clear the login CSRF state cookie immediately regardless of outcome.
+    appendSetCookie(c, clearStateCookieHeader(deps.cookieConfig, prefix))
+
+    const errorParam = c.req.query('error')
+    const code = c.req.query('code')
+    const stateParam = c.req.query('state')
+
+    if (errorParam || !code) {
+      return c.json({ error: 'Authentication failed' }, 400)
+    }
+
+    const stateCookieValue = parseCookieValue(
+      c.req.header('cookie'),
+      deps.cookieConfig.stateCookieName,
+    )
+    const verifiedState = verifySignedStateCookieValue({
+      cookieValue: stateCookieValue,
+      expectedState: stateParam,
+      cookiePassword: deps.cookiePassword,
+      nowMs: deps.now(),
+    })
+
+    if (!verifiedState) {
+      return c.json({ error: 'Invalid or expired authentication state' }, 400)
+    }
+
+    let exchange: Awaited<
+      ReturnType<WorkOSClientLike['userManagement']['authenticateWithCode']>
+    >
+    try {
+      const userAgent = c.req.header('user-agent')
+      exchange = await deps.workos.userManagement.authenticateWithCode({
+        clientId: deps.clientId,
+        code,
+        ...(userAgent ? { userAgent } : {}),
+        session: {
+          sealSession: true,
+          cookiePassword: deps.cookiePassword,
+        },
+      })
+    } catch {
+      return c.json({ error: 'Authentication failed' }, 401)
+    }
+
+    if (!exchange.sealedSession) {
+      return c.json({ error: 'Authentication failed' }, 500)
+    }
+
+    const context = await deps.buildContextFromCodeExchange(
+      exchange,
+      exchange.sealedSession,
+    )
+    if (!context) {
+      return c.json({ error: 'Authentication failed' }, 401)
+    }
+
+    if (deps.onLogin) {
+      try {
+        const loginOutcome = await deps.onLogin(context)
+        if (loginOutcome === false) {
+          return c.json({ error: 'Login forbidden' }, 403)
+        }
+      } catch {
+        return c.json({ error: 'Login forbidden' }, 403)
+      }
+    }
+
+    deps.recordMintedCookie(exchange.sealedSession)
+    appendSetCookie(
+      c,
+      serializeSessionCookieHeader(exchange.sealedSession, deps.cookieConfig),
+    )
+
+    return c.redirect(verifiedState.returnTo, 302)
+  })
+
+  app.get(`${prefix}/session`, async c => {
+    applyNoStoreHeaders(c)
+
+    const sealedCookie = parseCookieValue(
+      c.req.header('cookie'),
+      deps.cookieConfig.name,
+    )
+    const resolved = await deps.resolveHttpSession(sealedCookie, {
+      allowRefresh: true,
+    })
+
+    if (resolved.rotatedSealedSession) {
+      appendSetCookie(
+        c,
+        serializeSessionCookieHeader(
+          resolved.rotatedSealedSession,
+          deps.cookieConfig,
+        ),
+      )
+    } else if (resolved.shouldClearCookie && sealedCookie) {
+      appendSetCookie(c, clearSessionCookieHeader(deps.cookieConfig))
+    }
+
+    const body: WorkOSSessionEnvelope =
+      resolved.authenticated && resolved.publicSession
+        ? { authenticated: true, session: resolved.publicSession }
+        : { authenticated: false, session: null }
+
+    return c.json(body, 200)
+  })
+
+  app.post(`${prefix}/refresh`, async c => {
+    applyNoStoreHeaders(c)
+
+    if (!hasAllowedOrigin(c, deps.allowedOrigins)) {
+      return c.json({ error: 'Forbidden origin' }, 403)
+    }
+
+    const sealedCookie = parseCookieValue(
+      c.req.header('cookie'),
+      deps.cookieConfig.name,
+    )
+    if (!sealedCookie) {
+      const body: WorkOSSessionEnvelope = {
+        authenticated: false,
+        session: null,
+      }
+      return c.json(body, 401)
+    }
+
+    const refreshed = await deps.refreshSealedSession(sealedCookie)
+
+    if (refreshed.authenticated && refreshed.publicSession) {
+      if (refreshed.rotatedSealedSession) {
+        appendSetCookie(
+          c,
+          serializeSessionCookieHeader(
+            refreshed.rotatedSealedSession,
+            deps.cookieConfig,
+          ),
+        )
+      }
+      const body: WorkOSSessionEnvelope = {
+        authenticated: true,
+        session: refreshed.publicSession,
+      }
+      return c.json(body, 200)
+    }
+
+    if (refreshed.retryableFailure) {
+      return c.json({ error: 'Temporary authentication refresh failure' }, 503)
+    }
+
+    if (refreshed.shouldClearCookie) {
+      appendSetCookie(c, clearSessionCookieHeader(deps.cookieConfig))
+    }
+
+    const body: WorkOSSessionEnvelope = {
+      authenticated: false,
+      session: null,
+    }
+    return c.json(body, 401)
+  })
+
+  app.post(`${prefix}/switch-organization`, async c => {
+    applyNoStoreHeaders(c)
+
+    if (!hasAllowedOrigin(c, deps.allowedOrigins)) {
+      return c.json({ error: 'Forbidden origin' }, 403)
+    }
+
+    const sealedCookie = parseCookieValue(
+      c.req.header('cookie'),
+      deps.cookieConfig.name,
+    )
+    if (!sealedCookie) {
+      return c.json({ error: 'Unauthenticated' }, 401)
+    }
+
+    let rawJson: unknown
+    try {
+      rawJson = await c.req.json()
+    } catch {
+      return c.json({ error: 'Invalid JSON body' }, 400)
+    }
+
+    const parsedBody = SwitchOrganizationSchema.safeParse(rawJson)
+    if (!parsedBody.success) {
+      return c.json({ error: 'Invalid organizationId' }, 400)
+    }
+
+    const refreshed = await deps.refreshSealedSession(
+      sealedCookie,
+      parsedBody.data.organizationId,
+    )
+
+    if (refreshed.authenticated && refreshed.publicSession) {
+      if (refreshed.rotatedSealedSession) {
+        appendSetCookie(
+          c,
+          serializeSessionCookieHeader(
+            refreshed.rotatedSealedSession,
+            deps.cookieConfig,
+          ),
+        )
+      }
+      const body: WorkOSSessionEnvelope = {
+        authenticated: true,
+        session: refreshed.publicSession,
+      }
+      return c.json(body, 200)
+    }
+
+    if (refreshed.retryableFailure) {
+      return c.json({ error: 'Temporary organization switch failure' }, 503)
+    }
+
+    // Do NOT clear an otherwise valid session when switching to a disallowed org.
+    const currentCheck = await deps.resolveHttpSession(sealedCookie, {
+      allowRefresh: false,
+    })
+    if (currentCheck.authenticated) {
+      return c.json({ error: 'Organization switch forbidden' }, 403)
+    }
+
+    if (refreshed.shouldClearCookie) {
+      appendSetCookie(c, clearSessionCookieHeader(deps.cookieConfig))
+    }
+
+    return c.json({ error: 'Unauthenticated' }, 401)
+  })
+
+  app.post(`${prefix}/logout`, async c => {
+    applyNoStoreHeaders(c)
+
+    if (!hasAllowedOrigin(c, deps.allowedOrigins)) {
+      return c.json({ error: 'Forbidden origin' }, 403)
+    }
+
+    let returnToPath: string | undefined
+    const rawBody = await c.req.text()
+
+    if (rawBody.trim().length > 0) {
+      let decoded: unknown
+      try {
+        decoded = JSON.parse(rawBody)
+      } catch {
+        return c.json({ error: 'Invalid JSON body' }, 400)
+      }
+
+      const parsed = LogoutBodySchema.safeParse(decoded)
+      if (!parsed.success) {
+        return c.json({ error: 'Invalid logout request' }, 400)
+      }
+
+      if (parsed.data.returnTo !== undefined) {
+        if (!isSafeRelativeReturnTo(parsed.data.returnTo)) {
+          return c.json({ error: 'Invalid returnTo path' }, 400)
+        }
+        returnToPath = parsed.data.returnTo
+      }
+    }
+
+    const sealedCookie = parseCookieValue(
+      c.req.header('cookie'),
+      deps.cookieConfig.name,
+    )
+
+    let logoutUrl: string | null = null
+    let sessionId: string | undefined
+    let userId: string | undefined
+    let organizationId: string | undefined
+
+    if (sealedCookie) {
+      const resolved = await deps.resolveHttpSession(sealedCookie, {
+        allowRefresh: false,
+      })
+
+      if (resolved.context) {
+        sessionId = resolved.context.sessionId
+        userId = resolved.context.user.id
+        organizationId = resolved.context.organizationId ?? undefined
+      }
+
+      try {
+        const cookieSession = deps.workos.userManagement.loadSealedSession({
+          sessionData: sealedCookie,
+          cookiePassword: deps.cookiePassword,
+        })
+        const absoluteReturnTo = returnToPath
+          ? new URL(returnToPath, new URL(deps.redirectUri).origin).toString()
+          : undefined
+        logoutUrl = await cookieSession.getLogoutUrl(
+          absoluteReturnTo === undefined
+            ? undefined
+            : { returnTo: absoluteReturnTo },
+        )
+      } catch {
+        logoutUrl = null
+      }
+
+      if (sessionId) {
+        await deps.revocationStore.markSessionRevoked(
+          sessionId,
+          deps.revocationTtlMs,
+        )
+        deps.evictSession(sessionId, userId)
+
+        if (deps.webhooks?.onRevocation) {
+          const event: WorkOSRevocationEvent = {
+            type: 'logout',
+            sessionId,
+            ...(userId === undefined ? {} : { userId }),
+            ...(organizationId === undefined ? {} : { organizationId }),
+          }
+          await deps.webhooks.onRevocation(event)
+        }
+      }
+    }
+
+    appendSetCookie(c, clearSessionCookieHeader(deps.cookieConfig))
+
+    const body: WorkOSLogoutEnvelope = { logoutUrl }
+    return c.json(body, 200)
+  })
+
+  if (deps.webhooks) {
+    const webhookDeps: WorkOSWebhookRouteDeps = {
+      workos: deps.workos,
+      webhooks: deps.webhooks,
+      revocationStore: deps.revocationStore,
+      revocationTtlMs: deps.revocationTtlMs,
+      now: deps.now,
+      evictSession: deps.evictSession,
+      evictUser: deps.evictUser,
+      evictOrganizationMember: deps.evictOrganizationMember,
+    }
+    app.post(`${prefix}/webhook`, createWebhookRouteHandler(webhookDeps))
+  }
+}
