@@ -54,11 +54,6 @@ class TypeFerryRebrandTest(unittest.TestCase):
         )
         self.assertEqual(TEMPORARY_PYTHON_NAME, pyproject["project"]["name"])
 
-        cargo = tomllib.loads(
-            (REPO_ROOT / "typeferry-rs/Cargo.toml").read_text(encoding="utf-8")
-        )
-        self.assertIs(False, cargo["workspace"]["package"]["publish"])
-
     def test_npm_publish_workflows_are_absent(self) -> None:
         workflows = REPO_ROOT / ".github/workflows"
         publish_workflows = sorted(workflows.glob("publish-*.yml"))

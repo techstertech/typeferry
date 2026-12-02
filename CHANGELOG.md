@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-02
+
+- remove(server): retire the Rust implementation
+
 ## 2026-11-25
 
 - remove(server): retire the Ruby implementation

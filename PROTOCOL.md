@@ -4,11 +4,10 @@
 implemented by the TypeScript package)
 
 **Status:** Normative. Any alternate implementation
-(`typeferry-py`, Rust `typeferry-runtime`, …) MUST match this specification
+(`typeferry-py`, `typeferry-go`, …) MUST match this specification
 to be considered protocol-conformant. Feature-parity implementations
 MUST additionally match the authoring surface documented in
-`docs/plans/2026-04-20-python-server-port-and-monorepo.md` and
-`docs/plans/2026-04-12-rust-server-feature-parity.md`.
+`docs/plans/2026-04-20-python-server-port-and-monorepo.md`.
 
 This document defines the wire contract. Source references explain the
 implementation but do not override normative requirements. When an
@@ -285,8 +284,8 @@ absent, the token behavior in section 2.2.2 remains unchanged.
 Sources: `src/server/transports/ws-shared.ts:17-23,164-197`,
 `src/server/transports/websocket-transport.ts:175-185`,
 `src/server/transports/bun-ws-transport.ts:140`. Across language ports,
-`WebSocketHandshakeAuthenticator` parity is available on TypeScript, Go, Python,
-and Rust WebSocket transports.
+`WebSocketHandshakeAuthenticator` parity is available on TypeScript, Go, and
+Python WebSocket transports.
 
 #### 2.2.3 Close codes
 
@@ -687,8 +686,8 @@ Source: `src/server/method.ts:186-193`,
 `src/server/typeferry-async-local-storage.ts`.
 
 Feature-parity implementations MUST expose an equivalent ambient
-store (Python `contextvars`, Rust `task_local!`/`tracing`) that survives
-nested `await` boundaries inside middleware and handler calls.
+store (such as Python `contextvars` or Go `context.Context`) that survives
+nested `await` or asynchronous boundaries inside middleware and handler calls.
 
 ### 6.7 Timing emission
 
@@ -706,7 +705,7 @@ wire; observable only to server-side listeners
 When `MethodOptions.sensitive` is `true`, telemetry (`method:execution` and
 `method:error`) MUST redact `params`, `result`, and `error` to `"[REDACTED]"`,
 and server error logs MUST omit raw parameter/exception values across TS, Go,
-Python, and Rust.
+and Python.
 
 ---
 
@@ -938,7 +937,7 @@ Source: `src/server/event.ts:6-36,64-81`.
 | `cluster`           | Propagates via Redis pub/sub (section 2.3)                             |
 | `excludeOriginator` | When true, uses `params.uuid` to identify and exclude the emitter      |
 
-TypeScript, Go, Python, and Rust servers additionally support the opt-in authoring
+TypeScript, Go, and Python servers additionally support the opt-in authoring
 option `revalidateOnDelivery` (`RevalidateOnDelivery` / `revalidate_on_delivery`,
 default false). It repeats current authentication,
 channel authorization and `shouldSubscribe` checks on the receiving instance
@@ -1154,9 +1153,8 @@ windows are not part of this extension.
 
 ## 13. Conformance testing
 
-Fixtures live in `docs/conformance/fixtures/` (added by the Python and
-Rust plans). Every fixture is versioned with this document. The
-following MUST be covered:
+Fixtures live in `docs/conformance/fixtures/`. Every fixture is versioned with
+this document. The following MUST be covered:
 
 - `http/*` — happy path, `METHOD_NOT_FOUND`, `METHOD_FORBIDDEN`,
   `INVALID_REQUEST`, `Invalid Params` with `errors[]`, `x-api-key`

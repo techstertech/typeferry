@@ -89,4 +89,4 @@ Browser tests require Playwright's Chromium dependencies. MongoDB integration te
 - [Understand event invalidation](typescript/events-and-channels.md)
 - [Prepare deployment](typescript/deployment.md)
 
-For Python or Rust servers, continue with the [Python guide](../typeferry-py/README.md) or [Rust guide](../typeferry-rs/README.md).
+For Python or Go servers, continue with the [Python guide](../typeferry-py/README.md) or [Go guide](../typeferry-go/README.md).

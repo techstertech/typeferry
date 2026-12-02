@@ -1,6 +1,6 @@
 # Release Verification Runbook
 
-This runbook verifies release readiness; it does not directly publish a release. Read [`RELEASING.md`](../../RELEASING.md) first because TypeScript releases ship exclusively as verified GitHub Release tarballs triggered by pushing `v*` tags, while Python, Rust, and Go publication remains disabled or untagged.
+This runbook verifies release readiness; it does not directly publish a release. Read [`RELEASING.md`](../../RELEASING.md) first because TypeScript releases ship exclusively as verified GitHub Release tarballs triggered by pushing `v*` tags, while Python and Go publication remains disabled or untagged.
 
 ## Preconditions
 
@@ -66,19 +66,6 @@ python -m build
 ```
 
 Inspect the wheel and source distribution names and contents. Building requires the `build` frontend to be available in the verification environment.
-
-## Rust release surface
-
-From `typeferry-rs/`:
-
-```sh
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo test --workspace --all-features
-cargo package --workspace --allow-dirty
-```
-
-The packaging command is expected to remain blocked or unsuitable while workspace publication is disabled. Treat that result as confirmation of the current guard, not permission to remove it.
 
 ## Cross-language gate
 

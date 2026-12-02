@@ -7,7 +7,6 @@ on:
       - "typeferry-ts/**"
       - "typeferry-go/**"
       - "typeferry-py/**"
-      - "typeferry-rs/**"
       - "template/**"
       - "docs/conformance/**"
       - "PROTOCOL.md"
@@ -19,7 +18,6 @@ on:
       - "typeferry-ts/**"
       - "typeferry-go/**"
       - "typeferry-py/**"
-      - "typeferry-rs/**"
       - "template/**"
       - "docs/conformance/**"
       - "PROTOCOL.md"
@@ -243,37 +241,6 @@ jobs:
 
       - name: Test Python
         run: .venv/bin/python -m pytest
-
-  ci-rs:
-    name: CI (typeferry-rs)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    defaults:
-      run:
-        working-directory: typeferry-rs
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-
-      - name: Install Rust toolchain
-        run: |
-          rustup toolchain install stable --component rustfmt --component clippy
-          rustup default stable
-
-      - name: Install cargo-deny
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
-        with:
-          tool: cargo-deny
-
-      - name: Security audit
-        run: cargo deny check advisories
-
-      - name: Verify Rust server
-        run: |
-          cargo fmt --all -- --check
-          cargo clippy --workspace --all-targets --all-features -- -D warnings
-          cargo test --workspace --all-features
 
   ci-template:
     name: CI (template)

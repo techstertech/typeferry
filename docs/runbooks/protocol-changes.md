@@ -14,7 +14,7 @@ Use this runbook for any change visible across HTTP, WebSocket, Redis, EJSON, au
 1. Write the acceptance examples as shared fixtures under `docs/conformance/fixtures/` when the fixture model supports the behavior.
 2. Update `PROTOCOL.md` with the normative envelope, default, error, or lifecycle semantics.
 3. Implement the TypeScript behavior and its focused tests.
-4. Update Python, Rust, and Go in the same change when they implement the affected surface. If parity cannot land together, document the explicit gap and prevent fixtures from claiming unsupported conformance.
+4. Update Python and Go in the same change when they implement the affected surface. If parity cannot land together, document the explicit gap and prevent fixtures from claiming unsupported conformance.
 5. Update fixture documentation when a schema or case convention changes.
 6. Run focused fixture tests, then each affected implementation's full relevant suites.
 7. Record a decision when the choice changes future compatibility, security, or architecture.
@@ -22,9 +22,9 @@ Use this runbook for any change visible across HTTP, WebSocket, Redis, EJSON, au
 ## Focused fixture commands
 
 From the repository root, run `just verify-shared-fixtures` to replay the shared
-contract across all four backends. Install the pinned Node and npm tools,
+contract across all three backends. Install the pinned Node and npm tools,
 Python `.[dev,all]` dependencies in `typeferry-py/.venv`, and the
-Rust/Go toolchains first. The recipe stops on any failed command. It does not
+Go toolchain first. The recipe stops on any failed command. It does not
 replace full package suites, live Redis lifecycle checks, cross-language client
 tests, or a review of requirements missing from fixtures.
 The Go step disables test-result caching so it always reads current fixtures.
@@ -42,12 +42,6 @@ From `typeferry-py/`:
 python -m pytest tests/conformance
 ```
 
-From `typeferry-rs/`:
-
-```sh
-cargo test -p typeferry-conformance
-```
-
 From `typeferry-go/`:
 
 ```sh
@@ -59,7 +53,6 @@ Run cross-language integration from `typeferry-ts/` when the affected servers ar
 ```sh
 npm run test:integration -- \
   src/test/conformance/cross-lang.integration.spec.ts \
-  src/test/conformance/cross-lang-rs.integration.spec.ts \
   src/test/conformance/cross-lang-go-http.integration.spec.ts \
   src/test/conformance/cross-lang-go-ws.integration.spec.ts
 ```

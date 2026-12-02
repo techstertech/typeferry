@@ -34,10 +34,10 @@ Python commands run from `typeferry-py/`:
 python -m pytest tests/conformance -x -vv
 ```
 
-Rust commands run from `typeferry-rs/`:
+Go commands run from `typeferry-go/`:
 
 ```sh
-cargo test -p typeferry-conformance -- --nocapture
+go test -v ./ejson ./httptransport ./websocket ./redistransport
 ```
 
 Use the runner's test-name or parameter filter after the command to isolate one case when necessary.

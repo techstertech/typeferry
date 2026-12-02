@@ -3,7 +3,7 @@
 
 Reads the commit range ``$BASE..$HEAD`` (defaults to ``last-release-commit..HEAD``),
 classifies each commit, computes the highest bump level per package
-(typeferry-ts / typeferry-py / typeferry-rs), and rewrites the matching
+(typeferry-ts / typeferry-py), and rewrites the matching
 manifest. Prints a JSON summary on stdout for downstream tooling
 (release-bump.yml uses it to construct the commit message).
 
@@ -53,12 +53,6 @@ PACKAGES: tuple[Package, ...] = (
         path="typeferry-py",
         manifest=REPO_ROOT / "typeferry-py/pyproject.toml",
         aliases=("py", "typeferry-py"),
-    ),
-    Package(
-        name="typeferry-rs",
-        path="typeferry-rs",
-        manifest=REPO_ROOT / "typeferry-rs/Cargo.toml",
-        aliases=("rs", "typeferry-rs"),
     ),
 )
 
@@ -239,12 +233,6 @@ def read_version(pkg: Package) -> str:
             text,
             flags=re.DOTALL,
         )
-    elif pkg.name == "typeferry-rs":
-        m = re.search(
-            r'\[workspace\.package\][^\[]*?\bversion\s*=\s*"([^"]+)"',
-            text,
-            flags=re.DOTALL,
-        )
     else:
         raise ValueError(f"unknown package: {pkg.name}")
     if not m:
@@ -269,42 +257,9 @@ def write_version(pkg: Package, new_version: str) -> None:
             count=1,
             flags=re.DOTALL,
         )
-    elif pkg.name == "typeferry-rs":
-        old = read_version(pkg)
-        text = re.sub(
-            r'(\[workspace\.package\][^\[]*?\bversion\s*=\s*")[^"]+(")',
-            rf"\g<1>{new_version}\g<2>",
-            text,
-            count=1,
-            flags=re.DOTALL,
-        )
-        # Inside `[workspace.dependencies]`, every `typeferry-* = { ...
-        # version = "<old>" ... }` pin must move with the workspace
-        # version so the umbrella crate's published artifact references
-        # the just-published sibling crates.
-        text = _bump_workspace_dependency_pins(text, old, new_version)
     else:
         raise ValueError(f"unknown package: {pkg.name}")
     pkg.manifest.write_text(text)
-
-
-def _bump_workspace_dependency_pins(text: str, old: str, new: str) -> str:
-    """Rewrite `typeferry-* version = "<old>"` lines inside `[workspace.dependencies]`."""
-
-    out_lines: list[str] = []
-    in_workspace_deps = False
-    for line in text.splitlines(keepends=True):
-        stripped = line.strip()
-        if stripped.startswith("[") and stripped.endswith("]"):
-            in_workspace_deps = stripped == "[workspace.dependencies]"
-        elif in_workspace_deps and stripped.startswith("typeferry-"):
-            line = re.sub(
-                rf'(version\s*=\s*"){re.escape(old)}(")',
-                rf"\g<1>{new}\g<2>",
-                line,
-            )
-        out_lines.append(line)
-    return "".join(out_lines)
 
 
 # ---------------------------------------------------------------------------

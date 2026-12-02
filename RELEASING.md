@@ -1,6 +1,6 @@
 # TypeFerry Release Status
 
-The TypeScript implementation (`typeferry-ts/`) is marked `"private": true` to prevent publication to the public npm registry. Versioned TypeScript releases are distributed exclusively as verified `npm pack` tarballs (`typeferry-<version>.tgz`) attached to GitHub Releases on [`techstertech/typeferry`](https://github.com/techstertech/typeferry/releases). Python, Rust, and Go releases remain disabled or untagged unless separately approved.
+The TypeScript implementation (`typeferry-ts/`) is marked `"private": true` to prevent publication to the public npm registry. Versioned TypeScript releases are distributed exclusively as verified `npm pack` tarballs (`typeferry-<version>.tgz`) attached to GitHub Releases on [`techstertech/typeferry`](https://github.com/techstertech/typeferry/releases). Python and Go releases remain disabled or untagged unless separately approved.
 
 ## Distribution Identities
 
@@ -8,7 +8,6 @@ The TypeScript implementation (`typeferry-ts/`) is marked `"private": true` to p
 |---|---|---|---|
 | TypeScript | [`techstertech/typeferry` GitHub Releases](https://github.com/techstertech/typeferry/releases) (`typeferry-<version>.tgz`) | `0.17.0` | Published at [`v0.17.0`](https://github.com/techstertech/typeferry/releases/tag/v0.17.0); npm publication retired |
 | Python | `typeferry-py` | `0.2.0` | Temporary identity; publication disabled |
-| Rust | `typeferry` and `typeferry-*` | `0.2.0` | Workspace publication disabled |
 | Go | `github.com/leonardoventurini/typeferry/typeferry-go` | Untagged | Approved API; local and remote parity passed; no release tag |
 
 ## Go candidate review
@@ -299,9 +298,8 @@ The release workflow verifies that the tag matches `typeferry-ts/package.json`, 
 ## Other Implementations
 
 - `typeferry-py/pyproject.toml` retains a temporary distribution identity and has no publication workflow.
-- `typeferry-rs/Cargo.toml` keeps workspace publication set to `false`.
 - `typeferry-go/` has an approved public API. It passed local and remote parity
   checks and has no release tag.
 - No GitHub workflow publishes packages to npm or contains npm registry credentials.
 
-Enabling PyPI or crates.io publication requires a separate identity, authentication, dependency-order, migration, and rollout decision.
+Enabling PyPI publication or Go release tags requires a separate identity, authentication, dependency-order, migration, and rollout decision.

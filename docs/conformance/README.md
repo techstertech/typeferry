@@ -5,7 +5,6 @@ tracks:
 
 - `typeferry-ts/` (TypeScript, reference)
 - `typeferry-py/` (Python port)
-- `typeferry-rs/` (Rust port)
 - `typeferry-go/` (Go server)
 
 Each fixture is a frozen wire-contract point. Every fixture MUST produce the
@@ -59,7 +58,7 @@ cover JavaScript index-key enumeration, ordinary insertion order, recursive
 canonical order, and UTF-16 ordering of other keys. Fixture 032 covers short
 binary values with and without padding.
 
-`value` is a tagged Rust/Python/TS-neutral representation of the
+`value` is a tagged language-neutral representation of the
 native value:
 
 | `__kind`      | fields                                      |

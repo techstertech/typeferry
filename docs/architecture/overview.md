@@ -4,22 +4,22 @@ Status: informative description of the current repository. [`PROTOCOL.md`](../..
 
 ## System shape
 
-TypeFerry implements one RPC, event, authentication, and serialization protocol across four languages.
+TypeFerry implements one RPC, event, authentication, and serialization protocol across three languages.
 
 ```text
                        PROTOCOL.md
                             |
                   shared conformance fixtures
                             |
-       +-------------+------+------+-------------+
-       |             |             |             |
- typeferry-ts  typeferry-py  typeferry-rs  typeferry-go
-client + server    server        server        server
+              +-------------+-------------+
+              |             |             |
+        typeferry-ts  typeferry-py  typeferry-go
+       client + server    server        server
 ```
 
-The TypeScript package is the only client implementation. Python, Rust,
-and Go target server-side feature parity. Shared fixtures make behavior
-observable without requiring identical internal APIs.
+The TypeScript package is the only client implementation. Python and Go target
+server-side feature parity. Shared fixtures make behavior observable without
+requiring identical internal APIs.
 
 Go has an approved public API and passed local and remote parity checks. It has
 no release tag. Its core EJSON, protocol, and runtime packages stay independent

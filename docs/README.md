@@ -36,13 +36,6 @@ The Python implementation is a server library with EJSON, protocol messages, met
 - [Python server development](../typeferry-py/README.md)
 - [Python runtime architecture](architecture/python-runtime.md)
 
-## Rust
-
-The Rust implementation is a modular server workspace with optional HTTP, WebSocket, Redis, auth, and macro features. It does not provide a browser client.
-
-- [Rust server development](../typeferry-rs/README.md)
-- [Rust runtime architecture](architecture/rust-runtime.md)
-
 ## Go
 
 The Go implementation provides typed methods and events, HTTP and WebSocket

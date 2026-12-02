@@ -17,12 +17,11 @@ audit-npm-dependencies:
     cd {{ package_dir }} && mise exec -- node "$(mise which npm)" audit --audit-level=low
     cd template && mise exec -- node "$(mise which npm)" audit --audit-level=low
 
-# Replay shared fixtures across all four backends using their native consumers.
+# Replay shared fixtures across all three backends using their native consumers.
 verify-shared-fixtures:
     cd {{ package_dir }} && mise exec -- node "$(mise which npm)" run test:unit -- src/test/conformance/ejson-fixtures.unit.spec.ts
     cd {{ package_dir }} && mise exec -- node "$(mise which npm)" run test:integration -- src/test/conformance/http-fixtures.integration.spec.ts src/test/conformance/ws-fixtures.integration.spec.ts
     cd typeferry-py && .venv/bin/python -m pytest tests/conformance
-    cd typeferry-rs && cargo test --locked -p typeferry-conformance
     cd typeferry-go && go test -count=1 ./ejson ./httptransport ./websocket ./redistransport
 
 # Run the complete release verification and tarball package gate.

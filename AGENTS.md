@@ -8,7 +8,6 @@ TypeFerry is a multi-language monorepo implementing one wire protocol. Start wit
 - `docs/conformance/` — normative fixture formats and shared executable examples.
 - `typeferry-ts/` — TypeScript client, Node.js server, auth, React adapter, EJSON, and MongoDB extension. Follow `typeferry-ts/AGENTS.md`.
 - `typeferry-py/` — Python server implementation. Follow `typeferry-py/AGENTS.md`.
-- `typeferry-rs/` — Rust server workspace. Follow `typeferry-rs/AGENTS.md`.
 - `typeferry-go/` — Approved Go server with local and remote parity gates passed; no release tag. Follow `typeferry-go/AGENTS.md`.
 - `template/` — standalone TypeScript application template. Follow `template/AGENTS.md`.
 - `specs/` — task specifications and executable implementation checklists.
@@ -23,7 +22,7 @@ TypeFerry is a multi-language monorepo implementing one wire protocol. Start wit
 - Keep language implementations behaviorally aligned. A language-specific convenience API must not silently change the shared wire contract.
 - Read the nearest `AGENTS.md` before modifying files under a package or template.
 - Design tests before implementation and run the narrowest relevant suite first. Expand verification in proportion to the affected contract.
-- Keep public APIs strongly typed. Do not weaken TypeScript or Python strictness, and preserve explicit Rust types and error boundaries.
+- Keep public APIs strongly typed. Do not weaken TypeScript or Python strictness, and preserve explicit Go types and error boundaries.
 - React is the only maintained UI-framework adapter. Other UI frameworks integrate through the core TypeScript client unless a future architecture decision explicitly expands the supported adapter surface.
 - Use semantic comments for non-obvious invariants and multiline API documentation for public or complex contracts.
 - Keep documentation links and commands current when paths, scripts, exports, or behavior change.

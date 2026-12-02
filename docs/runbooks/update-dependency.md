@@ -64,22 +64,6 @@ Install `.[dev,all]` into `.venv` before this check. The editable TypeFerry pack
 has no registry advisory record and is skipped. Report unresolved third-party
 packages separately. The scanner runs outside the project environment.
 
-## Rust
-
-Use Cargo from `typeferry-rs/` and keep shared versions in `[workspace.dependencies]` where appropriate.
-
-```sh
-cargo update -p <package> --precise <version>
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo test --workspace --all-features
-```
-
-Review `Cargo.lock` and the feature graph. Avoid enabling broad default features when a smaller explicit set is sufficient.
-
-Run `cargo audit` with `cargo-audit` installed. Allow its advisory database to
-refresh. Report vulnerability findings and unsoundness warnings separately.
-
 ## Go
 
 From `typeferry-go/`, update the affected module and review both module files:

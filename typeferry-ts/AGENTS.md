@@ -48,4 +48,4 @@ npm run build
 npm pack --dry-run
 ```
 
-Disclose any suite skipped because its external MongoDB, Redis, browser, Python, or Rust prerequisites were unavailable.
+Disclose any suite skipped because its external MongoDB, Redis, browser, Python, or Go prerequisites were unavailable.
