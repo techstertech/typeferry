@@ -4,8 +4,9 @@ title = "TypeFerry gitleaks configuration"
 useDefault = true
 
 [[allowlists]]
-description = "Public RFC 6455 example WebSocket nonce and synthetic WorkOS integration test fixture"
+description = "Public RFC 6455 example WebSocket nonce, synthetic WorkOS test fixture, and unsigned alg:none JWT fuzz seed"
 regexes = [
   '''dGhlIHNhbXBsZSBub25jZQ==''',
   '''whsec_integration_secret_01''',
+  '''eyJhbGciOiJub25lIn0\.eyJ1c2VySWQiOiJ1MSJ9\.''',
 ]

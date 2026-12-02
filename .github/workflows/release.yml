@@ -39,16 +39,15 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24.19.0
-          cache: npm
-          cache-dependency-path: typeferry-ts/package-lock.json
+          package-manager-cache: false
 
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: typeferry-go/go.mod
-          cache-dependency-path: typeferry-go/go.mod
+          cache: false
 
       - name: Pin npm
         run: npm install --global npm@11.17.0
@@ -156,21 +155,9 @@ jobs:
           REDIS_CONTAINER: typeferry-redis-release
         run: docker stop "$MONGO_CONTAINER" "$REDIS_CONTAINER" || true
 
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
-        id: playwright-cache
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('typeferry-ts/package-lock.json') }}
-          restore-keys: |
-            playwright-${{ runner.os }}-
-
-      - run: npm exec -- playwright install --with-deps
+      - name: Install Playwright Chromium
+        run: npm exec -- playwright install --with-deps chromium
         timeout-minutes: 10
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-
-      - run: npm exec -- playwright install-deps
-        timeout-minutes: 10
-        if: steps.playwright-cache.outputs.cache-hit == 'true'
 
       - name: Browser tests
         run: npm run test:browser
