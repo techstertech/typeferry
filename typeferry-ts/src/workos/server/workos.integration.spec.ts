@@ -246,7 +246,7 @@ describe('WorkOS BFF plugin Tier 2 integration (real Server + Hono + WS)', () =>
       permissions: ['leases:read', 'leases:write'],
     })
 
-    let plugin!: ReturnType<typeof createWorkOSPlugin>
+    const pluginRef: { current?: ReturnType<typeof createWorkOSPlugin> } = {}
     server = new Server({
       host: '127.0.0.1',
       port: 0,
@@ -254,13 +254,13 @@ describe('WorkOS BFF plugin Tier 2 integration (real Server + Hono + WS)', () =>
       ws: {
         allowQueryToken: false,
         handshakeAuthenticator: (node, handshake) =>
-          plugin.wsOptions.handshakeAuthenticator!(node, handshake),
+          pluginRef.current!.wsOptions.handshakeAuthenticator!(node, handshake),
       },
     })
     await server.isReady()
 
     const origin = `http://127.0.0.1:${server.port}`
-    plugin = createWorkOSPlugin({
+    const plugin = createWorkOSPlugin({
       workos: fake.workos,
       clientId: CLIENT_ID,
       redirectUri: `${origin}/oauth/workos/callback`,
@@ -270,6 +270,7 @@ describe('WorkOS BFF plugin Tier 2 integration (real Server + Hono + WS)', () =>
       orgChannelAuthorization: true,
       now: () => fake.getNow(),
     })
+    pluginRef.current = plugin
 
     // Attach WorkOS routes BEFORE SPA static catch-all.
     plugin.attach(server)
@@ -427,20 +428,20 @@ describe('WorkOS BFF plugin Tier 2 integration (real Server + Hono + WS)', () =>
     const revocationEvents: WorkOSRevocationEvent[] = []
     let liveAuditAllowed = true
 
-    let plugin!: ReturnType<typeof createWorkOSPlugin>
+    const pluginRef: { current?: ReturnType<typeof createWorkOSPlugin> } = {}
     server = new Server({
       host: '127.0.0.1',
       port: 0,
       ws: {
         allowQueryToken: false,
         handshakeAuthenticator: (node, handshake) =>
-          plugin.wsOptions.handshakeAuthenticator!(node, handshake),
+          pluginRef.current!.wsOptions.handshakeAuthenticator!(node, handshake),
       },
     })
     await server.isReady()
 
     const origin = `http://127.0.0.1:${server.port}`
-    plugin = createWorkOSPlugin({
+    const plugin = createWorkOSPlugin({
       workos: fake.workos,
       clientId: CLIENT_ID,
       redirectUri: `${origin}/oauth/workos/callback`,
@@ -459,6 +460,7 @@ describe('WorkOS BFF plugin Tier 2 integration (real Server + Hono + WS)', () =>
         },
       },
     })
+    pluginRef.current = plugin
     plugin.attach(server)
     server.setChannelAuthorization(createOrgChannelAuthorizer())
     server.addEvent('audit:created', {
@@ -710,20 +712,20 @@ describe('WorkOS BFF plugin Tier 2 integration (real Server + Hono + WS)', () =>
     const fake = createFakeWorkOS()
     fake.seedUser({ id: 'user_blocked', email: 'blocked@acme.example' })
 
-    let plugin!: ReturnType<typeof createWorkOSPlugin>
+    const pluginRef: { current?: ReturnType<typeof createWorkOSPlugin> } = {}
     server = new Server({
       host: '127.0.0.1',
       port: 0,
       ws: {
         allowQueryToken: false,
         handshakeAuthenticator: (node, handshake) =>
-          plugin.wsOptions.handshakeAuthenticator!(node, handshake),
+          pluginRef.current!.wsOptions.handshakeAuthenticator!(node, handshake),
       },
     })
     await server.isReady()
 
     const origin = `http://127.0.0.1:${server.port}`
-    plugin = createWorkOSPlugin({
+    const plugin = createWorkOSPlugin({
       workos: fake.workos,
       clientId: CLIENT_ID,
       redirectUri: `${origin}/oauth/workos/callback`,
@@ -732,6 +734,7 @@ describe('WorkOS BFF plugin Tier 2 integration (real Server + Hono + WS)', () =>
       cookie: { secure: false },
       onLogin: () => false,
     })
+    pluginRef.current = plugin
     plugin.attach(server)
 
     const { sessionCookie, callbackResponse } = await completeLogin(

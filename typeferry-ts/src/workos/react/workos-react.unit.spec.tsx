@@ -241,7 +241,7 @@ describe('typeferry/workos/react', () => {
       permissions: ['leases:read'],
     })
 
-    let nextRefreshStatus: 200 | 401 = 200
+    const nextRefreshStatus: 200 | 401 = 200
     const fetchMock = vi.fn<typeof fetch>(async input => {
       const url = String(input)
       if (url === '/oauth/workos/session') {

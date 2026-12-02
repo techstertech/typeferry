@@ -9,7 +9,14 @@ import type { WorkOSCookieOptions } from './types'
 const DEFAULT_SESSION_MAX_AGE_SECONDS = 14 * 24 * 60 * 60
 const STATE_COOKIE_MAX_AGE_SECONDS = 10 * 60
 const STATE_SIGNING_DOMAIN = 'typeferry-workos-login-state-v1'
-const CONTROL_OR_WHITESPACE_EDGE_PATTERN = /[\u0000-\u001f\u007f]/
+
+function hasControlCharacter(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+  return false
+}
 
 /**
  * Resolved cookie configuration with explicit defaults applied symmetrically
@@ -66,7 +73,7 @@ export function resolveCookieConfig(
 export function isSafeRelativeReturnTo(value: unknown): value is string {
   if (typeof value !== 'string' || value.length === 0) return false
   if (value !== value.trim()) return false
-  if (CONTROL_OR_WHITESPACE_EDGE_PATTERN.test(value)) return false
+  if (hasControlCharacter(value)) return false
   if (!value.startsWith('/')) return false
   if (value.startsWith('//') || value.startsWith('/\\')) return false
   if (value.includes('\\')) return false

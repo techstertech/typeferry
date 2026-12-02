@@ -268,20 +268,20 @@ describe('WorkOS BFF plugin Tier 3 integration (real @workos-inc/node v12 SDK + 
       clientId: TEST_CLIENT_ID,
     })
 
-    let plugin!: ReturnType<typeof createWorkOSPlugin>
+    const pluginRef: { current?: ReturnType<typeof createWorkOSPlugin> } = {}
     server = new Server({
       host: '127.0.0.1',
       port: 0,
       ws: {
         allowQueryToken: false,
         handshakeAuthenticator: (node, handshake) =>
-          plugin.wsOptions.handshakeAuthenticator!(node, handshake),
+          pluginRef.current!.wsOptions.handshakeAuthenticator!(node, handshake),
       },
     })
     await server.isReady()
 
     const origin = `http://127.0.0.1:${server.port}`
-    plugin = createWorkOSPlugin({
+    const plugin = createWorkOSPlugin({
       workos: realWorkos,
       clientId: TEST_CLIENT_ID,
       redirectUri: `${origin}/oauth/workos/callback`,
@@ -291,6 +291,7 @@ describe('WorkOS BFF plugin Tier 3 integration (real @workos-inc/node v12 SDK + 
       orgChannelAuthorization: true,
       webhooks: { secret: TEST_WEBHOOK_SECRET },
     })
+    pluginRef.current = plugin
     plugin.attach(server)
 
     // 1. Real login + callback with real iron-webcrypto cookie sealing.
