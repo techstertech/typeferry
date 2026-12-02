@@ -109,7 +109,9 @@ jobs:
         timeout-minutes: 10
 
       - name: Security audit
-        run: npm audit --audit-level=low
+        run: |
+          npm audit --audit-level=low
+          npm audit signatures
 
       - name: Lint
         run: npm run lint
@@ -267,7 +269,9 @@ jobs:
         timeout-minutes: 10
 
       - name: Security audit
-        run: npm audit --audit-level=low
+        run: |
+          npm audit --audit-level=low
+          npm audit signatures
 
       - name: Verify template
         run: |

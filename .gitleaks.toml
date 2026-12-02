@@ -1,0 +1,11 @@
+title = "TypeFerry gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Public RFC 6455 example WebSocket nonce and synthetic WorkOS integration test fixture"
+regexes = [
+  '''dGhlIHNhbXBsZSBub25jZQ==''',
+  '''whsec_integration_secret_01''',
+]
