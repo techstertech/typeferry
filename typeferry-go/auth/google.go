@@ -19,6 +19,7 @@ import (
 )
 
 const (
+	// #nosec G101 -- public Google OAuth2 token endpoint URL, not a credential.
 	googleTokenEndpoint   = "https://oauth2.googleapis.com/token"
 	googleJWKSEndpoint    = "https://www.googleapis.com/oauth2/v3/certs"
 	maxOAuthResponseBytes = 1 << 20

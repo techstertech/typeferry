@@ -155,3 +155,71 @@ jobs:
       - name: Audit Go module
         working-directory: typeferry-go
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+  fuzz-go:
+    name: Go Parser Fuzzing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: typeferry-go
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: typeferry-go/go.mod
+          cache-dependency-path: typeferry-go/go.mod
+
+      - name: Run native Go parser fuzz targets
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          duration="10s"
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            duration="45s"
+          fi
+          go test -run='^$' -fuzz='^FuzzParseAndStringRoundTrip$' -fuzztime="$duration" ./ejson
+          go test -run='^$' -fuzz='^FuzzReceiveMalformedFrames$' -fuzztime="$duration" ./websocket
+          go test -run='^$' -fuzz='^FuzzVerifyAndDecodeJWT$' -fuzztime="$duration" ./auth
+          go test -run='^$' -fuzz='^FuzzRefreshTokenCookie$' -fuzztime="$duration" ./auth
+          go test -run='^$' -fuzz='^FuzzHandleMalformedHTTPRequests$' -fuzztime="$duration" ./httptransport
+
+  semgrep:
+    name: Custom Security Invariants (Semgrep)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Run Semgrep invariant rules
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv .semgrep-venv
+          .semgrep-venv/bin/pip install --quiet semgrep==1.187.0
+          .semgrep-venv/bin/semgrep scan \
+            --config .semgrep/typeferry-invariants.yml \
+            --metrics=off \
+            --error \
+            --sarif \
+            --output semgrep.sarif \
+            .
+
+      - name: Upload Semgrep SARIF
+        if: always() && hashFiles('semgrep.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep-invariants

@@ -9,7 +9,7 @@ import math
 from datetime import datetime
 from typing import Any
 
-from typeferry.ejson.converters import _EpochMilliseconds
+from typeferry.ejson.converters import EJSONRegExp, _EpochMilliseconds
 from typeferry.ejson.custom_types import is_custom_type
 from typeferry.ejson.to_from_json_value import MAX_EJSON_DEPTH, to_json_value
 
@@ -80,6 +80,12 @@ def _equals(
             isinstance(a, _EpochMilliseconds)
             and isinstance(b, _EpochMilliseconds)
             and a.milliseconds == b.milliseconds
+        )
+    if isinstance(a, EJSONRegExp) or isinstance(b, EJSONRegExp):
+        return (
+            isinstance(a, EJSONRegExp)
+            and isinstance(b, EJSONRegExp)
+            and a == b
         )
     if isinstance(a, datetime) and isinstance(b, datetime):
         return bool(a == b)

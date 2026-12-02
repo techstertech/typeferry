@@ -329,7 +329,7 @@ class HttpTransport:
                 if key in context:
                     ctx_payload[key] = context[key]
         token = raw_headers.get(TOKEN_HEADER_KEY)
-        if isinstance(token, str) and token and token != "undefined":
+        if isinstance(token, str) and token and token != "undefined":  # noqa: S105 — literal sentinel from JS headers.
             cleaned = token.removeprefix("Bearer ")
             ctx_payload["token"] = cleaned
 

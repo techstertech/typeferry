@@ -90,7 +90,13 @@ def test_security_and_scorecard_workflows_cover_tier1_controls() -> None:
         "dependency-review",
         "osv-scanner",
         "scheduled-audits",
+        "fuzz-go",
+        "semgrep",
     } <= set(security_jobs)
+
+    semgrep_rules = _load_yaml(ROOT / ".semgrep" / "typeferry-invariants.yml")
+    rules = semgrep_rules.get("rules")
+    assert isinstance(rules, list) and len(rules) >= 5
 
     security_text = (WORKFLOWS_DIR / "security.yml").read_text(encoding="utf-8")
     assert "sha256sum -c -" in security_text

@@ -13,7 +13,7 @@ TYPEFERRY_WS_PATH = "/typeferry-ws"
 NO_CHANNEL = "NO_CHANNEL"
 
 CLIENT_ID_HEADER_KEY = "x-client-id"
-TOKEN_HEADER_KEY = "x-api-key"
+TOKEN_HEADER_KEY = "x-api-key"  # noqa: S105 — HTTP header name, not a credential.
 
 
 class TypeFerryEvents(StrEnum):

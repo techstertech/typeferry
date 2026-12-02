@@ -250,8 +250,7 @@ class WebSocketTransport:
                 return
             try:
                 msg = Presentation.decode(raw)
-            except Exception:
-                # Malformed frame; ignore per TS behavior.
+            except Exception:  # noqa: S112 — malformed frames are intentionally dropped per protocol.
                 continue
 
             if not isinstance(msg, dict):

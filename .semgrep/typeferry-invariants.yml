@@ -1,0 +1,86 @@
+rules:
+  - id: typeferry-ts-no-dynamic-code-exec
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Dynamic code execution (eval or Function constructor) is forbidden in
+      TypeFerry runtime source.
+    paths:
+      include:
+        - typeferry-ts/src/
+      exclude:
+        - "*.spec.ts"
+        - "*.spec.tsx"
+        - "*.test.ts"
+        - "*.test.tsx"
+        - "typeferry-ts/src/test/"
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)
+      - pattern: Function(...)
+
+  - id: typeferry-ts-no-forwarded-for-trust
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Server transports must not parse x-forwarded-for as authoritative peer
+      identity; trusted proxy rewriting belongs to the host
+      (see decisions/2026-11-05-request-peer-and-body-security.md).
+    paths:
+      include:
+        - typeferry-ts/src/server/
+      exclude:
+        - "*.spec.ts"
+        - "*.spec.tsx"
+    pattern-either:
+      - pattern: $H.get("x-forwarded-for")
+      - pattern: $H.get("X-Forwarded-For")
+      - pattern: $H["x-forwarded-for"]
+      - pattern: $H["X-Forwarded-For"]
+
+  - id: typeferry-py-no-forwarded-for-trust
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Python server transports must not parse x-forwarded-for as authoritative
+      peer identity; trusted proxy rewriting belongs to the ASGI host.
+    paths:
+      include:
+        - typeferry-py/src/typeferry/server/
+    pattern-either:
+      - pattern: $H.get("x-forwarded-for", ...)
+      - pattern: $H.get("X-Forwarded-For", ...)
+      - pattern: $H["x-forwarded-for"]
+      - pattern: $H["X-Forwarded-For"]
+
+  - id: typeferry-go-no-forwarded-for-trust
+    languages: [go]
+    severity: ERROR
+    message: >-
+      Go HTTP transport must not parse X-Forwarded-For as authoritative peer
+      identity; configure Options.ClientAddress at the host boundary.
+    paths:
+      include:
+        - typeferry-go/httptransport/
+      exclude:
+        - "*_test.go"
+    pattern-either:
+      - pattern: $H.Get("X-Forwarded-For")
+      - pattern: $H.Get("x-forwarded-for")
+      - pattern: $H.Values("X-Forwarded-For")
+
+  - id: typeferry-py-no-shell-true
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Avoid subprocess shell=True; pass literal argument vectors to prevent
+      command injection.
+    paths:
+      include:
+        - typeferry-py/src/
+        - scripts/
+    pattern-either:
+      - pattern: subprocess.run(..., shell=True, ...)
+      - pattern: subprocess.Popen(..., shell=True, ...)
+      - pattern: subprocess.check_output(..., shell=True, ...)
+      - pattern: subprocess.check_call(..., shell=True, ...)

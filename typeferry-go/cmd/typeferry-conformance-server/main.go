@@ -10,6 +10,7 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/leonardoventurini/typeferry/typeferry-go/ejson"
 	"github.com/leonardoventurini/typeferry/typeferry-go/httptransport"
@@ -109,7 +110,11 @@ func main() {
 	defer ws.Close()
 	mux.Handle(protocol.WebSocketPath, ws)
 	fmt.Fprintf(os.Stderr, "TYPEFERRY_PORT=%d\n", listener.Addr().(*net.TCPAddr).Port)
-	if err := http.Serve(listener, mux); err != nil {
+	httpServer := &http.Server{
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	if err := httpServer.Serve(listener); err != nil {
 		log.Fatal(err)
 	}
 }
