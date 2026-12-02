@@ -22,6 +22,7 @@ Use this page to choose the smallest guide that matches what you are building. [
 | Use the browser or Node client | [Client](typescript/client.md) |
 | Bind TypeFerry to React | [React](typescript/react.md) |
 | Add authentication and sessions | [Authentication](typescript/authentication.md) |
+| Integrate WorkOS AuthKit, RBAC, and webhook revocation | [WorkOS](typescript/workos.md) |
 | Publish and consume events | [Events and channels](typescript/events-and-channels.md) |
 | Use typed MongoDB collections and live invalidation | [MongoDB](typescript/mongodb.md) |
 | Serialize extended values | [EJSON](typescript/ejson.md) |

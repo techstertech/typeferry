@@ -36,4 +36,6 @@ Use `@Protected()` to reject anonymous calls. Inside each protected method, veri
 
 The `typeferry/auth` entry point provides JWT, session, cookie, device, and shared auth primitives. OAuth integrations are split into `typeferry/auth/server/oauth` and `typeferry/auth/client/oauth`. Treat OAuth state, redirect allowlists, PKCE, cookie flags, and provider secrets as part of the application's security boundary.
 
+For enterprise B2B authentication, organization-scoped RBAC, and webhook-driven WebSocket revocation backed by WorkOS AuthKit sealed cookies, use the optional WorkOS plugin documented in [WorkOS authentication and RBAC](workos.md).
+
 The template shows the integration seam in [`server/index.ts`](../../template/server/index.ts), not a production identity system.
