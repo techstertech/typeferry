@@ -191,11 +191,11 @@ jobs:
           restore-keys: |
             playwright-${{ runner.os }}-
 
-      - run: npm exec -- playwright install --with-deps
+      - run: npm exec -- playwright install --with-deps chromium
         timeout-minutes: 10
         if: steps.playwright-cache.outputs.cache-hit != 'true'
 
-      - run: npm exec -- playwright install-deps
+      - run: npm exec -- playwright install-deps chromium
         timeout-minutes: 10
         if: steps.playwright-cache.outputs.cache-hit == 'true'
 
