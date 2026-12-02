@@ -78,4 +78,49 @@ describe('EventEmitter2', () => {
 
     expect(events).to.deep.equal(['specific', 'second', 'any:ping'])
   })
+
+  it('ignores inherited Object.prototype properties when emitting unregistered event names', () => {
+    const emitter = new EventEmitter2()
+    const prototypeKeys = [
+      'toString',
+      'valueOf',
+      'constructor',
+      'hasOwnProperty',
+      '__proto__',
+    ]
+
+    for (const key of prototypeKeys) {
+      expect(emitter.listenerCount(key)).to.equal(0)
+      expect(emitter.emit(key, 'payload')).to.equal(false)
+    }
+
+    emitter.removeAllListeners()
+
+    for (const key of prototypeKeys) {
+      expect(emitter.listenerCount(key)).to.equal(0)
+      expect(emitter.emit(key, 'payload')).to.equal(false)
+    }
+  })
+
+  it('registers, emits, and removes explicit listeners for prototype property names safely', () => {
+    const emitter = new EventEmitter2()
+    const keys = ['toString', 'constructor', '__proto__']
+
+    for (const key of keys) {
+      const listener = vi.fn()
+
+      emitter.on(key, listener)
+      expect(emitter.listenerCount(key)).to.equal(1)
+      expect(emitter.emit(key, 'value')).to.equal(true)
+      expect(listener).toHaveBeenCalledTimes(1)
+      expect(listener).toHaveBeenCalledWith('value')
+
+      emitter.off(key, listener)
+      expect(emitter.listenerCount(key)).to.equal(0)
+      expect(emitter.emit(key, 'after')).to.equal(false)
+      expect(listener).toHaveBeenCalledTimes(1)
+    }
+
+    expect(Object.getPrototypeOf(emitter._events)).to.equal(null)
+  })
 })

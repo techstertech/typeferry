@@ -35,7 +35,9 @@ export function useSubscribe<TArguments extends unknown[] = unknown[]>(
   useEffect(() => {
     if (!callback || !active || !_channel) return
 
-    const events = _channel._events[event]
+    const events = Object.hasOwn(_channel._events, event)
+      ? _channel._events[event]
+      : undefined
 
     const isAlreadyRegistered =
       events === callback ||
@@ -62,7 +64,9 @@ export function useSubscribe<TArguments extends unknown[] = unknown[]>(
       // Prevent unsubscribing too early due to simple re-rendering
       setTimeout(() => {
         // Only unsubscribe if there are no other listeners
-        const listeners = _channel._events[event]
+        const listeners = Object.hasOwn(_channel._events, event)
+          ? _channel._events[event]
+          : undefined
         const hasListeners = Array.isArray(listeners)
           ? listeners.length > 0
           : listeners !== undefined

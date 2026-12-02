@@ -2,6 +2,7 @@
 
 ## 2026-12-02
 
+- security(ts): prevent EventEmitter2 from dispatching prototype methods
 - remove(server): retire the Rust implementation
 
 ## 2026-11-25

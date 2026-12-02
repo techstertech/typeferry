@@ -19,8 +19,15 @@ type OnceListener = EventListener & {
   originalListener?: EventListener
 }
 
+function createEventRecord(): Record<string, EventEntry | undefined> {
+  return Object.create(null) as Record<string, EventEntry | undefined>
+}
+
 export default class EventEmitter2 {
-  _events: Record<string, EventEntry | undefined> = {}
+  // Null-prototype mirror kept for callers that inspect `_events` directly;
+  // dispatch reads from `eventListeners` so prototype keys cannot be invoked.
+  _events: Record<string, EventEntry | undefined> = createEventRecord()
+  private eventListeners = new Map<string, EventListener[]>()
   private anyListeners = new Set<AnyEventListener>()
   private maxListeners = Number.POSITIVE_INFINITY
 
@@ -38,6 +45,7 @@ export default class EventEmitter2 {
     const listeners = this.listeners(event).filter(
       current => !this.matchesListener(current, listener),
     )
+
     this.setListeners(event, listeners)
     return this
   }
@@ -47,6 +55,7 @@ export default class EventEmitter2 {
       this.off(event, wrapped)
       listener(...args)
     }
+
     wrapped.originalListener = listener
     return this.on(event, wrapped)
   }
@@ -54,6 +63,7 @@ export default class EventEmitter2 {
   emit(event: string, ...args: any[]): boolean {
     const listeners = this.listeners(event)
     const anyListeners = [...this.anyListeners]
+
     listeners.forEach(listener => listener(...args))
     anyListeners.forEach(listener => listener(event, ...args))
     return listeners.length > 0 || anyListeners.length > 0
@@ -70,8 +80,13 @@ export default class EventEmitter2 {
   }
 
   removeAllListeners(event?: string): this {
-    if (event) delete this._events[event]
-    else this.reset()
+    if (event !== undefined) {
+      this.eventListeners.delete(event)
+      delete this._events[event]
+    } else {
+      this.reset()
+    }
+
     return this
   }
 
@@ -91,26 +106,41 @@ export default class EventEmitter2 {
         resolve(args)
       }
       const timer = this.createTimer(timeout, event, listener, reject)
+
       this.once(event, listener)
     })
   }
 
   private listeners(event: string): EventListener[] {
-    const entry = this._events?.[event]
+    const entry = this.eventListeners.get(event)
+
     if (!entry) return []
-    return Array.isArray(entry) ? [...entry] : [entry]
+    return [...entry]
   }
 
   private setListeners(event: string, listeners: EventListener[]): void {
     if (listeners.length === 0) {
+      this.eventListeners.delete(event)
       delete this._events[event]
       return
     }
-    this._events[event] = listeners.length === 1 ? listeners[0] : listeners
+
+    this.eventListeners.set(event, listeners)
+
+    const mirroredEntry = listeners.length === 1 ? listeners[0] : listeners
+
+    // Use defineProperty so keys such as "__proto__" stay ordinary own properties.
+    Object.defineProperty(this._events, event, {
+      value: mirroredEntry,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    })
   }
 
   private matchesListener(current: EventListener, target: EventListener): boolean {
     const onceListener = current as OnceListener
+
     return current === target || onceListener.originalListener === target
   }
 
@@ -137,7 +167,8 @@ export default class EventEmitter2 {
   }
 
   private reset(): void {
-    this._events = {}
+    this.eventListeners.clear()
+    this._events = createEventRecord()
     this.anyListeners.clear()
   }
 }
