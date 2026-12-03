@@ -132,7 +132,7 @@
     "jsonwebtoken": "^9.0.2",
     "limiter": "^2.1.0",
     "playwright": "1.62.1",
-    "redis": "^4.6.7",
+    "redis": "^6.4.0",
     "tailwindcss": "^4.3.3",
     "tree-kill": "^1.2.2",
     "ua-parser-js": "^2.0.10",
