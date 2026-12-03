@@ -169,7 +169,7 @@
   "devDependencies": {
     "@capacitor/cli": "^8.6.3",
     "@capacitor/core": "^8.6.3",
-    "@capacitor/ios": "^8.5.1",
+    "@capacitor/ios": "^8.6.3",
     "@eslint/js": "^10.0.1",
     "@react-oauth/google": "^0.12.2",
     "@testing-library/react": "^16.3.2",
@@ -185,7 +185,7 @@
     "eslint-plugin-security": "^4.0.1",
     "globals": "^17.7.0",
     "jsdom": "^30.0.1",
-    "mongodb": "^7.5.0",
+    "mongodb": "^7.9.1",
     "postcss": "^8.5.26",
     "react": "^19.2.3",
     "react-dom": "^19.2.3",
