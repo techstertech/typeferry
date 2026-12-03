@@ -38,7 +38,7 @@
     "test:browser:watch": "typeferry test browser --watch"
   },
   "dependencies": {
-    "mongodb": "^7.6.0",
+    "mongodb": "^7.9.1",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "typeferry": "https://github.com/techstertech/typeferry/releases/download/v0.18.1/typeferry-0.18.1.tgz",
