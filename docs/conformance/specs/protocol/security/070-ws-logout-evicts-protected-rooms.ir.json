@@ -1,0 +1,194 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "protocol-scenario",
+  "id": "security.ws.logout-evicts-protected-rooms",
+  "title": "rpc:logout evicts protected room subscriptions and blocks subsequent event delivery",
+  "protocolRefs": [
+    "PROTOCOL.md#5.2",
+    "PROTOCOL.md#8.3"
+  ],
+  "requires": [
+    "ws",
+    "multi_client",
+    "auth",
+    "rooms"
+  ],
+  "setup": {
+    "auth": {
+      "acceptToken": "vip-token",
+      "user": {
+        "_id": "u1"
+      }
+    },
+    "methods": [
+      {
+        "name": "marker",
+        "handler": {
+          "kind": "const",
+          "value": "done"
+        }
+      }
+    ],
+    "events": [
+      {
+        "name": "secret.alert",
+        "protected": true
+      }
+    ]
+  },
+  "steps": [
+    {
+      "op": "ws.connect",
+      "as": "anon",
+      "expectFrame": {
+        "t": "auth",
+        "authenticated": false
+      }
+    },
+    {
+      "op": "ws.send",
+      "client": "anon",
+      "frame": {
+        "t": "rpc",
+        "id": "deny",
+        "method": "rpc:on",
+        "params": {
+          "events": [
+            "secret.alert"
+          ],
+          "channel": "vip"
+        }
+      }
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "anon",
+      "match": {
+        "t": "rpc:res",
+        "id": "deny",
+        "result": {
+          "secret.alert": false
+        }
+      }
+    },
+    {
+      "op": "ws.connect",
+      "as": "member",
+      "query": {
+        "token": "vip-token"
+      },
+      "expectFrame": {
+        "t": "auth",
+        "authenticated": true
+      }
+    },
+    {
+      "op": "ws.send",
+      "client": "member",
+      "frame": {
+        "t": "rpc",
+        "id": "sub",
+        "method": "rpc:on",
+        "params": {
+          "events": [
+            "secret.alert"
+          ],
+          "channel": "vip"
+        }
+      }
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "member",
+      "match": {
+        "t": "rpc:res",
+        "id": "sub",
+        "result": {
+          "secret.alert": true
+        }
+      }
+    },
+    {
+      "op": "server.inspect",
+      "query": {
+        "kind": "roomSize",
+        "channel": "vip",
+        "event": "secret.alert"
+      },
+      "match": {
+        "roomSize": 1
+      }
+    },
+    {
+      "op": "ws.send",
+      "client": "member",
+      "frame": {
+        "t": "rpc",
+        "id": "out",
+        "method": "rpc:logout"
+      }
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "member",
+      "match": {
+        "t": "rpc:res",
+        "id": "out",
+        "result": {
+          "$exists": true
+        }
+      }
+    },
+    {
+      "op": "server.inspect",
+      "query": {
+        "kind": "roomSize",
+        "channel": "vip",
+        "event": "secret.alert"
+      },
+      "match": {
+        "roomSize": 0
+      }
+    },
+    {
+      "op": "server.emit",
+      "channel": "vip",
+      "event": "secret.alert",
+      "params": {
+        "classified": true
+      }
+    },
+    {
+      "op": "ws.send",
+      "client": "member",
+      "frame": {
+        "t": "rpc",
+        "id": "fence",
+        "method": "marker"
+      }
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "member",
+      "match": {
+        "t": "rpc:res",
+        "id": "fence",
+        "result": "done"
+      }
+    },
+    {
+      "op": "ws.expectNoFrame",
+      "client": "member",
+      "withinMs": 50
+    },
+    {
+      "op": "ws.disconnect",
+      "client": "member"
+    },
+    {
+      "op": "ws.disconnect",
+      "client": "anon"
+    }
+  ]
+}

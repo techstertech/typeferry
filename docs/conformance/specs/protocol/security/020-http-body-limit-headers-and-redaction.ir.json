@@ -1,0 +1,89 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "protocol-scenario",
+  "id": "security.http.body-limit-headers-and-redaction",
+  "title": "HTTP enforces max body size, preserves multi-value Set-Cookie headers, and redacts internal errors",
+  "protocolRefs": [
+    "PROTOCOL.md#2.1",
+    "PROTOCOL.md#6.2"
+  ],
+  "requires": [
+    "http",
+    "body_limit",
+    "response_headers"
+  ],
+  "setup": {
+    "serverOptions": {
+      "maxBodyBytes": 128,
+      "disableRateLimit": true
+    },
+    "methods": [
+      {
+        "name": "cookies",
+        "handler": {
+          "kind": "set_response_headers",
+          "headers": [
+            [
+              "Set-Cookie",
+              "first=one; Path=/"
+            ],
+            [
+              "Set-Cookie",
+              "second=two; Path=/"
+            ]
+          ],
+          "value": "ok"
+        }
+      },
+      {
+        "name": "secret_crash",
+        "handler": {
+          "kind": "internal_error",
+          "detail": "private-db-password-never-leak"
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "op": "http.rpc",
+      "method": "cookies",
+      "expectStatus": 200,
+      "expectHeaders": {
+        "set-cookie": {
+          "$length": 2
+        }
+      },
+      "expectDecoded": {
+        "type": "result",
+        "method": "cookies",
+        "result": "ok"
+      }
+    },
+    {
+      "op": "http.rpc",
+      "method": "secret_crash",
+      "expectStatus": 200,
+      "expectDecoded": {
+        "type": "error",
+        "message": "Internal Error"
+      }
+    },
+    {
+      "op": "http.request",
+      "method": "POST",
+      "path": "/__h",
+      "headers": {
+        "content-type": "text/plain"
+      },
+      "body": {
+        "$repeat": {
+          "char": "x",
+          "count": 256
+        }
+      },
+      "expectStatus": 413
+    }
+  ]
+}

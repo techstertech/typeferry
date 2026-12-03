@@ -419,6 +419,7 @@ async def main() -> None:
         port=0,
         log_level="warning",
         lifespan="off",
+        proxy_headers=False,
     )
     uvi = uvicorn.Server(config)
 

@@ -1,0 +1,92 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "protocol-scenario",
+  "id": "security.http.anonymous-only-cache",
+  "title": "HTTP cached methods share anonymous results while authenticated calls always bypass cache",
+  "protocolRefs": [
+    "PROTOCOL.md#6.4"
+  ],
+  "requires": [
+    "http",
+    "auth",
+    "cache"
+  ],
+  "setup": {
+    "auth": {
+      "acceptToken": "good-token",
+      "user": {
+        "_id": "u1"
+      }
+    },
+    "methods": [
+      {
+        "name": "count",
+        "handler": {
+          "kind": "increment_counter"
+        },
+        "cache": true
+      }
+    ]
+  },
+  "steps": [
+    {
+      "op": "http.rpc",
+      "method": "count",
+      "params": {
+        "scope": "shared"
+      },
+      "expectStatus": 200,
+      "expectDecoded": {
+        "type": "result",
+        "method": "count",
+        "result": 1
+      }
+    },
+    {
+      "op": "http.rpc",
+      "headers": {
+        "x-api-key": "Bearer good-token"
+      },
+      "method": "count",
+      "params": {
+        "scope": "shared"
+      },
+      "expectStatus": 200,
+      "expectDecoded": {
+        "type": "result",
+        "method": "count",
+        "result": 2
+      }
+    },
+    {
+      "op": "http.rpc",
+      "headers": {
+        "x-api-key": "Bearer good-token"
+      },
+      "method": "count",
+      "params": {
+        "scope": "shared"
+      },
+      "expectStatus": 200,
+      "expectDecoded": {
+        "type": "result",
+        "method": "count",
+        "result": 3
+      }
+    },
+    {
+      "op": "http.rpc",
+      "method": "count",
+      "params": {
+        "scope": "shared"
+      },
+      "expectStatus": 200,
+      "expectDecoded": {
+        "type": "result",
+        "method": "count",
+        "result": 1
+      }
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "protocol-scenario",
+  "id": "security.http.rate-limit",
+  "title": "HTTP rate limiter emits RateLimit-Limit header and returns 429 once exhausted",
+  "protocolRefs": [
+    "PROTOCOL.md#2.1"
+  ],
+  "requires": [
+    "http",
+    "rate_limit"
+  ],
+  "setup": {
+    "serverOptions": {
+      "rateLimitMax": 2,
+      "rateLimitWindowMs": 60000
+    },
+    "methods": [
+      {
+        "name": "ping",
+        "handler": {
+          "kind": "const",
+          "value": "pong"
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "op": "http.rpc",
+      "method": "ping",
+      "expectStatus": 200,
+      "expectHeaders": {
+        "ratelimit-limit": "2"
+      },
+      "expectDecoded": {
+        "type": "result",
+        "method": "ping",
+        "result": "pong"
+      }
+    },
+    {
+      "op": "http.rpc",
+      "method": "ping",
+      "expectStatus": 200,
+      "expectDecoded": {
+        "type": "result",
+        "method": "ping",
+        "result": "pong"
+      }
+    },
+    {
+      "op": "http.rpc",
+      "method": "ping",
+      "expectStatus": 429,
+      "expectHeaders": {
+        "ratelimit-limit": "2"
+      }
+    }
+  ]
+}

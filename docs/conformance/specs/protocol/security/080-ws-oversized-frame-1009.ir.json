@@ -1,0 +1,40 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "protocol-scenario",
+  "id": "security.ws.oversized-frame-1009",
+  "title": "WebSocket closes connection with RFC 6455 code 1009 when a message exceeds 1 MiB",
+  "protocolRefs": [
+    "PROTOCOL.md#2.2"
+  ],
+  "requires": [
+    "ws",
+    "frame_size_limit"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "op": "ws.connect",
+      "as": "c1",
+      "expectFrame": {
+        "t": "auth",
+        "authenticated": false
+      }
+    },
+    {
+      "op": "ws.sendRaw",
+      "client": "c1",
+      "text": {
+        "$repeat": {
+          "char": "x",
+          "count": 1048704
+        }
+      }
+    },
+    {
+      "op": "ws.expectClose",
+      "client": "c1",
+      "code": 1009
+    }
+  ]
+}

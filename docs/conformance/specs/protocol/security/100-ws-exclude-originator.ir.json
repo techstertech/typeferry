@@ -1,0 +1,161 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "protocol-scenario",
+  "id": "security.ws.exclude-originator",
+  "title": "excludeOriginator delivers event only to peers and skips the originating client",
+  "protocolRefs": [
+    "PROTOCOL.md#5.2"
+  ],
+  "requires": [
+    "ws",
+    "multi_client",
+    "rooms"
+  ],
+  "setup": {
+    "methods": [
+      {
+        "name": "marker",
+        "handler": {
+          "kind": "const",
+          "value": "ok"
+        }
+      }
+    ],
+    "events": [
+      {
+        "name": "excluded.tick",
+        "excludeOriginator": true
+      }
+    ]
+  },
+  "steps": [
+    {
+      "op": "ws.connect",
+      "as": "sender",
+      "query": {
+        "uuid": "sender-1"
+      },
+      "expectFrame": {
+        "t": "auth",
+        "authenticated": false
+      }
+    },
+    {
+      "op": "ws.connect",
+      "as": "peer",
+      "query": {
+        "uuid": "peer-1"
+      },
+      "expectFrame": {
+        "t": "auth",
+        "authenticated": false
+      }
+    },
+    {
+      "op": "ws.send",
+      "client": "sender",
+      "frame": {
+        "t": "rpc",
+        "id": "s1",
+        "method": "rpc:on",
+        "params": {
+          "events": [
+            "excluded.tick"
+          ],
+          "channel": "room-x"
+        }
+      }
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "sender",
+      "match": {
+        "t": "rpc:res",
+        "id": "s1",
+        "result": {
+          "excluded.tick": true
+        }
+      }
+    },
+    {
+      "op": "ws.send",
+      "client": "peer",
+      "frame": {
+        "t": "rpc",
+        "id": "p1",
+        "method": "rpc:on",
+        "params": {
+          "events": [
+            "excluded.tick"
+          ],
+          "channel": "room-x"
+        }
+      }
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "peer",
+      "match": {
+        "t": "rpc:res",
+        "id": "p1",
+        "result": {
+          "excluded.tick": true
+        }
+      }
+    },
+    {
+      "op": "server.emit",
+      "channel": "room-x",
+      "event": "excluded.tick",
+      "params": {
+        "n": 42
+      },
+      "excludeUuid": "sender-1"
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "peer",
+      "match": {
+        "t": "event",
+        "event": "excluded.tick",
+        "channel": "room-x",
+        "params": {
+          "n": 42,
+          "uuid": "sender-1"
+        }
+      }
+    },
+    {
+      "op": "ws.send",
+      "client": "sender",
+      "frame": {
+        "t": "rpc",
+        "id": "fence",
+        "method": "marker"
+      }
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "sender",
+      "match": {
+        "t": "rpc:res",
+        "id": "fence",
+        "result": "ok"
+      }
+    },
+    {
+      "op": "ws.expectNoFrame",
+      "client": "sender",
+      "withinMs": 50
+    },
+    {
+      "op": "ws.disconnect",
+      "client": "sender"
+    },
+    {
+      "op": "ws.disconnect",
+      "client": "peer"
+    }
+  ]
+}

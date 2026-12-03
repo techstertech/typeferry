@@ -1,0 +1,54 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "protocol-scenario",
+  "id": "security.ws.origin-admission",
+  "title": "WebSocket handshake rejects unauthorized or missing origins when allowlist is active",
+  "protocolRefs": [
+    "PROTOCOL.md#2.2",
+    "PROTOCOL.md#8.2"
+  ],
+  "requires": [
+    "ws",
+    "origin_admission"
+  ],
+  "setup": {
+    "serverOptions": {
+      "origins": [
+        "https://allowed.example"
+      ],
+      "allowOriginless": false,
+      "disableRateLimit": true
+    }
+  },
+  "steps": [
+    {
+      "op": "ws.connect",
+      "as": "denied",
+      "headers": {
+        "origin": "https://denied.example"
+      },
+      "expectUpgradeStatus": 403
+    },
+    {
+      "op": "ws.connect",
+      "as": "originless",
+      "expectUpgradeStatus": 403
+    },
+    {
+      "op": "ws.connect",
+      "as": "allowed",
+      "headers": {
+        "origin": "https://allowed.example"
+      },
+      "expectFrame": {
+        "t": "auth",
+        "authenticated": false
+      }
+    },
+    {
+      "op": "ws.disconnect",
+      "client": "allowed"
+    }
+  ]
+}

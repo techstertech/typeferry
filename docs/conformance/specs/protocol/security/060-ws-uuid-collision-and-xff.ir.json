@@ -1,0 +1,148 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "protocol-scenario",
+  "id": "security.ws.uuid-collision-and-xff",
+  "title": "WebSocket ignores spoofed X-Forwarded-For, survives malformed frames, and isolates UUID collisions",
+  "protocolRefs": [
+    "PROTOCOL.md#2.2",
+    "PROTOCOL.md#8.2"
+  ],
+  "requires": [
+    "ws",
+    "multi_client",
+    "auth"
+  ],
+  "setup": {
+    "auth": {
+      "acceptToken": "victim-secret",
+      "user": {
+        "_id": "u1"
+      }
+    },
+    "methods": [
+      {
+        "name": "inspect",
+        "handler": {
+          "kind": "inspect_client"
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "op": "ws.connect",
+      "as": "victim",
+      "query": {
+        "uuid": "victim-1",
+        "token": "victim-secret"
+      },
+      "headers": {
+        "x-forwarded-for": "1.2.3.4"
+      },
+      "expectFrame": {
+        "t": "auth",
+        "authenticated": true
+      }
+    },
+    {
+      "op": "ws.sendRaw",
+      "client": "victim",
+      "text": "{not-valid-json"
+    },
+    {
+      "op": "ws.sendRaw",
+      "client": "victim",
+      "text": "[]"
+    },
+    {
+      "op": "ws.sendRaw",
+      "client": "victim",
+      "text": "{\"t\":\"unknown\"}"
+    },
+    {
+      "op": "ws.sendRaw",
+      "client": "victim",
+      "text": "{\"t\":\"rpc:void\",\"method\":123}"
+    },
+    {
+      "op": "ws.send",
+      "client": "victim",
+      "frame": {
+        "t": "rpc",
+        "id": "ok1",
+        "method": "inspect"
+      }
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "victim",
+      "match": {
+        "t": "rpc:res",
+        "id": "ok1",
+        "result": {
+          "uuid": "victim-1",
+          "remoteAddress": {
+            "$ne": "1.2.3.4"
+          },
+          "userId": "u1"
+        }
+      }
+    },
+    {
+      "op": "ws.connect",
+      "as": "attacker",
+      "query": {
+        "uuid": "victim-1"
+      },
+      "expectFrame": {
+        "t": "auth",
+        "authenticated": false
+      }
+    },
+    {
+      "op": "ws.send",
+      "client": "attacker",
+      "frame": {
+        "t": "rpc",
+        "id": "a1",
+        "method": "inspect"
+      }
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "attacker",
+      "match": {
+        "t": "rpc:res",
+        "id": "a1",
+        "result": {
+          "uuid": {
+            "$ne": "victim-1"
+          },
+          "remoteAddress": {
+            "$exists": true
+          },
+          "userId": null
+        }
+      }
+    },
+    {
+      "op": "server.inspect",
+      "query": {
+        "kind": "clientAuthenticated",
+        "uuid": "victim-1"
+      },
+      "match": {
+        "authenticated": true
+      }
+    },
+    {
+      "op": "ws.disconnect",
+      "client": "attacker"
+    },
+    {
+      "op": "ws.disconnect",
+      "client": "victim"
+    }
+  ]
+}

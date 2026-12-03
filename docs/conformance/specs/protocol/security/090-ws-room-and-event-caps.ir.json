@@ -1,0 +1,97 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "protocol-scenario",
+  "id": "security.ws.room-and-event-caps",
+  "title": "rpc:on enforces batch event count (<=256) and channel name length (<=256) limits",
+  "protocolRefs": [
+    "PROTOCOL.md#5.2"
+  ],
+  "requires": [
+    "ws",
+    "room_caps"
+  ],
+  "setup": {
+    "bulkEvents": [
+      {
+        "names": {
+          "$sequence": {
+            "prefix": "e-",
+            "start": 0,
+            "count": 260
+          }
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "op": "ws.connect",
+      "as": "c1",
+      "expectFrame": {
+        "t": "auth",
+        "authenticated": false
+      }
+    },
+    {
+      "op": "ws.send",
+      "client": "c1",
+      "frame": {
+        "t": "rpc",
+        "id": "too-many",
+        "method": "rpc:on",
+        "params": {
+          "events": {
+            "$sequence": {
+              "prefix": "e-",
+              "start": 0,
+              "count": 257
+            }
+          }
+        }
+      }
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "c1",
+      "match": {
+        "t": "rpc:res",
+        "id": "too-many",
+        "result": {}
+      }
+    },
+    {
+      "op": "ws.send",
+      "client": "c1",
+      "frame": {
+        "t": "rpc",
+        "id": "long-ch",
+        "method": "rpc:on",
+        "params": {
+          "events": [
+            "e-0"
+          ],
+          "channel": {
+            "$repeat": {
+              "char": "a",
+              "count": 257
+            }
+          }
+        }
+      }
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "c1",
+      "match": {
+        "t": "rpc:res",
+        "id": "long-ch",
+        "result": {}
+      }
+    },
+    {
+      "op": "ws.disconnect",
+      "client": "c1"
+    }
+  ]
+}

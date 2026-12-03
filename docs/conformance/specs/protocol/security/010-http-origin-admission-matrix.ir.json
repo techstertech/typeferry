@@ -1,0 +1,156 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "protocol-scenario",
+  "id": "security.http.origin-admission-matrix",
+  "title": "HTTP origin allowlist and originless opt-in admission matrix",
+  "protocolRefs": [
+    "PROTOCOL.md#2.1",
+    "PROTOCOL.md#8.2"
+  ],
+  "requires": [
+    "http",
+    "origin_admission"
+  ],
+  "setup": {
+    "methods": [
+      {
+        "name": "ping",
+        "handler": {
+          "kind": "const",
+          "value": "pong"
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "op": "http.matrix",
+      "cases": [
+        {
+          "name": "omitted allowlist admits any origin",
+          "serverOptions": {
+            "disableRateLimit": true
+          },
+          "headers": {
+            "origin": "https://denied.example"
+          },
+          "method": "ping",
+          "expectStatus": 200,
+          "expectDecoded": {
+            "type": "result",
+            "method": "ping",
+            "result": "pong"
+          }
+        },
+        {
+          "name": "empty allowlist rejects named origin",
+          "serverOptions": {
+            "origins": [],
+            "allowOriginless": false,
+            "disableRateLimit": true
+          },
+          "headers": {
+            "origin": "https://allowed.example"
+          },
+          "method": "ping",
+          "expectStatus": 403
+        },
+        {
+          "name": "matching origin admitted",
+          "serverOptions": {
+            "origins": [
+              "https://allowed.example"
+            ],
+            "allowOriginless": false,
+            "disableRateLimit": true
+          },
+          "headers": {
+            "origin": "https://allowed.example"
+          },
+          "method": "ping",
+          "expectStatus": 200,
+          "expectDecoded": {
+            "type": "result",
+            "method": "ping",
+            "result": "pong"
+          }
+        },
+        {
+          "name": "mismatching origin rejected",
+          "serverOptions": {
+            "origins": [
+              "https://allowed.example"
+            ],
+            "allowOriginless": false,
+            "disableRateLimit": true
+          },
+          "headers": {
+            "origin": "https://denied.example"
+          },
+          "method": "ping",
+          "expectStatus": 403
+        },
+        {
+          "name": "missing origin rejected by default when allowlist configured",
+          "serverOptions": {
+            "origins": [
+              "https://allowed.example"
+            ],
+            "allowOriginless": false,
+            "disableRateLimit": true
+          },
+          "method": "ping",
+          "expectStatus": 403
+        },
+        {
+          "name": "missing origin admitted when allowOriginless enabled",
+          "serverOptions": {
+            "origins": [
+              "https://allowed.example"
+            ],
+            "allowOriginless": true,
+            "disableRateLimit": true
+          },
+          "method": "ping",
+          "expectStatus": 200,
+          "expectDecoded": {
+            "type": "result",
+            "method": "ping",
+            "result": "pong"
+          }
+        },
+        {
+          "name": "mismatching origin still rejected when allowOriginless enabled",
+          "serverOptions": {
+            "origins": [
+              "https://allowed.example"
+            ],
+            "allowOriginless": true,
+            "disableRateLimit": true
+          },
+          "headers": {
+            "origin": "https://denied.example"
+          },
+          "method": "ping",
+          "expectStatus": 403
+        },
+        {
+          "name": "empty allowlist with allowOriginless admits missing origin",
+          "serverOptions": {
+            "origins": [],
+            "allowOriginless": true,
+            "disableRateLimit": true
+          },
+          "method": "ping",
+          "expectStatus": 200,
+          "expectDecoded": {
+            "type": "result",
+            "method": "ping",
+            "result": "pong"
+          }
+        }
+      ]
+    }
+  ]
+}
