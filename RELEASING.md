@@ -6,7 +6,7 @@ The TypeScript implementation (`typeferry-ts/`) is marked `"private": true` to p
 
 | Implementation | Distribution identity | Version | Status |
 |---|---|---|---|
-| TypeScript | [`techstertech/typeferry` GitHub Releases](https://github.com/techstertech/typeferry/releases) (`typeferry-<version>.tgz`) | `0.17.0` | Published at [`v0.17.0`](https://github.com/techstertech/typeferry/releases/tag/v0.17.0); npm publication retired |
+| TypeScript | [`techstertech/typeferry` GitHub Releases](https://github.com/techstertech/typeferry/releases) (`typeferry-<version>.tgz`) | `0.18.0` | Published at [`v0.18.0`](https://github.com/techstertech/typeferry/releases/tag/v0.18.0); npm publication retired |
 | Python | `typeferry-py` | `0.2.0` | Temporary identity; publication disabled |
 | Go | `github.com/leonardoventurini/typeferry/typeferry-go` | Untagged | Approved API; local and remote parity passed; no release tag |
 
@@ -40,6 +40,16 @@ adapter dependencies. MongoDB live views, a Go client and extra OAuth providers
 are outside the accepted shared server scope.
 
 ## TypeScript release
+
+### `v0.18.0` GitHub Release
+
+`v0.18.0` ships the WorkOS AuthKit BFF server plugin, RBAC, webhook revocation, React WorkOS provider, deterministic `createFakeWorkOS` testing subpath, the `EventEmitter2` prototype-dispatch security fix, and signed SLSA build provenance plus SPDX SBOM attestations via [GitHub Release `v0.18.0`](https://github.com/techstertech/typeferry/releases/tag/v0.18.0) on tag commit `d378811` (workflow run `46999694507`).
+
+- Tarball URL: `https://github.com/techstertech/typeferry/releases/download/v0.18.0/typeferry-0.18.0.tgz`
+- Size: `369,198` bytes
+- SHA-256: `11bfe7ebd880f2e1acbaf4a2d4485431b5a1b25b646704b52447f0e16fc819c8`
+- SBOM URL: `https://github.com/techstertech/typeferry/releases/download/v0.18.0/typeferry-0.18.0.tgz.spdx.json`
+- Attestations: `gh attestation verify` passed for both `https://slsa.dev/provenance/v1` and `https://spdx.dev/Document`.
 
 ### `v0.17.0` GitHub Release
 
