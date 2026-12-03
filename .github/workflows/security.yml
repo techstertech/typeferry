@@ -116,12 +116,10 @@ jobs:
           go-version-file: typeferry-go/go.mod
           cache-dependency-path: typeferry-go/go.mod
 
-      - name: Pin npm
-        run: npm install --global npm@11.17.0
-
       - name: Audit typeferry-ts npm lockfile and signatures
         working-directory: typeferry-ts
         run: |
+          test "$(npm --version)" = "11.17.0"
           npm ci --ignore-scripts
           npm audit --audit-level=low
           npm audit signatures
@@ -132,12 +130,10 @@ jobs:
           cache: npm
           cache-dependency-path: template/package-lock.json
 
-      - name: Pin npm for template
-        run: npm install --global npm@11.17.0
-
       - name: Audit template npm lockfile and signatures
         working-directory: template
         run: |
+          test "$(npm --version)" = "11.17.0"
           npm ci --ignore-scripts
           npm audit --audit-level=low
           npm audit signatures
@@ -146,10 +142,10 @@ jobs:
         working-directory: typeferry-py
         run: |
           python3 -m venv .venv
-          .venv/bin/pip install --upgrade pip
-          .venv/bin/pip install -e ".[all,dev]"
+          .venv/bin/pip install --require-hashes --no-deps -r requirements-ci.txt
+          printf '%s\n' "$PWD/src" > "$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')/typeferry.pth"
           python3 -m venv .audit-venv
-          .audit-venv/bin/pip install --quiet pip-audit
+          .audit-venv/bin/pip install --quiet --require-hashes --no-deps -r ../scripts/requirements-pip-audit.txt
           .audit-venv/bin/pip-audit --skip-editable --path "$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
 
       - name: Audit Go module
@@ -207,15 +203,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -m venv .semgrep-venv
-          .semgrep-venv/bin/pip install --quiet semgrep==1.187.0
-          .semgrep-venv/bin/semgrep scan \
+          docker run --rm \
+            --volume "$PWD:/src:ro" \
+            --workdir /src \
+            semgrep/semgrep:1.187.0@sha256:0c8dfa7aa1ca8c50233ec9110e8cd88d139dedd603d56507493f74c6f4b3e062 \
+            semgrep scan \
             --config .semgrep/typeferry-invariants.yml \
             --metrics=off \
             --error \
             --sarif \
-            --output semgrep.sarif \
-            .
+            > semgrep.sarif
 
       - name: Upload Semgrep SARIF
         if: always() && hashFiles('semgrep.sarif') != ''

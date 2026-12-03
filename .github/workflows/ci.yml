@@ -121,9 +121,6 @@ jobs:
           go-version-file: typeferry-go/go.mod
           cache-dependency-path: typeferry-go/go.mod
 
-      - name: Pin npm
-        run: npm install --global npm@11.17.0
-
       - name: Verify toolchain
         shell: bash
         run: |
@@ -218,11 +215,11 @@ jobs:
           restore-keys: |
             playwright-${{ runner.os }}-
 
-      - run: npm exec -- playwright install --with-deps chromium
+      - run: ./node_modules/.bin/playwright install --with-deps chromium
         timeout-minutes: 10
         if: steps.playwright-cache.outputs.cache-hit != 'true'
 
-      - run: npm exec -- playwright install-deps chromium
+      - run: ./node_modules/.bin/playwright install-deps chromium
         timeout-minutes: 10
         if: steps.playwright-cache.outputs.cache-hit == 'true'
 
@@ -258,13 +255,13 @@ jobs:
       - name: Install Python dependencies
         run: |
           python3 -m venv .venv
-          .venv/bin/pip install --upgrade pip
-          .venv/bin/pip install -e ".[all,dev]"
+          .venv/bin/pip install --require-hashes --no-deps -r requirements-ci.txt
+          printf '%s\n' "$PWD/src" > "$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')/typeferry.pth"
 
       - name: Security audit
         run: |
           python3 -m venv .audit-venv
-          .audit-venv/bin/pip install --quiet pip-audit
+          .audit-venv/bin/pip install --quiet --require-hashes --no-deps -r ../scripts/requirements-pip-audit.txt
           .audit-venv/bin/pip-audit --skip-editable --path "$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
 
       - name: Lint Python
@@ -299,8 +296,12 @@ jobs:
           cache: npm
           cache-dependency-path: template/package-lock.json
 
-      - name: Pin npm
-        run: npm install --global npm@11.17.0
+      - name: Verify toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(node --version)" = "v26.5.1"
+          test "$(npm --version)" = "11.17.0"
 
       - run: npm ci
         timeout-minutes: 10
@@ -362,11 +363,15 @@ jobs:
         working-directory: typeferry-py
         run: |
           python3 -m venv .venv
-          .venv/bin/pip install --upgrade pip
-          .venv/bin/pip install -e ".[all,dev]"
+          .venv/bin/pip install --require-hashes --no-deps -r requirements-ci.txt
+          printf '%s\n' "$PWD/src" > "$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')/typeferry.pth"
 
-      - name: Pin npm
-        run: npm install --global npm@11.17.0
+      - name: Verify toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(node --version)" = "v24.19.0"
+          test "$(npm --version)" = "11.17.0"
 
       - name: Install wire driver dependencies
         working-directory: typeferry-ts

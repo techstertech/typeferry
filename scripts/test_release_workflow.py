@@ -87,7 +87,6 @@ def test_release_workflow_publishes_verified_github_tarball() -> None:
     }
     assert {
         "Harden Runner",
-        "Pin npm",
         "Verify toolchain",
         "Verify tag matches package version",
         "Security audit",
@@ -108,6 +107,8 @@ def test_release_workflow_publishes_verified_github_tarball() -> None:
     } <= step_names
 
     assert "verify-release-package.mjs" in workflow_text
+    assert "npm install --global" not in workflow_text
+    assert "npm exec --" not in workflow_text
     assert "verify-install-scripts.mjs" in workflow_text
     assert "npm pack" in workflow_text
     assert "npm sbom --sbom-format=spdx --omit=dev" in workflow_text

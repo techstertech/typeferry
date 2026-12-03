@@ -101,6 +101,13 @@ def test_security_and_scorecard_workflows_cover_tier1_controls() -> None:
     security_text = (WORKFLOWS_DIR / "security.yml").read_text(encoding="utf-8")
     assert "sha256sum -c -" in security_text
     assert ".gitleaks.toml" in security_text
+    assert "npm install --global" not in security_text
+    assert "--require-hashes" in security_text
+    assert "semgrep/semgrep:1.187.0@sha256:" in security_text
+
+    dockerfile_text = (ROOT / "template" / "Dockerfile").read_text(encoding="utf-8")
+    from_lines = [line for line in dockerfile_text.splitlines() if line.startswith("FROM ")]
+    assert from_lines and all("@sha256:" in line for line in from_lines)
 
     scorecard = _load_yaml(WORKFLOWS_DIR / "scorecard.yml")
     scorecard_jobs = scorecard["jobs"]

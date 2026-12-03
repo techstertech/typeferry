@@ -70,7 +70,6 @@ def test_workflow_preserves_ci_contract() -> None:
         if isinstance(step, dict) and "name" in step
     }
     assert {
-        "Pin npm",
         "Verify toolchain",
         "Security audit",
         "Lint",
@@ -86,6 +85,9 @@ def test_workflow_preserves_ci_contract() -> None:
 
     workflow_text = WORKFLOW.read_text(encoding="utf-8")
     assert "verify-release-package.mjs" in workflow_text
+    assert "npm install --global" not in workflow_text
+    assert "npm exec --" not in workflow_text
+    assert "--require-hashes" in workflow_text
 
     conformance_job = jobs["ci-conformance"]
     assert isinstance(conformance_job, dict)
