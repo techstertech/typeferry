@@ -60,7 +60,7 @@
     "eslint-plugin-react-hooks": "7.1.1",
     "eslint-plugin-security": "4.2.1",
     "globals": "17.14.0",
-    "mongodb-memory-server": "10.4.1",
+    "mongodb-memory-server": "11.4.0",
     "prettier": "3.7.4",
     "prettier-plugin-tailwindcss": "^0.8.1",
     "tailwindcss": "^4.3.3",
