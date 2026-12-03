@@ -1,5 +1,5 @@
 ---
-status: implemented
+status: shipped
 project: typeferry
 project-root: /Users/leonardo/Repositories/typeferry
 created: 2026-12-02
@@ -17,6 +17,8 @@ implementation:
     - f89ebc9
     - 6d96ebd
     - 4109a68
+    - e14432a
+    - 927beca
   pull-request:
 ---
 
@@ -424,11 +426,15 @@ matrix, release guard, and docs).
   verified `typeferry@0.18.0` (`625` files, zero `dist/test/` or `/__test/`
   routes). `rg` confirmed zero `/__test/` references in `typeferry-py/src/typeferry/`
   and non-`cmd/` Go packages.
-- **A8 (CI matrix & docs): Passed locally; hosted CI pending push.**
+- **A8 (CI matrix & docs): Passed locally and in hosted GitHub Actions CI.**
   `pytest scripts -q` (`29/29`), `just verify-shared-fixtures`, Python full
   suite (`330` passed, `ruff`, `mypy`), Go full suite (`gofmt`, `go vet`,
   `go test ./...`, `go test -race ./...`), TS `eslint` & `tsc --noEmit`, and
-  cross-language TS `Client` suites (`32/32`) all passed locally.
+  cross-language TS `Client` suites (`32/32`) all passed locally. Hosted GitHub
+  Actions workflows on `main` (`9033ef5`) passed: `CI` run `47009385732`
+  (including `Conformance (ts)`, `Conformance (py)`, and `Conformance (go)`),
+  `Security` run `47009386354`, `CodeQL` run `47009385519`, and
+  `OpenSSF Scorecard` run `47009385532`.
 
 ### Discoveries during implementation
 
@@ -438,15 +444,15 @@ matrix, release guard, and docs).
    Fixed in `f89ebc9`.
 2. **Fixed**: `typeferry-py/scripts/conformance_server.py` set `proxy_headers=False`
    on Uvicorn so loopback tests do not trust spoofed `X-Forwarded-For` headers.
-3. **Surfaced (deferred — out of scope for non-protocol task)**:
-   When a WebSocket frame has `t: "rpc"` with a missing or non-string `id`
-   (e.g. `{"t":"rpc"}` or `{"t":"rpc","id":123,"method":"inspect"}`), Python
-   drops the frame while TypeScript (`isRpcMessage`) and Go (`dispatcher.go`)
-   still dispatch it. Track separately if protocol tightening is desired.
+3. **Resolved in follow-up spec**: When a WebSocket frame has `t: "rpc"` with a
+   missing or non-string `id` (e.g. `{"t":"rpc"}` or
+   `{"t":"rpc","id":123,"method":"inspect"}`), Python dropped the frame while
+   TypeScript (`isRpcMessage`) and Go (`dispatcher.go`) still dispatched it.
+   Resolved normatively across `PROTOCOL.md`, TypeScript, and Go in
+   `specs/2026-12-02-declarative-test-ir-tier2-and-parity.md` (`13028b7`).
 
 ### Skipped checks
 
-- Hosted GitHub Actions `CI` (`ci-conformance` matrix) was not run because
-  local commits have not been pushed.
-- Full `typeferry-ts` browser, MongoDB, and Redis integration suites were not
-  run because no production `typeferry-ts` runtime modules changed.
+- None for Tier 1 acceptance criteria (`A1`–`A8`). Full hosted `CI` ran
+  `CI (typeferry-ts)`, `CI (typeferry-py)`, `CI (typeferry-go)`,
+  `CI (template)`, and `Conformance (ts|py|go)` on `9033ef5`.

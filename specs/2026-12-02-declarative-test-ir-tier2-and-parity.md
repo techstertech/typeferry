@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: shipped
 project: typeferry
 project-root: /Users/leonardo/Repositories/typeferry
 created: 2026-12-02
@@ -9,7 +9,14 @@ decision: decisions/2026-12-02-declarative-test-ir.md
 supersedes:
 superseded-by:
 implementation:
-  commits: []
+  commits:
+    - b09916a
+    - 13028b7
+    - f85ab2f
+    - b13fe25
+    - ba9def5
+    - 6169303
+    - 9033ef5
   pull-request:
 ---
 
@@ -76,24 +83,29 @@ state transitions; and (5) verifying hosted GitHub Actions CI across all jobs.
     across TS, Python, and Go.
 - **Live Redis cluster propagation (`protocol-scenario`, `requires: ["redis"]`)**:
   - Extend `TFTest IR v1` schema and wire driver with `redis.publishRaw` and
-    `serverOptions.redisUrl` / `serverOptions.redisSigningSecret`, plus Redis
-    attachment in the TS, Python, and Go `/__test/configure` control planes
-    when `REDIS_URL` / `TYPEFERRY_TEST_REDIS_URL` is configured.
-  - Add `docs/conformance/specs/protocol/redis/010-cluster-propagation-and-hmac.ir.json`
-    verifying unsigned propagation, `excludeUuid` filtering, signed HMAC
-    delivery, and tampered/unsigned drop over a live Redis instance.
+    `redis.publishEnvelope`, plus `serverOptions.redisEnabled` and
+    `serverOptions.redisSigningSecret`, with live Redis attachment in the TS,
+    Python, and Go `/__test/configure` control planes when `REDIS_URL` /
+    `TYPEFERRY_TEST_REDIS_URL` is configured.
+  - Add `docs/conformance/specs/protocol/redis/010-cluster-inbound-and-exclude.ir.json`
+    and `020-cluster-hmac-signed-and-tamper-drop.ir.json` verifying unsigned
+    propagation, `excludeUuid` filtering, signed HMAC delivery, and
+    tampered/unsigned drop over a live Redis instance.
 - **Safe pruning of duplicate imperative tests**:
   - Remove only exact cross-language duplicates in TS/Py/Go tests whose exact
     assertions are now enforced by `docs/conformance/specs/protocol/security/`
     and `docs/conformance/specs/unit/`. Preserve every language-specific
     whitebox, race, streaming, and internal-callback check.
 - **Tier 2 TypeScript pure declarative tables**:
-  - Add `docs/conformance/specs/unit/minimongo/` (`minimongo.matcher`,
+  - Store TypeScript-only Tier 2 tables under `docs/conformance/specs/unit-ts/`
+    (separate from cross-language `docs/conformance/specs/unit/` so Python and
+    Go native runners execute 100% of `specs/unit/` with zero skips).
+  - Add `docs/conformance/specs/unit-ts/minimongo/` (`minimongo.matcher`,
     `minimongo.sorter`, `minimongo.projection`, `minimongo.modifier`) and
     remove the empty `docs/conformance/minimongo/` placeholder.
-  - Add `docs/conformance/specs/unit/mongodb-live/` (`mongodb.live_window`)
+  - Add `docs/conformance/specs/unit-ts/mongodb-live/` (`mongodb.live_window`)
     covering window normalization, splice derivation, and splice application.
-  - Add `docs/conformance/specs/unit/client-state/` (`client.backend_origin`,
+  - Add `docs/conformance/specs/unit-ts/client-state/` (`client.backend_origin`,
     `client.context_transitions`) covering pure client origin resolution and
     `ContextManager` state transitions without mocking private methods.
 - **Hosted CI verification & sign-off**:
@@ -175,14 +187,69 @@ Added to `ir-schema.ts` and `tftest-ir-v1.schema.json` (with
 
 ## Execution checklist
 
-- [ ] Record Tier 1 decision under `decisions/2026-12-02-declarative-test-ir.md`.
-- [ ] Update `PROTOCOL.md`, `typeferry-ts`, `typeferry-go`, and `060-ws-uuid-collision-and-xff.ir.json` for strict WS `rpc`/`rpc:void` envelope validation.
-- [ ] Add `auth.jwt_roundtrip` schema, IR table, and TS/Python/Go native unit-table runners.
-- [ ] Add live Redis cluster propagation support (`redis.publishRaw`, control-plane Redis wiring, `010-cluster-propagation-and-hmac.ir.json`, CI Redis service) and verify locally with `scripts/run-with-redis.sh`.
-- [ ] Prune redundant imperative security/codec duplicates in TS, Python, and Go while preserving language-specific whitebox checks.
-- [ ] Add Tier 2 Minimongo, MongoDB live-view window, and client state declarative tables + runner, and remove empty `docs/conformance/minimongo/`.
-- [ ] Push `main`, verify hosted GitHub Actions CI, and mark both specs `status: shipped`.
+- [x] Record Tier 1 decision under `decisions/2026-12-02-declarative-test-ir.md`.
+- [x] Update `PROTOCOL.md`, `typeferry-ts`, `typeferry-go`, and `060-ws-uuid-collision-and-xff.ir.json` for strict WS `rpc`/`rpc:void` envelope validation.
+- [x] Add `auth.jwt_roundtrip` schema, IR table, and TS/Python/Go native unit-table runners.
+- [x] Add live Redis cluster propagation support (`redis.publishRaw`, `redis.publishEnvelope`, control-plane Redis wiring, `010-cluster-inbound-and-exclude.ir.json`, `020-cluster-hmac-signed-and-tamper-drop.ir.json`, CI Redis service) and verify locally with `scripts/run-with-redis.sh`.
+- [x] Prune redundant imperative security/codec duplicates in TS, Python, and Go while preserving language-specific whitebox checks.
+- [x] Add Tier 2 Minimongo, MongoDB live-view window, and client state declarative tables under `docs/conformance/specs/unit-ts/` + runner, and remove empty `docs/conformance/minimongo/`.
+- [x] Push `main`, verify hosted GitHub Actions CI, and mark both specs `status: shipped`.
 
 ## Verification results
 
-Status: `proposed` — awaiting execution of checklist items above.
+Implementation commits: `b09916a` (decision + spec), `13028b7` (WS RPC envelope
+parity), `f85ab2f` (`auth.jwt_roundtrip` unit table), `b13fe25` (live Redis
+cluster propagation + HMAC scenarios + CI Redis service), `ba9def5` (redundant
+imperative duplicate pruning), `6169303` (Tier 2 Minimongo tables), `9033ef5`
+(Tier 2 MongoDB live-window and client transition tables).
+
+- **B1 (WS `rpc` / `rpc:void` strict envelope validation): Passed.**
+  `PROTOCOL.md` §5.1.1–§5.1.2, `typeferry-ts/src/utils/protocol.ts`,
+  `typeferry-ts/src/server/transports/websocket-transport.ts`, and
+  `typeferry-go/websocket/dispatcher.go` enforce strict non-empty string `id`
+  and `method` rules. `060-ws-uuid-collision-and-xff.ir.json` passed identically
+  across `ts`, `py`, and `go`.
+- **B2 (`auth.jwt_roundtrip` unit table): Passed.**
+  `docs/conformance/specs/unit/auth-primitives/030-jwt-roundtrip.ir.json`
+  (9 cases) passed in `ir-unit-tables.unit.spec.ts` (`55/55` total cross-lang
+  cases), `pytest tests/conformance` (`55/55`), and Go `go test -count=1 ./auth`.
+- **B3 (Live Redis cluster propagation & HMAC IR scenarios): Passed.**
+  `010-cluster-inbound-and-exclude.ir.json` and
+  `020-cluster-hmac-signed-and-tamper-drop.ir.json` passed over live ephemeral
+  Redis via `just verify-shared-fixtures` (`108/108` wire tests: `36` TS, `36`
+  Python, `36` Go) and in hosted `CI` `Conformance (ts|py|go)` against Redis 7.4.
+- **B4 (Redundant imperative duplicate pruning): Passed.**
+  Removed exact duplicates in `typeferry-ts/src/server/transports/redis-transport.unit.spec.ts`,
+  `typeferry-py/tests/unit/test_security_regressions.py`, and
+  `typeferry-go/redistransport/fixtures_test.go` while retaining whitebox,
+  concurrency, and error-path tests. Full TS lint/typecheck/build, Python
+  (`ruff`, `mypy`, `pytest -q`), and Go (`gofmt`, `go vet`, `go test ./...`,
+  `go test -race ./...`) suites passed.
+- **B5 (Tier 2 TypeScript declarative tables): Passed.**
+  Added 7 `.ir.json` files (40 test cases) under `docs/conformance/specs/unit-ts/`
+  (`minimongo`, `mongodb-live`, `client-state`) and removed empty
+  `docs/conformance/minimongo/`. All 51 `.ir.json` files passed
+  `ir-schema.unit.spec.ts` (`5/5`) and `ir-tier2-tables.unit.spec.ts` (`40/40`).
+  Zero manifest dependencies added (`package.json`, `pyproject.toml`, `go.mod`,
+  `template/package.json` unchanged). `scripts/verify-release-package.mjs`
+  verified `625` allowed package files and zero `/__test/` leaks.
+- **B6 (Hosted GitHub Actions CI on `main` & shipped status): Passed.**
+  All workflows on `9033ef5ae44c646e93b9ba5f2b47e378331e33c8` succeeded:
+  - `CI` (`47009385732`): `CI (typeferry-ts)`, `CI (typeferry-py)`,
+    `CI (typeferry-go)`, `CI (template)`, `Conformance (ts)` (38s),
+    `Conformance (py)` (59s), `Conformance (go)` (56s) — all `success`.
+  - `Security` (`47009386354`): Semgrep, Go Parser Fuzzing, OSV-Scanner,
+    Gitleaks, Zizmor — all `success`.
+  - `CodeQL` (`47009385519`): `success`.
+  - `OpenSSF Scorecard` (`47009385532`): `success`.
+
+### Plan deviations
+
+- Split the live Redis scenario into two focused files
+  (`010-cluster-inbound-and-exclude.ir.json` and
+  `020-cluster-hmac-signed-and-tamper-drop.ir.json`) and added `redis.publishEnvelope`
+  so signed HMAC envelopes compute deterministic signatures in the driver rather
+  than hard-coding signatures.
+- Placed Tier 2 TS-only tables in `docs/conformance/specs/unit-ts/` instead of
+  `docs/conformance/specs/unit/` so Python and Go unit-table runners execute
+  100% of `docs/conformance/specs/unit/` without filtering or skipping.
