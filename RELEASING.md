@@ -6,7 +6,7 @@ The TypeScript implementation (`typeferry-ts/`) is marked `"private": true` to p
 
 | Implementation | Distribution identity | Version | Status |
 |---|---|---|---|
-| TypeScript | [`techstertech/typeferry` GitHub Releases](https://github.com/techstertech/typeferry/releases) (`typeferry-<version>.tgz`) | `0.18.0` | Published at [`v0.18.0`](https://github.com/techstertech/typeferry/releases/tag/v0.18.0); npm publication retired |
+| TypeScript | [`techstertech/typeferry` GitHub Releases](https://github.com/techstertech/typeferry/releases) (`typeferry-<version>.tgz`) | `0.18.1` | Published at [`v0.18.1`](https://github.com/techstertech/typeferry/releases/tag/v0.18.1); npm publication retired |
 | Python | `typeferry-py` | `0.2.0` | Temporary identity; publication disabled |
 | Go | `github.com/leonardoventurini/typeferry/typeferry-go` | Untagged | Approved API; local and remote parity passed; no release tag |
 
@@ -40,6 +40,16 @@ adapter dependencies. MongoDB live views, a Go client and extra OAuth providers
 are outside the accepted shared server scope.
 
 ## TypeScript release
+
+### `v0.18.1` GitHub Release
+
+`v0.18.1` enforces strict WebSocket `t: "rpc"` and `t: "rpc:void"` envelope validation (`PROTOCOL.md` §5.1) alongside schema-validated `TFTest IR v1` cross-language conformance and signed SLSA build provenance plus SPDX SBOM attestations via [GitHub Release `v0.18.1`](https://github.com/techstertech/typeferry/releases/tag/v0.18.1) on tag commit `7198408` (workflow run `47011294818`).
+
+- Tarball URL: `https://github.com/techstertech/typeferry/releases/download/v0.18.1/typeferry-0.18.1.tgz`
+- Size: `369,533` bytes
+- SHA-256: `d1bdafc878cf83889eb08476d6600174850e37438126609d5d296c43f3c7a90d`
+- SBOM URL: `https://github.com/techstertech/typeferry/releases/download/v0.18.1/typeferry-0.18.1.tgz.spdx.json`
+- Attestations: `gh attestation verify` passed for both `https://slsa.dev/provenance/v1` and `https://spdx.dev/Document`.
 
 ### `v0.18.0` GitHub Release
 
