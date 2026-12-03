@@ -8,7 +8,7 @@ esbuild, proxy, or process-orchestration files.
 ## Install and add scripts
 
 ```sh
-npm install https://github.com/techstertech/typeferry/releases/download/v0.17.0/typeferry-0.17.0.tgz
+npm install https://github.com/techstertech/typeferry/releases/download/v0.18.0/typeferry-0.18.0.tgz
 ```
 
 Expose the package-owned commands through the application manifest:

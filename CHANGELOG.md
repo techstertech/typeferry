@@ -2,10 +2,12 @@
 
 ## 2026-12-02
 
+- feat(workos): add WorkOS AuthKit BFF server plugin, RBAC, webhook revocation, React provider, and fake testing subpath
 - security(ts): prevent EventEmitter2 from dispatching prototype methods
 - security(ci): add full-stack SAST, attestations, fuzzing, and supply-chain CI checks
 - remove(server): retire the Rust implementation
 - test(conformance): attach duplicate WebSocket message listener before open
+- chore(release): prepare TypeScript 0.18.0 GitHub Release
 
 ## 2026-11-25
 
