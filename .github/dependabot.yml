@@ -21,6 +21,26 @@ updates:
       timezone: "UTC"
     cooldown:
       default-days: 7
+    groups:
+      capacitor:
+        patterns:
+          - "@capacitor/*"
+      babel:
+        patterns:
+          - "@babel/*"
+      react:
+        patterns:
+          - "react"
+          - "react-dom"
+          - "@types/react"
+          - "@types/react-dom"
+      eslint:
+        patterns:
+          - "eslint"
+          - "@eslint/*"
+          - "eslint-*"
+          - "typescript-eslint"
+          - "@typescript-eslint/*"
     commit-message:
       prefix: "chore(deps)"
 
@@ -33,6 +53,21 @@ updates:
       timezone: "UTC"
     cooldown:
       default-days: 7
+    groups:
+      react:
+        patterns:
+          - "react"
+          - "react-dom"
+          - "@types/react"
+          - "@types/react-dom"
+      eslint:
+        patterns:
+          - "eslint"
+          - "@eslint/*"
+          - "eslint-*"
+          - "typescript-eslint"
+          - "@typescript-eslint/*"
+          - "@types/eslint-*"
     commit-message:
       prefix: "chore(template)"
 
