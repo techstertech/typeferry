@@ -266,6 +266,7 @@ export const EventSetupSchema = z.strictObject({
   protected: z.boolean().optional(),
   user: z.boolean().optional(),
   excludeOriginator: z.boolean().optional(),
+  cluster: z.boolean().optional(),
 })
 
 export const BulkEventsSetupSchema = z.strictObject({
@@ -288,6 +289,7 @@ export const ServerOptionsSpecSchema = z.strictObject({
   rateLimitMax: z.number().int().positive().optional(),
   rateLimitWindowMs: z.number().int().positive().optional(),
   disableRateLimit: z.boolean().optional(),
+  redisEnabled: z.boolean().optional(),
   redisSigningSecret: z.string().min(1).optional(),
 })
 
@@ -425,6 +427,21 @@ export const ServerInspectStepSchema = z.strictObject({
   match: MatcherValueSchema,
 })
 
+export const RedisPublishRawStepSchema = z.strictObject({
+  op: z.literal('redis.publishRaw'),
+  channel: z.string().min(1).default('events'),
+  payload: StringOrRepeatSchema,
+})
+
+export const RedisPublishEnvelopeStepSchema = z.strictObject({
+  op: z.literal('redis.publishEnvelope'),
+  event: z.string().min(1),
+  channel: z.string().min(1),
+  message: StringOrRepeatSchema,
+  excludeUuid: StringOrRepeatSchema.optional(),
+  signingSecret: z.string().min(1).optional(),
+})
+
 export const ProtocolStepSchema = z.discriminatedUnion('op', [
   HttpRequestStepSchema,
   HttpRpcStepSchema,
@@ -438,6 +455,8 @@ export const ProtocolStepSchema = z.discriminatedUnion('op', [
   WsDisconnectStepSchema,
   ServerEmitStepSchema,
   ServerInspectStepSchema,
+  RedisPublishRawStepSchema,
+  RedisPublishEnvelopeStepSchema,
 ])
 
 export type ProtocolStep = z.infer<typeof ProtocolStepSchema>

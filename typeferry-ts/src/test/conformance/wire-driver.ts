@@ -11,10 +11,12 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import { createClient as createRedisClient } from 'redis'
 import WebSocket from 'ws'
 
 import { EJSON } from '../../ejson'
-import { Presentation, TYPEFERRY_WS_PATH } from '../../utils'
+import { buildRedisEnvelope } from '../../server/transports/redis-transport'
+import { Presentation, RedisListeners, TYPEFERRY_WS_PATH } from '../../utils'
 
 import { rehydrate } from './harness'
 import {
@@ -1086,6 +1088,66 @@ export async function executeProtocolScenario(
 
             const result = (await response.json()) as unknown
             assertMatches(result, step.match, variables, 'inspect')
+            break
+          }
+
+          case 'redis.publishRaw': {
+            const redisUrl =
+              process.env.REDIS_URL ?? process.env.TYPEFERRY_TEST_REDIS_URL
+
+            if (!redisUrl) {
+              throw new Error(
+                'redis.publishRaw requires REDIS_URL or TYPEFERRY_TEST_REDIS_URL',
+              )
+            }
+
+            const publisher = createRedisClient({ url: redisUrl })
+
+            await publisher.connect()
+            try {
+              const payload = String(
+                expandProceduralValue(step.payload, variables),
+              )
+              await publisher.publish(step.channel, payload)
+            } finally {
+              await publisher.quit()
+            }
+            break
+          }
+
+          case 'redis.publishEnvelope': {
+            const redisUrl =
+              process.env.REDIS_URL ?? process.env.TYPEFERRY_TEST_REDIS_URL
+
+            if (!redisUrl) {
+              throw new Error(
+                'redis.publishEnvelope requires REDIS_URL or TYPEFERRY_TEST_REDIS_URL',
+              )
+            }
+
+            const publisher = createRedisClient({ url: redisUrl })
+
+            await publisher.connect()
+            try {
+              const message = String(
+                expandProceduralValue(step.message, variables),
+              )
+              const excludeUuid =
+                step.excludeUuid === undefined
+                  ? undefined
+                  : String(expandProceduralValue(step.excludeUuid, variables))
+              const encoded = buildRedisEnvelope(
+                step.event,
+                step.channel,
+                message,
+                excludeUuid,
+                step.signingSecret,
+              )
+
+              await publisher.publish(RedisListeners.EVENTS, encoded)
+            } finally {
+              await publisher.quit()
+            }
             break
           }
         }

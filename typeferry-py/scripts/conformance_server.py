@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import os
 import sys
 from dataclasses import dataclass, field
 from typing import Any
@@ -33,6 +34,7 @@ from typeferry.server.schema import ValidationIssue, ValidationResult
 from typeferry.server.server import AuthSetup, Server, ServerOptions
 from typeferry.server.transports.http import DEFAULT_MAX_BODY_BYTES, HttpTransport
 from typeferry.server.transports.rate_limit import RateLimit
+from typeferry.server.transports.redis import RedisTransport
 from typeferry.server.transports.websocket import (
     DEFAULT_MAX_WS_MESSAGE_BYTES,
     WebSocketTransport,
@@ -106,7 +108,12 @@ class _ActiveRuntime:
     server: Server
     ws_transport: WebSocketTransport
     inner_app: Starlette
+    redis_transport: RedisTransport | None = None
     latches: _LatchRegistry = field(default_factory=_LatchRegistry)
+
+
+def _resolve_redis_url() -> str | None:
+    return os.environ.get("REDIS_URL") or os.environ.get("TYPEFERRY_TEST_REDIS_URL") or None
 
 
 def _build_ir_handler(spec: dict[str, Any], latches: _LatchRegistry) -> Any:
@@ -244,7 +251,7 @@ def _build_default_runtime() -> _ActiveRuntime:
     return _ActiveRuntime(server=server, ws_transport=ws, inner_app=app)
 
 
-def _build_configured_runtime(setup: dict[str, Any]) -> _ActiveRuntime:
+async def _build_configured_runtime(setup: dict[str, Any]) -> _ActiveRuntime:
     latches = _LatchRegistry()
     opts = setup.get("serverOptions") or {}
     origins = opts.get("origins")
@@ -288,6 +295,7 @@ def _build_configured_runtime(setup: dict[str, Any]) -> _ActiveRuntime:
                 protected=bool(event_spec.get("protected", False)),
                 user=bool(event_spec.get("user", False)),
                 exclude_originator=bool(event_spec.get("excludeOriginator", False)),
+                cluster=bool(event_spec.get("cluster", False)),
             ),
         )
 
@@ -321,8 +329,26 @@ def _build_configured_runtime(setup: dict[str, Any]) -> _ActiveRuntime:
     )
     server.websocket_transport = ws
     server.http_transport = http
+    redis_transport: RedisTransport | None = None
+    if opts.get("redisEnabled"):
+        redis_url = _resolve_redis_url()
+        if not redis_url:
+            raise RuntimeError("redisEnabled requested without REDIS_URL or TYPEFERRY_TEST_REDIS_URL")
+        redis_transport = RedisTransport(
+            server,
+            url=redis_url,
+            signing_secret=opts.get("redisSigningSecret"),
+        )
+        server.redis_transport = redis_transport
+        await redis_transport.connect()
     app = Starlette(routes=[*http.app.routes, *ws.routes()])
-    return _ActiveRuntime(server=server, ws_transport=ws, inner_app=app, latches=latches)
+    return _ActiveRuntime(
+        server=server,
+        ws_transport=ws,
+        inner_app=app,
+        redis_transport=redis_transport,
+        latches=latches,
+    )
 
 
 def build_control_app() -> Any:
@@ -332,6 +358,9 @@ def build_control_app() -> Any:
 
     async def _close_active(prev: _ActiveRuntime) -> None:
         prev.latches.release_all()
+        if prev.redis_transport is not None:
+            with contextlib.suppress(Exception):
+                await prev.redis_transport.close()
         for client in list(prev.server.all_clients.values()):
             with contextlib.suppress(Exception):
                 await client.close()
@@ -345,11 +374,14 @@ def build_control_app() -> Any:
             method = scope["method"]
             try:
                 if method == "GET" and path == "/__test/capabilities":
+                    caps = list(PY_CONFORMANCE_CAPABILITIES)
+                    if _resolve_redis_url():
+                        caps.append("redis")
                     resp = JSONResponse(
                         {
                             "target": "py",
                             "schemaVersion": SCHEMA_VERSION,
-                            "capabilities": PY_CONFORMANCE_CAPABILITIES,
+                            "capabilities": caps,
                         }
                     )
                     await resp(scope, receive, send)
@@ -359,7 +391,7 @@ def build_control_app() -> Any:
                     raw = await request.body()
                     setup = json.loads(raw.decode("utf-8")) if raw.strip() else {}
                     prev = state["active"]
-                    state["active"] = _build_configured_runtime(setup)
+                    state["active"] = await _build_configured_runtime(setup)
                     await _close_active(prev)
                     resp = JSONResponse({"ok": True})
                     await resp(scope, receive, send)

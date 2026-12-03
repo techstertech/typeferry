@@ -99,6 +99,9 @@
                 "disableRateLimit": {
                   "type": "boolean"
                 },
+                "redisEnabled": {
+                  "type": "boolean"
+                },
                 "redisSigningSecret": {
                   "type": "string",
                   "minLength": 1
@@ -368,6 +371,9 @@
                     "type": "boolean"
                   },
                   "excludeOriginator": {
+                    "type": "boolean"
+                  },
+                  "cluster": {
                     "type": "boolean"
                   }
                 },
@@ -991,6 +997,9 @@
                               "maximum": 9007199254740991
                             },
                             "disableRateLimit": {
+                              "type": "boolean"
+                            },
+                            "redisEnabled": {
                               "type": "boolean"
                             },
                             "redisSigningSecret": {
@@ -1809,6 +1818,201 @@
                   "op",
                   "query",
                   "match"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "const": "redis.publishRaw"
+                  },
+                  "channel": {
+                    "default": "events",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "payload": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "$repeat": {
+                            "type": "object",
+                            "properties": {
+                              "char": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 1
+                              },
+                              "count": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 2097152
+                              }
+                            },
+                            "required": [
+                              "char",
+                              "count"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "$repeat"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "$var": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "$var"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "op",
+                  "channel",
+                  "payload"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "const": "redis.publishEnvelope"
+                  },
+                  "event": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "channel": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "message": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "$repeat": {
+                            "type": "object",
+                            "properties": {
+                              "char": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 1
+                              },
+                              "count": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 2097152
+                              }
+                            },
+                            "required": [
+                              "char",
+                              "count"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "$repeat"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "$var": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "$var"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "excludeUuid": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "$repeat": {
+                            "type": "object",
+                            "properties": {
+                              "char": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 1
+                              },
+                              "count": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 2097152
+                              }
+                            },
+                            "required": [
+                              "char",
+                              "count"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "$repeat"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "$var": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "$var"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "signingSecret": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "op",
+                  "event",
+                  "channel",
+                  "message"
                 ],
                 "additionalProperties": false
               }

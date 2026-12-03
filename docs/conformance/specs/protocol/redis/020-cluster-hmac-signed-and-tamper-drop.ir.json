@@ -1,0 +1,129 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "protocol-scenario",
+  "id": "redis.020.cluster-hmac-signed-and-tamper-drop",
+  "title": "Redis signingSecret drops unsigned and tampered cluster frames and delivers validly signed frames",
+  "protocolRefs": [
+    "PROTOCOL.md#2.3"
+  ],
+  "requires": [
+    "ws",
+    "rooms",
+    "redis"
+  ],
+  "setup": {
+    "serverOptions": {
+      "redisEnabled": true,
+      "redisSigningSecret": "typeferry-cluster-test-secret-01",
+      "disableRateLimit": true
+    },
+    "methods": [
+      {
+        "name": "marker",
+        "handler": {
+          "kind": "const",
+          "value": "ok"
+        }
+      }
+    ],
+    "events": [
+      {
+        "name": "signed.ev",
+        "cluster": true
+      }
+    ]
+  },
+  "steps": [
+    {
+      "op": "ws.connect",
+      "as": "c1",
+      "expectFrame": {
+        "t": "auth",
+        "authenticated": false
+      }
+    },
+    {
+      "op": "ws.send",
+      "client": "c1",
+      "frame": {
+        "t": "rpc",
+        "id": "sub",
+        "method": "rpc:on",
+        "params": {
+          "events": [
+            "signed.ev"
+          ],
+          "channel": "sec-room"
+        }
+      }
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "c1",
+      "match": {
+        "t": "rpc:res",
+        "id": "sub",
+        "result": {
+          "signed.ev": true
+        }
+      }
+    },
+    {
+      "op": "redis.publishRaw",
+      "channel": "events",
+      "payload": "{\"event\":\"signed.ev\",\"channel\":\"sec-room\",\"message\":\"{\\\"t\\\":\\\"event\\\",\\\"uuid\\\":\\\"u1\\\",\\\"event\\\":\\\"signed.ev\\\",\\\"channel\\\":\\\"sec-room\\\",\\\"params\\\":{\\\"bad\\\":1}}\"}"
+    },
+    {
+      "op": "redis.publishRaw",
+      "channel": "events",
+      "payload": "{\"event\":\"signed.ev\",\"channel\":\"sec-room\",\"message\":\"{\\\"t\\\":\\\"event\\\",\\\"uuid\\\":\\\"u2\\\",\\\"event\\\":\\\"signed.ev\\\",\\\"channel\\\":\\\"sec-room\\\",\\\"params\\\":{\\\"bad\\\":2}}\",\"sig\":\"0000000000000000000000000000000000000000000000000000000000000000\"}"
+    },
+    {
+      "op": "ws.send",
+      "client": "c1",
+      "frame": {
+        "t": "rpc",
+        "id": "fence",
+        "method": "marker"
+      }
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "c1",
+      "match": {
+        "t": "rpc:res",
+        "id": "fence",
+        "result": "ok"
+      }
+    },
+    {
+      "op": "ws.expectNoFrame",
+      "client": "c1",
+      "withinMs": 80
+    },
+    {
+      "op": "redis.publishEnvelope",
+      "event": "signed.ev",
+      "channel": "sec-room",
+      "message": "{\"t\":\"event\",\"uuid\":\"u3\",\"event\":\"signed.ev\",\"channel\":\"sec-room\",\"params\":{\"verified\":true}}",
+      "signingSecret": "typeferry-cluster-test-secret-01"
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "c1",
+      "match": {
+        "t": "event",
+        "event": "signed.ev",
+        "channel": "sec-room",
+        "params": {
+          "verified": true
+        }
+      }
+    },
+    {
+      "op": "ws.disconnect",
+      "client": "c1"
+    }
+  ]
+}

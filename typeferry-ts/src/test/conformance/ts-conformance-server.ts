@@ -20,6 +20,7 @@ import {
   type ServerOptions,
 } from '../../server'
 import { getRoomName } from '../../server/methods'
+import { ServerEvents } from '../../utils'
 import { PublicError } from '../../utils/errors'
 
 import { buildSchema } from './harness'
@@ -200,6 +201,10 @@ function buildIrHandler(
   }
 }
 
+function resolveTestRedisUrl(): string | undefined {
+  return process.env.REDIS_URL || process.env.TYPEFERRY_TEST_REDIS_URL || undefined
+}
+
 function toServerOptions(setup: ProtocolSetup): ServerOptions {
   const opts = setup.serverOptions
   const rateLimit =
@@ -222,6 +227,16 @@ function toServerOptions(setup: ProtocolSetup): ServerOptions {
     wsOpts.maxPayload = opts.maxWsMessageBytes
   }
 
+  const redisUrl = opts?.redisEnabled ? resolveTestRedisUrl() : undefined
+  const redisOpts = redisUrl
+    ? {
+        url: redisUrl,
+        ...(opts?.redisSigningSecret === undefined
+          ? {}
+          : { signingSecret: opts.redisSigningSecret }),
+      }
+    : undefined
+
   return {
     globalInstance: false,
     host: '127.0.0.1',
@@ -236,6 +251,7 @@ function toServerOptions(setup: ProtocolSetup): ServerOptions {
       ? {}
       : { maxRequestBodySize: opts.maxBodyBytes }),
     ...(Object.keys(wsOpts).length === 0 ? {} : { ws: wsOpts }),
+    ...(redisOpts === undefined ? {} : { redis: redisOpts }),
   }
 }
 
@@ -263,10 +279,14 @@ export async function startTsConformanceServer(): Promise<RunningTsConformanceSe
           const url = request.url ?? ''
 
           if (request.method === 'GET' && url === '/__test/capabilities') {
+            const capabilities = [
+              ...TS_CONFORMANCE_CAPABILITIES,
+              ...(resolveTestRedisUrl() ? (['redis'] as const) : []),
+            ]
             sendJson(response, 200, {
               target: 'ts',
               schemaVersion: TFTEST_IR_SCHEMA_VERSION,
-              capabilities: [...TS_CONFORMANCE_CAPABILITIES],
+              capabilities,
             })
             return
           }
@@ -277,9 +297,23 @@ export async function startTsConformanceServer(): Promise<RunningTsConformanceSe
             await closeActiveServer()
             activeLatches = createLatches()
 
-            const server = new Server(toServerOptions(setup))
+            const serverOpts = toServerOptions(setup)
+            const server = new Server(serverOpts)
+            const redisReady =
+              setup.serverOptions?.redisEnabled && resolveTestRedisUrl()
+                ? new Promise<void>((resolve, reject) => {
+                    const timer = setTimeout(
+                      () => reject(new Error('Timed out waiting for TS Redis connect')),
+                      5_000,
+                    )
+                    server.once(ServerEvents.REDIS_CONNECT, () => {
+                      clearTimeout(timer)
+                      resolve()
+                    })
+                  })
+                : Promise.resolve()
 
-            await server.isReady()
+            await Promise.all([server.isReady(), redisReady])
 
             for (const methodSpec of setup.methods ?? []) {
               const handler = buildIrHandler(methodSpec.handler, activeLatches)
@@ -306,6 +340,9 @@ export async function startTsConformanceServer(): Promise<RunningTsConformanceSe
                 ...(eventSpec.excludeOriginator === undefined
                   ? {}
                   : { excludeOriginator: eventSpec.excludeOriginator }),
+                ...(eventSpec.cluster === undefined
+                  ? {}
+                  : { cluster: eventSpec.cluster }),
               })
             }
 

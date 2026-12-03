@@ -1,0 +1,164 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "protocol-scenario",
+  "id": "redis.010.cluster-inbound-and-exclude",
+  "title": "Inbound Redis pub/sub envelope routes to subscribed peers while respecting excludeUuid",
+  "protocolRefs": [
+    "PROTOCOL.md#2.3",
+    "PROTOCOL.md#5.2"
+  ],
+  "requires": [
+    "ws",
+    "multi_client",
+    "rooms",
+    "redis"
+  ],
+  "setup": {
+    "serverOptions": {
+      "redisEnabled": true,
+      "disableRateLimit": true
+    },
+    "methods": [
+      {
+        "name": "marker",
+        "handler": {
+          "kind": "const",
+          "value": "ok"
+        }
+      }
+    ],
+    "events": [
+      {
+        "name": "cluster.msg",
+        "cluster": true
+      }
+    ]
+  },
+  "steps": [
+    {
+      "op": "ws.connect",
+      "as": "originator",
+      "query": {
+        "uuid": "orig-1"
+      },
+      "expectFrame": {
+        "t": "auth",
+        "authenticated": false
+      }
+    },
+    {
+      "op": "ws.connect",
+      "as": "peer",
+      "query": {
+        "uuid": "peer-1"
+      },
+      "expectFrame": {
+        "t": "auth",
+        "authenticated": false
+      }
+    },
+    {
+      "op": "ws.send",
+      "client": "originator",
+      "frame": {
+        "t": "rpc",
+        "id": "s1",
+        "method": "rpc:on",
+        "params": {
+          "events": [
+            "cluster.msg"
+          ],
+          "channel": "room-r"
+        }
+      }
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "originator",
+      "match": {
+        "t": "rpc:res",
+        "id": "s1",
+        "result": {
+          "cluster.msg": true
+        }
+      }
+    },
+    {
+      "op": "ws.send",
+      "client": "peer",
+      "frame": {
+        "t": "rpc",
+        "id": "p1",
+        "method": "rpc:on",
+        "params": {
+          "events": [
+            "cluster.msg"
+          ],
+          "channel": "room-r"
+        }
+      }
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "peer",
+      "match": {
+        "t": "rpc:res",
+        "id": "p1",
+        "result": {
+          "cluster.msg": true
+        }
+      }
+    },
+    {
+      "op": "redis.publishEnvelope",
+      "event": "cluster.msg",
+      "channel": "room-r",
+      "message": "{\"t\":\"event\",\"uuid\":\"evt-redis-1\",\"event\":\"cluster.msg\",\"channel\":\"room-r\",\"params\":{\"text\":\"hello-cluster\"}}",
+      "excludeUuid": "orig-1"
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "peer",
+      "match": {
+        "t": "event",
+        "event": "cluster.msg",
+        "channel": "room-r",
+        "params": {
+          "text": "hello-cluster"
+        }
+      }
+    },
+    {
+      "op": "ws.send",
+      "client": "originator",
+      "frame": {
+        "t": "rpc",
+        "id": "fence",
+        "method": "marker"
+      }
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "originator",
+      "match": {
+        "t": "rpc:res",
+        "id": "fence",
+        "result": "ok"
+      }
+    },
+    {
+      "op": "ws.expectNoFrame",
+      "client": "originator",
+      "withinMs": 80
+    },
+    {
+      "op": "ws.disconnect",
+      "client": "originator"
+    },
+    {
+      "op": "ws.disconnect",
+      "client": "peer"
+    }
+  ]
+}

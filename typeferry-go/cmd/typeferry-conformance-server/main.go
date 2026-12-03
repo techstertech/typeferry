@@ -17,8 +17,10 @@ import (
 	"github.com/leonardoventurini/typeferry/typeferry-go/ejson"
 	"github.com/leonardoventurini/typeferry/typeferry-go/httptransport"
 	"github.com/leonardoventurini/typeferry/typeferry-go/protocol"
+	"github.com/leonardoventurini/typeferry/typeferry-go/redistransport"
 	"github.com/leonardoventurini/typeferry/typeferry-go/runtime"
 	"github.com/leonardoventurini/typeferry/typeferry-go/websocket"
+	"github.com/redis/go-redis/v9"
 )
 
 const schemaVersion = 1
@@ -105,7 +107,15 @@ type activeRuntime struct {
 	server      *runtime.Server
 	httpHandler http.Handler
 	wsHandler   *websocket.Handler
+	redisClient *redistransport.Client
 	latches     *latchRegistry
+}
+
+func resolveTestRedisURL() string {
+	if value := os.Getenv("REDIS_URL"); value != "" {
+		return value
+	}
+	return os.Getenv("TYPEFERRY_TEST_REDIS_URL")
 }
 
 func (a *activeRuntime) close() {
@@ -121,16 +131,21 @@ func (a *activeRuntime) close() {
 	if a.server != nil {
 		_ = a.server.Close()
 	}
+	if a.redisClient != nil {
+		_ = a.redisClient.Close()
+	}
 }
 
 type serverOptionsPayload struct {
-	Origins           *[]string `json:"origins"`
-	AllowOriginless   bool      `json:"allowOriginless"`
-	MaxBodyBytes      int64     `json:"maxBodyBytes"`
-	MaxWsMessageBytes int64     `json:"maxWsMessageBytes"`
-	RateLimitMax      int       `json:"rateLimitMax"`
-	RateLimitWindowMs int       `json:"rateLimitWindowMs"`
-	DisableRateLimit  *bool     `json:"disableRateLimit"`
+	Origins            *[]string `json:"origins"`
+	AllowOriginless    bool      `json:"allowOriginless"`
+	MaxBodyBytes       int64     `json:"maxBodyBytes"`
+	MaxWsMessageBytes  int64     `json:"maxWsMessageBytes"`
+	RateLimitMax       int       `json:"rateLimitMax"`
+	RateLimitWindowMs  int       `json:"rateLimitWindowMs"`
+	DisableRateLimit   *bool     `json:"disableRateLimit"`
+	RedisEnabled       bool      `json:"redisEnabled"`
+	RedisSigningSecret string    `json:"redisSigningSecret"`
 }
 
 type handlerPayload struct {
@@ -164,6 +179,7 @@ type eventPayload struct {
 	Protected         bool   `json:"protected"`
 	User              bool   `json:"user"`
 	ExcludeOriginator bool   `json:"excludeOriginator"`
+	Cluster           bool   `json:"cluster"`
 }
 
 type authPayload struct {
@@ -338,6 +354,7 @@ func buildConfiguredRuntime(setup configurePayload) (*activeRuntime, error) {
 			Protected:         ev.Protected,
 			User:              ev.User,
 			ExcludeOriginator: ev.ExcludeOriginator,
+			Cluster:           ev.Cluster,
 		}); err != nil {
 			return nil, err
 		}
@@ -395,10 +412,34 @@ func buildConfiguredRuntime(setup configurePayload) (*activeRuntime, error) {
 		}
 	}
 
+	var redisClient *redistransport.Client
+	if setup.ServerOptions != nil && setup.ServerOptions.RedisEnabled {
+		redisURL := resolveTestRedisURL()
+		if redisURL == "" {
+			return nil, errors.New("redisEnabled requested without REDIS_URL or TYPEFERRY_TEST_REDIS_URL")
+		}
+		redisOpts, err := redis.ParseURL(redisURL)
+		if err != nil {
+			return nil, err
+		}
+		connectCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		redisClient, err = redistransport.ConnectWithOptions(
+			connectCtx,
+			server,
+			redisOpts,
+			redistransport.Options{SigningSecret: setup.ServerOptions.RedisSigningSecret},
+		)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	return &activeRuntime{
 		server:      server,
 		httpHandler: httptransport.New(server, httpOpts),
 		wsHandler:   websocket.New(server, wsOpts),
+		redisClient: redisClient,
 		latches:     latches,
 	}, nil
 }
@@ -487,10 +528,14 @@ func main() {
 		if strings.HasPrefix(r.URL.Path, "/__test/") {
 			switch {
 			case r.Method == http.MethodGet && r.URL.Path == "/__test/capabilities":
+				caps := append([]string{}, goCapabilities...)
+				if resolveTestRedisURL() != "" {
+					caps = append(caps, "redis")
+				}
 				writeJSON(w, http.StatusOK, map[string]any{
 					"target":        "go",
 					"schemaVersion": schemaVersion,
-					"capabilities":  goCapabilities,
+					"capabilities":  caps,
 				})
 				return
 

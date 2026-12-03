@@ -182,7 +182,14 @@ for (const target of TARGETS) {
     })
 
     for (const scenario of SCENARIOS) {
-      it(`${scenario.document.id} (${scenario.relativePath})`, async () => {
+      const needsRedis = scenario.document.requires.includes('redis')
+      const hasRedis = Boolean(
+        process.env.REDIS_URL ?? process.env.TYPEFERRY_TEST_REDIS_URL,
+      )
+      const shouldSkipRedis = needsRedis && !hasRedis && process.env.CI !== 'true'
+      const registerCase = shouldSkipRedis ? it.skip : it
+
+      registerCase(`${scenario.document.id} (${scenario.relativePath})`, async () => {
         await executeProtocolScenario(
           running.controlBaseUrl,
           running.capabilities,
