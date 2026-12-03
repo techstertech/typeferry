@@ -45,8 +45,34 @@ export function App(): JSX.Element {
   }, [authenticated, client])
 
   useEffect(() => {
-    void refresh()
-  }, [refresh])
+    if (!authenticated || !client) return
+
+    let active = true
+
+    const loadInitial = async (): Promise<void> => {
+      try {
+        const nextMessages = await client.m.messages.list()
+        if (!active) return
+
+        setMessages(nextMessages)
+        setError(null)
+      } catch (cause: unknown) {
+        if (!active) return
+
+        setError(
+          cause instanceof Error ? cause.message : 'Unable to load messages',
+        )
+      } finally {
+        if (active) setIsLoading(false)
+      }
+    }
+
+    void loadInitial()
+
+    return () => {
+      active = false
+    }
+  }, [authenticated, client])
 
   useRemoteEvent(
     {
