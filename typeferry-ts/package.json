@@ -167,7 +167,7 @@
     }
   },
   "devDependencies": {
-    "@capacitor/cli": "^8.5.1",
+    "@capacitor/cli": "^8.6.3",
     "@capacitor/core": "^8.6.3",
     "@capacitor/ios": "^8.5.1",
     "@eslint/js": "^10.0.1",
