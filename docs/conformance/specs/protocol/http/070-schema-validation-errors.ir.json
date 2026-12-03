@@ -1,0 +1,62 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "protocol-scenario",
+  "id": "http.070.schema.validation.errors",
+  "title": "schema failure includes errors[] list and Invalid Params prefix",
+  "protocolRefs": [
+    "PROTOCOL.md#2.1"
+  ],
+  "requires": [
+    "http"
+  ],
+  "setup": {
+    "methods": [
+      {
+        "name": "v",
+        "handler": {
+          "kind": "const",
+          "value": "ok"
+        },
+        "schema": {
+          "rejectAll": true,
+          "issues": [
+            {
+              "path": [
+                "a"
+              ],
+              "message": "required"
+            },
+            {
+              "path": [
+                "b",
+                "c"
+              ],
+              "message": "too short"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "op": "http.request",
+      "method": "POST",
+      "path": "/__h",
+      "headers": {
+        "content-type": "text/plain"
+      },
+      "body": "{\"context\":{},\"payload\":{\"method\":\"v\"}}",
+      "expectStatus": 200,
+      "expectDecoded": {
+        "type": "error",
+        "message": "Invalid Params: a: required, b.c: too short",
+        "errors": [
+          "a: required",
+          "b.c: too short"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "protocol-scenario",
+  "id": "http.050.public.error",
+  "title": "PublicError message flows through verbatim",
+  "protocolRefs": [
+    "PROTOCOL.md#2.1"
+  ],
+  "requires": [
+    "http"
+  ],
+  "setup": {
+    "methods": [
+      {
+        "name": "boom",
+        "handler": {
+          "kind": "public_error",
+          "message": "intentional failure"
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "op": "http.request",
+      "method": "POST",
+      "path": "/__h",
+      "headers": {
+        "content-type": "text/plain"
+      },
+      "body": "{\"context\":{},\"payload\":{\"method\":\"boom\",\"uuid\":\"c1\"}}",
+      "expectStatus": 200,
+      "expectDecoded": {
+        "type": "error",
+        "message": "intentional failure",
+        "uuid": "c1"
+      }
+    }
+  ]
+}

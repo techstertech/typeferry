@@ -1,0 +1,37 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "protocol-scenario",
+  "id": "http.061.void.suppresses.error",
+  "title": "void:true suppresses error body even when handler raises PublicError",
+  "protocolRefs": [
+    "PROTOCOL.md#2.1"
+  ],
+  "requires": [
+    "http"
+  ],
+  "setup": {
+    "methods": [
+      {
+        "name": "silent_boom",
+        "handler": {
+          "kind": "public_error",
+          "message": "should not surface"
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "op": "http.request",
+      "method": "POST",
+      "path": "/__h",
+      "headers": {
+        "content-type": "text/plain"
+      },
+      "body": "{\"context\":{},\"payload\":{\"method\":\"silent_boom\",\"void\":true}}",
+      "expectStatus": 200,
+      "expectBody": ""
+    }
+  ]
+}

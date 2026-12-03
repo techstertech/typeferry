@@ -1,0 +1,30 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "protocol-scenario",
+  "id": "http.020.missing.payload",
+  "title": "missing payload \u2192 Invalid Request error envelope",
+  "protocolRefs": [
+    "PROTOCOL.md#2.1"
+  ],
+  "requires": [
+    "http"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "op": "http.request",
+      "method": "POST",
+      "path": "/__h",
+      "headers": {
+        "content-type": "text/plain"
+      },
+      "body": "{\"context\":{}}",
+      "expectStatus": 200,
+      "expectDecoded": {
+        "type": "error",
+        "message": "Invalid Request"
+      }
+    }
+  ]
+}

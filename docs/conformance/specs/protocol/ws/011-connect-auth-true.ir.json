@@ -1,0 +1,43 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "protocol-scenario",
+  "id": "ws.011.connect.auth.true",
+  "title": "WebSocket conformance: 011-connect-auth-true",
+  "protocolRefs": [
+    "PROTOCOL.md#2.2"
+  ],
+  "requires": [
+    "ws",
+    "auth"
+  ],
+  "setup": {
+    "auth": {
+      "acceptToken": "good",
+      "user": {
+        "_id": "u1"
+      }
+    }
+  },
+  "steps": [
+    {
+      "op": "ws.connect",
+      "as": "c1",
+      "query": {
+        "token": "good"
+      }
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "c1",
+      "match": {
+        "t": "auth",
+        "authenticated": true
+      }
+    },
+    {
+      "op": "ws.disconnect",
+      "client": "c1"
+    }
+  ]
+}

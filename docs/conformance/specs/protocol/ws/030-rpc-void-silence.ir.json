@@ -1,0 +1,58 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "protocol-scenario",
+  "id": "ws.030.rpc.void.silence",
+  "title": "WebSocket conformance: 030-rpc-void-silence",
+  "protocolRefs": [
+    "PROTOCOL.md#2.2"
+  ],
+  "requires": [
+    "ws"
+  ],
+  "setup": {
+    "methods": [
+      {
+        "name": "track",
+        "handler": {
+          "kind": "const",
+          "value": "ignored"
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "op": "ws.connect",
+      "as": "c1"
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "c1",
+      "match": {
+        "t": "auth",
+        "authenticated": false
+      }
+    },
+    {
+      "op": "ws.send",
+      "client": "c1",
+      "frame": {
+        "t": "rpc:void",
+        "method": "track",
+        "params": {
+          "k": "v"
+        }
+      }
+    },
+    {
+      "op": "ws.expectNoFrame",
+      "client": "c1",
+      "withinMs": 100
+    },
+    {
+      "op": "ws.disconnect",
+      "client": "c1"
+    }
+  ]
+}

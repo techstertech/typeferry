@@ -1,0 +1,27 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "protocol-scenario",
+  "id": "http.062.void.missing.method",
+  "title": "void:true suppresses missing-method errors",
+  "protocolRefs": [
+    "PROTOCOL.md#2.1"
+  ],
+  "requires": [
+    "http"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "op": "http.request",
+      "method": "POST",
+      "path": "/__h",
+      "headers": {
+        "content-type": "text/plain"
+      },
+      "body": "{\"context\":{},\"payload\":{\"method\":\"absent\",\"void\":true}}",
+      "expectStatus": 200,
+      "expectBody": ""
+    }
+  ]
+}

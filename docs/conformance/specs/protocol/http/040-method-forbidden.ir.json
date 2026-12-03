@@ -1,0 +1,42 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "protocol-scenario",
+  "id": "http.040.method.forbidden",
+  "title": "protected method without auth \u2192 Method Forbidden",
+  "protocolRefs": [
+    "PROTOCOL.md#2.1"
+  ],
+  "requires": [
+    "http"
+  ],
+  "setup": {
+    "methods": [
+      {
+        "name": "secret",
+        "handler": {
+          "kind": "const",
+          "value": "secret"
+        },
+        "protected": true
+      }
+    ]
+  },
+  "steps": [
+    {
+      "op": "http.request",
+      "method": "POST",
+      "path": "/__h",
+      "headers": {
+        "content-type": "text/plain"
+      },
+      "body": "{\"context\":{},\"payload\":{\"method\":\"secret\"}}",
+      "expectStatus": 200,
+      "expectDecoded": {
+        "type": "error",
+        "message": "Method Forbidden",
+        "method": "secret"
+      }
+    }
+  ]
+}

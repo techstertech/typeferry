@@ -1,0 +1,104 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "protocol-scenario",
+  "id": "ws.041.unsubscribe",
+  "title": "WebSocket conformance: 041-unsubscribe",
+  "protocolRefs": [
+    "PROTOCOL.md#2.2"
+  ],
+  "requires": [
+    "ws",
+    "rooms"
+  ],
+  "setup": {
+    "events": [
+      {
+        "name": "ping.tick"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "op": "ws.connect",
+      "as": "c1"
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "c1",
+      "match": {
+        "t": "auth",
+        "authenticated": false
+      }
+    },
+    {
+      "op": "ws.send",
+      "client": "c1",
+      "frame": {
+        "t": "rpc",
+        "id": "sub",
+        "method": "rpc:on",
+        "params": {
+          "events": [
+            "ping.tick"
+          ],
+          "channel": "room-a"
+        }
+      }
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "c1",
+      "match": {
+        "t": "rpc:res",
+        "id": "sub",
+        "result": {
+          "ping.tick": true
+        }
+      }
+    },
+    {
+      "op": "ws.send",
+      "client": "c1",
+      "frame": {
+        "t": "rpc",
+        "id": "unsub",
+        "method": "rpc:off",
+        "params": {
+          "events": [
+            "ping.tick"
+          ],
+          "channel": "room-a"
+        }
+      }
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "c1",
+      "match": {
+        "t": "rpc:res",
+        "id": "unsub",
+        "result": {
+          "ping.tick": true
+        }
+      }
+    },
+    {
+      "op": "server.emit",
+      "channel": "room-a",
+      "event": "ping.tick",
+      "params": {
+        "n": 1
+      }
+    },
+    {
+      "op": "ws.expectNoFrame",
+      "client": "c1",
+      "withinMs": 100
+    },
+    {
+      "op": "ws.disconnect",
+      "client": "c1"
+    }
+  ]
+}

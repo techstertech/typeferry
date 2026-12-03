@@ -1,0 +1,31 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "protocol-scenario",
+  "id": "http.030.method.not.found",
+  "title": "unregistered method \u2192 Method Not Found with method echo",
+  "protocolRefs": [
+    "PROTOCOL.md#2.1"
+  ],
+  "requires": [
+    "http"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "op": "http.request",
+      "method": "POST",
+      "path": "/__h",
+      "headers": {
+        "content-type": "text/plain"
+      },
+      "body": "{\"context\":{},\"payload\":{\"method\":\"nope\",\"uuid\":\"c1\"}}",
+      "expectStatus": 200,
+      "expectDecoded": {
+        "type": "error",
+        "message": "Method Not Found",
+        "method": "nope"
+      }
+    }
+  ]
+}

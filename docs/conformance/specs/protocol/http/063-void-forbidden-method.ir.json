@@ -1,0 +1,38 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "protocol-scenario",
+  "id": "http.063.void.forbidden.method",
+  "title": "void:true suppresses forbidden-method errors",
+  "protocolRefs": [
+    "PROTOCOL.md#2.1"
+  ],
+  "requires": [
+    "http"
+  ],
+  "setup": {
+    "methods": [
+      {
+        "name": "private",
+        "handler": {
+          "kind": "const",
+          "value": "secret"
+        },
+        "protected": true
+      }
+    ]
+  },
+  "steps": [
+    {
+      "op": "http.request",
+      "method": "POST",
+      "path": "/__h",
+      "headers": {
+        "content-type": "text/plain"
+      },
+      "body": "{\"context\":{},\"payload\":{\"method\":\"private\",\"void\":true}}",
+      "expectStatus": 200,
+      "expectBody": ""
+    }
+  ]
+}

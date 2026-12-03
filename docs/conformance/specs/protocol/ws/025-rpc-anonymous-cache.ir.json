@@ -1,0 +1,81 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "protocol-scenario",
+  "id": "ws.025.rpc.anonymous.cache",
+  "title": "WebSocket conformance: 025-rpc-anonymous-cache",
+  "protocolRefs": [
+    "PROTOCOL.md#2.2"
+  ],
+  "requires": [
+    "ws",
+    "cache"
+  ],
+  "setup": {
+    "methods": [
+      {
+        "name": "cached_counter",
+        "handler": {
+          "kind": "increment_counter"
+        },
+        "cache": true
+      }
+    ]
+  },
+  "steps": [
+    {
+      "op": "ws.connect",
+      "as": "c1"
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "c1",
+      "match": {
+        "t": "auth",
+        "authenticated": false
+      }
+    },
+    {
+      "op": "ws.send",
+      "client": "c1",
+      "frame": {
+        "t": "rpc",
+        "id": "r1",
+        "method": "cached_counter",
+        "params": {}
+      }
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "c1",
+      "match": {
+        "t": "rpc:res",
+        "id": "r1",
+        "result": 1
+      }
+    },
+    {
+      "op": "ws.send",
+      "client": "c1",
+      "frame": {
+        "t": "rpc",
+        "id": "r2",
+        "method": "cached_counter",
+        "params": {}
+      }
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "c1",
+      "match": {
+        "t": "rpc:res",
+        "id": "r2",
+        "result": 1
+      }
+    },
+    {
+      "op": "ws.disconnect",
+      "client": "c1"
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "protocol-scenario",
+  "id": "ws.022.rpc.method.forbidden",
+  "title": "WebSocket conformance: 022-rpc-method-forbidden",
+  "protocolRefs": [
+    "PROTOCOL.md#2.2"
+  ],
+  "requires": [
+    "ws"
+  ],
+  "setup": {
+    "methods": [
+      {
+        "name": "secret",
+        "handler": {
+          "kind": "const",
+          "value": "x"
+        },
+        "protected": true
+      }
+    ]
+  },
+  "steps": [
+    {
+      "op": "ws.connect",
+      "as": "c1"
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "c1",
+      "match": {
+        "t": "auth",
+        "authenticated": false
+      }
+    },
+    {
+      "op": "ws.send",
+      "client": "c1",
+      "frame": {
+        "t": "rpc",
+        "id": "r1",
+        "method": "secret"
+      }
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "c1",
+      "match": {
+        "t": "rpc:res",
+        "id": "r1",
+        "error": "Method Forbidden"
+      }
+    },
+    {
+      "op": "ws.disconnect",
+      "client": "c1"
+    }
+  ]
+}

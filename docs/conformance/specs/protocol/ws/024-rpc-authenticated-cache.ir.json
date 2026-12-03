@@ -1,0 +1,91 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "protocol-scenario",
+  "id": "ws.024.rpc.authenticated.cache",
+  "title": "WebSocket conformance: 024-rpc-authenticated-cache",
+  "protocolRefs": [
+    "PROTOCOL.md#2.2"
+  ],
+  "requires": [
+    "ws",
+    "auth",
+    "cache"
+  ],
+  "setup": {
+    "methods": [
+      {
+        "name": "cached_counter",
+        "handler": {
+          "kind": "increment_counter"
+        },
+        "cache": true
+      }
+    ],
+    "auth": {
+      "acceptToken": "cache-token",
+      "user": {
+        "_id": "cache-user"
+      }
+    }
+  },
+  "steps": [
+    {
+      "op": "ws.connect",
+      "as": "c1",
+      "query": {
+        "token": "cache-token"
+      }
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "c1",
+      "match": {
+        "t": "auth",
+        "authenticated": true
+      }
+    },
+    {
+      "op": "ws.send",
+      "client": "c1",
+      "frame": {
+        "t": "rpc",
+        "id": "r1",
+        "method": "cached_counter",
+        "params": {}
+      }
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "c1",
+      "match": {
+        "t": "rpc:res",
+        "id": "r1",
+        "result": 1
+      }
+    },
+    {
+      "op": "ws.send",
+      "client": "c1",
+      "frame": {
+        "t": "rpc",
+        "id": "r2",
+        "method": "cached_counter",
+        "params": {}
+      }
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "c1",
+      "match": {
+        "t": "rpc:res",
+        "id": "r2",
+        "result": 2
+      }
+    },
+    {
+      "op": "ws.disconnect",
+      "client": "c1"
+    }
+  ]
+}

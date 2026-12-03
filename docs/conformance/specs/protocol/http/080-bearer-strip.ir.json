@@ -1,0 +1,49 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "protocol-scenario",
+  "id": "http.080.bearer.strip",
+  "title": "x-api-key Bearer prefix is stripped before auth",
+  "protocolRefs": [
+    "PROTOCOL.md#2.1"
+  ],
+  "requires": [
+    "http",
+    "auth"
+  ],
+  "setup": {
+    "methods": [
+      {
+        "name": "who",
+        "handler": {
+          "kind": "return_user_id"
+        },
+        "protected": true
+      }
+    ],
+    "auth": {
+      "acceptToken": "tok-123",
+      "user": {
+        "_id": "u1"
+      }
+    }
+  },
+  "steps": [
+    {
+      "op": "http.request",
+      "method": "POST",
+      "path": "/__h",
+      "headers": {
+        "content-type": "text/plain",
+        "x-api-key": "Bearer tok-123"
+      },
+      "body": "{\"context\":{},\"payload\":{\"method\":\"who\"}}",
+      "expectStatus": 200,
+      "expectDecoded": {
+        "type": "result",
+        "method": "who",
+        "result": "u1"
+      }
+    }
+  ]
+}
