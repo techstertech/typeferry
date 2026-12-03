@@ -59,7 +59,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: typeferry-go/go.mod
           cache-dependency-path: typeferry-go/go.mod
@@ -116,7 +116,7 @@ jobs:
           cache: npm
           cache-dependency-path: typeferry-ts/package-lock.json
 
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: typeferry-go/go.mod
           cache-dependency-path: typeferry-go/go.mod
@@ -353,7 +353,7 @@ jobs:
 
       - name: Setup Go target
         if: matrix.target == 'go'
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: typeferry-go/go.mod
           cache-dependency-path: typeferry-go/go.mod
