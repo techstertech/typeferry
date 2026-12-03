@@ -20,6 +20,35 @@ func (socket *channelSocket) SendText(_ context.Context, frame string) error {
 
 func (socket *channelSocket) Close() error { return nil }
 
+func waitForPresenceStats(
+	t *testing.T,
+	ctx context.Context,
+	client *Client,
+	match func(Stats) bool,
+	description string,
+) {
+	t.Helper()
+
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+
+	var lastStats Stats
+	var lastErr error
+
+	for {
+		lastStats, lastErr = client.Stats(ctx)
+		if lastErr == nil && match(lastStats) {
+			return
+		}
+
+		select {
+		case <-ctx.Done():
+			t.Fatalf("%s = %#v, %v", description, lastStats, lastErr)
+		case <-ticker.C:
+		}
+	}
+}
+
 func TestRedisCrossInstanceDelivery(t *testing.T) {
 	url := os.Getenv("TYPEFERRY_TEST_REDIS_URL")
 	if url == "" {
@@ -67,22 +96,31 @@ func TestRedisCrossInstanceDelivery(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("cluster event did not arrive")
 	}
-	stats, err := secondRedis.Stats(ctx)
-	if err != nil || stats.ClientCount != 1 {
-		t.Fatalf("presence stats = %#v, %v", stats, err)
-	}
+	waitForPresenceStats(
+		t,
+		ctx,
+		secondRedis,
+		func(stats Stats) bool { return stats.ClientCount == 1 },
+		"presence stats",
+	)
 	client.SetContext(ejson.Object(ejson.Field{Key: "user", Value: ejson.Object(ejson.Field{Key: "_id", Value: ejson.String("user")})}))
 	second.RefreshClientPresence(client)
-	stats, err = firstRedis.Stats(ctx)
-	if err != nil || stats.UserCount != 1 || len(stats.Users) != 1 || stats.Users[0] != "user" {
-		t.Fatalf("authenticated presence = %#v, %v", stats, err)
-	}
+	// RefreshClientPresence notifies the background presenceLoop asynchronously.
+	waitForPresenceStats(
+		t,
+		ctx,
+		firstRedis,
+		func(stats Stats) bool {
+			return stats.UserCount == 1 && len(stats.Users) == 1 && stats.Users[0] == "user"
+		},
+		"authenticated presence",
+	)
 	// Runtime retirement must remove shared presence even when transports
 	// have not delivered their final per-client disconnect callback yet.
 	if err := second.Close(); err != nil {
 		t.Fatal(err)
 	}
-	stats, err = secondRedis.Stats(ctx)
+	stats, err := secondRedis.Stats(ctx)
 	if err != nil || stats.ClientCount != 0 || stats.UserCount != 0 {
 		t.Fatalf("presence after disconnect = %#v, %v", stats, err)
 	}
