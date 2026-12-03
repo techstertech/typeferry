@@ -5,6 +5,7 @@ import { WebSocketServer } from 'ws'
 
 import {
   Errors,
+  MessageType,
   TYPEFERRY_WS_PATH,
   isPongMessage,
   isRpcMessage,
@@ -285,9 +286,31 @@ export class WebSocketTransport {
   ): void {
     try {
       const text = typeof raw === 'string' ? raw : raw.toString('utf8')
-      const msg = Presentation.decode<{ t: string }>(text)
+      const msg = Presentation.decode<unknown>(text)
 
-      if (isRpcMessage(msg)) {
+      if (typeof msg !== 'object' || msg === null || Array.isArray(msg)) {
+        return
+      }
+
+      const envelope = msg as { t?: unknown; id?: unknown; method?: unknown }
+
+      if (envelope.t === MessageType.RPC) {
+        if (typeof envelope.id !== 'string' || envelope.id.length === 0) {
+          return
+        }
+
+        if (!isRpcMessage(msg)) {
+          sendResponse(
+            node,
+            envelope.id,
+            undefined,
+            Errors.INVALID_REQUEST,
+            undefined,
+            this.maxOutboundBufferBytes,
+          )
+          return
+        }
+
         const current = this.inFlightRpcs.get(ws) ?? 0
         if (current >= this.maxConcurrentRpcs) {
           sendResponse(
@@ -325,7 +348,10 @@ export class WebSocketTransport {
             if (remaining <= 0) this.inFlightRpcs.delete(ws)
             else this.inFlightRpcs.set(ws, remaining)
           })
-      } else if (isPongMessage(msg)) {
+      } else if (
+        typeof envelope.t === 'string' &&
+        isPongMessage(envelope as { t: string })
+      ) {
         this.pongReceived.set(ws, true)
       }
     } catch {

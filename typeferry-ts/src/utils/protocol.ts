@@ -110,14 +110,32 @@ export type WireMessage = ClientMessage | ServerMessage
 // Type guards
 // ---------------------------------------------------------------------------
 
-/** Narrows a parsed envelope to an RPC call. */
-export function isRpcMessage(msg: { t: string }): msg is RpcMessage {
-  return msg.t === MessageType.RPC
+/** Narrows a parsed envelope to a structurally valid RPC call. */
+export function isRpcMessage(msg: unknown): msg is RpcMessage {
+  if (typeof msg !== 'object' || msg === null || Array.isArray(msg)) {
+    return false
+  }
+  const record = msg as { t?: unknown; id?: unknown; method?: unknown }
+  return (
+    record.t === MessageType.RPC &&
+    typeof record.id === 'string' &&
+    record.id.length > 0 &&
+    typeof record.method === 'string' &&
+    record.method.length > 0
+  )
 }
 
-/** Narrows a parsed envelope to a void RPC call. */
-export function isRpcVoidMessage(msg: { t: string }): msg is RpcVoidMessage {
-  return msg.t === MessageType.RPC_VOID
+/** Narrows a parsed envelope to a structurally valid void RPC call. */
+export function isRpcVoidMessage(msg: unknown): msg is RpcVoidMessage {
+  if (typeof msg !== 'object' || msg === null || Array.isArray(msg)) {
+    return false
+  }
+  const record = msg as { t?: unknown; method?: unknown }
+  return (
+    record.t === MessageType.RPC_VOID &&
+    typeof record.method === 'string' &&
+    record.method.length > 0
+  )
 }
 
 /** Narrows a parsed envelope to an RPC response. */

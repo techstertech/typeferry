@@ -200,21 +200,33 @@ func (dispatcher *Dispatcher) prepareCall(ctx context.Context, text string) (fun
 	case protocol.MessagePong:
 		dispatcher.pendingPing.Store(false)
 	case protocol.MessageRPC, protocol.MessageRPCVoid:
+		var id string
+		if kind == protocol.MessageRPC {
+			var idOK bool
+			id, idOK = fieldText(frame, "id")
+			if !idOK || id == "" {
+				return nil, nil
+			}
+		}
 		if dispatcher.limit != nil && !dispatcher.limit.take() {
 			if kind == protocol.MessageRPC {
-				id, _ := fieldText(frame, "id")
 				dispatcher.sendFailure(ctx, id, protocol.ErrorRateLimit)
 			}
 			return nil, nil
 		}
-		method, _ := fieldText(frame, "method")
+		method, methodOK := fieldText(frame, "method")
+		if !methodOK || method == "" {
+			if kind == protocol.MessageRPC {
+				dispatcher.sendFailure(ctx, id, protocol.ErrorInvalidRequest)
+			}
+			return nil, nil
+		}
 		params, ok := frame.Lookup("params")
 		if !ok {
 			params = ejson.Null()
 		}
 		reject := func() {
 			if kind == protocol.MessageRPC {
-				id, _ := fieldText(frame, "id")
 				dispatcher.sendFailure(ctx, id, protocol.ErrorRateLimit)
 			}
 		}
@@ -223,7 +235,6 @@ func (dispatcher *Dispatcher) prepareCall(ctx context.Context, text string) (fun
 			// validation hooks. Never expose the recovered application value.
 			defer func() {
 				if recover() != nil && kind == protocol.MessageRPC {
-					id, _ := fieldText(frame, "id")
 					dispatcher.sendFailure(ctx, id, protocol.ErrorInternal)
 				}
 			}()
@@ -231,7 +242,6 @@ func (dispatcher *Dispatcher) prepareCall(ctx context.Context, text string) (fun
 			if kind == protocol.MessageRPCVoid {
 				return
 			}
-			id, _ := fieldText(frame, "id")
 			fields := []ejson.Field{{Key: "t", Value: ejson.String(protocol.MessageRPCResponse)}, {Key: "id", Value: ejson.String(id)}}
 			if callError == nil {
 				fields = append(fields, ejson.Field{Key: "result", Value: result})

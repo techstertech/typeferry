@@ -63,7 +63,36 @@
     {
       "op": "ws.sendRaw",
       "client": "victim",
+      "text": "{\"t\":\"rpc\"}"
+    },
+    {
+      "op": "ws.sendRaw",
+      "client": "victim",
+      "text": "{\"t\":\"rpc\",\"id\":123,\"method\":\"inspect\"}"
+    },
+    {
+      "op": "ws.sendRaw",
+      "client": "victim",
+      "text": "{\"t\":\"rpc\",\"id\":\"\",\"method\":\"inspect\"}"
+    },
+    {
+      "op": "ws.sendRaw",
+      "client": "victim",
       "text": "{\"t\":\"rpc:void\",\"method\":123}"
+    },
+    {
+      "op": "ws.sendRaw",
+      "client": "victim",
+      "text": "{\"t\":\"rpc\",\"id\":\"bad-m\",\"method\":123}"
+    },
+    {
+      "op": "ws.expectFrame",
+      "client": "victim",
+      "match": {
+        "t": "rpc:res",
+        "id": "bad-m",
+        "error": "Invalid Request"
+      }
     },
     {
       "op": "ws.send",

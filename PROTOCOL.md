@@ -482,7 +482,11 @@ MUST have a `t` discriminator. Source of truth:
 ```
 
 The server MUST reply with exactly one `rpc:res` frame whose `id`
-matches.
+matches. Both `id` and `method` MUST be non-empty strings. If `id` is
+missing, non-string, or empty, the server MUST ignore the frame without
+closing the connection. If `id` is a valid non-empty string and `method`
+is missing, non-string, or empty, the server MUST reply with `rpc:res`
+carrying `error: "Invalid Request"` and MUST NOT execute a method.
 
 #### 5.1.2 `rpc:void` — fire-and-forget call
 
@@ -495,8 +499,10 @@ matches.
 ```
 
 The server MUST NOT send any response for this call — not on success,
-not on error, not on rate-limit exceeded. Errors are logged and emitted
-on the `METHOD_ERROR` server-side event only.
+not on error, not on rate-limit exceeded. `method` MUST be a non-empty
+string; if `method` is missing, non-string, or empty, the server MUST
+ignore the frame without closing the connection. Errors are logged and
+emitted on the `METHOD_ERROR` server-side event only.
 Source: `src/server/transports/ws-shared.ts:60-98`.
 
 #### 5.1.3 `pong` — keep-alive reply
