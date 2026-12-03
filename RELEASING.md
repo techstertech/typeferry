@@ -48,8 +48,9 @@ are outside the accepted shared server scope.
 - Tarball URL: `https://github.com/techstertech/typeferry/releases/download/v0.18.1/typeferry-0.18.1.tgz`
 - Size: `369,533` bytes
 - SHA-256: `d1bdafc878cf83889eb08476d6600174850e37438126609d5d296c43f3c7a90d`
+- Provenance bundle URL: `https://github.com/techstertech/typeferry/releases/download/v0.18.1/typeferry-0.18.1.tgz.intoto.jsonl`
 - SBOM URL: `https://github.com/techstertech/typeferry/releases/download/v0.18.1/typeferry-0.18.1.tgz.spdx.json`
-- Attestations: `gh attestation verify` passed for both `https://slsa.dev/provenance/v1` and `https://spdx.dev/Document`.
+- Attestations: `gh attestation verify` passed for both `https://slsa.dev/provenance/v1` (online and offline `--bundle`) and `https://spdx.dev/Document`.
 
 ### `v0.18.0` GitHub Release
 
@@ -58,8 +59,9 @@ are outside the accepted shared server scope.
 - Tarball URL: `https://github.com/techstertech/typeferry/releases/download/v0.18.0/typeferry-0.18.0.tgz`
 - Size: `369,198` bytes
 - SHA-256: `11bfe7ebd880f2e1acbaf4a2d4485431b5a1b25b646704b52447f0e16fc819c8`
+- Provenance bundle URL: `https://github.com/techstertech/typeferry/releases/download/v0.18.0/typeferry-0.18.0.tgz.intoto.jsonl`
 - SBOM URL: `https://github.com/techstertech/typeferry/releases/download/v0.18.0/typeferry-0.18.0.tgz.spdx.json`
-- Attestations: `gh attestation verify` passed for both `https://slsa.dev/provenance/v1` and `https://spdx.dev/Document`.
+- Attestations: `gh attestation verify` passed for both `https://slsa.dev/provenance/v1` (online and offline `--bundle`) and `https://spdx.dev/Document`.
 
 ### `v0.17.0` GitHub Release
 
@@ -313,12 +315,15 @@ git tag -a v<version> -m "Release v<version>"
 git push origin v<version>
 ```
 
-The release workflow verifies that the tag matches `typeferry-ts/package.json`, runs `step-security/harden-runner` in audit mode, executes the complete TypeScript verification gate (install-script allowlist, `npm audit`, `npm audit signatures`, lint, typecheck, unit, Docker-backed MongoDB/Redis integration, Playwright browser tests, build, `verify:consumer`, and `verify-release-package.mjs`), packs `typeferry-<version>.tgz`, `typeferry-<version>.tgz.sha256`, and `typeferry-<version>.tgz.spdx.json`, signs SLSA build provenance and SPDX SBOM attestations via `actions/attest-build-provenance` and `actions/attest-sbom`, and creates the GitHub Release. It does not touch npm or store registry credentials.
+The release workflow verifies that the tag matches `typeferry-ts/package.json`, runs `step-security/harden-runner` in audit mode, executes the complete TypeScript verification gate (install-script allowlist, `npm audit`, `npm audit signatures`, lint, typecheck, unit, Docker-backed MongoDB/Redis integration, Playwright browser tests, build, `verify:consumer`, and `verify-release-package.mjs`), packs `typeferry-<version>.tgz`, `typeferry-<version>.tgz.sha256`, and `typeferry-<version>.tgz.spdx.json`, signs SLSA build provenance and SPDX SBOM attestations via `actions/attest-build-provenance` and `actions/attest-sbom`, attaches the signed SLSA Sigstore bundle as `typeferry-<version>.tgz.intoto.jsonl`, and creates an immutable GitHub Release. GitHub Immutable Releases is enabled on `techstertech/typeferry` so published tags and release assets cannot be modified or deleted. It does not touch npm or store registry credentials.
 
 Consumers can verify any downloaded release tarball with the GitHub CLI:
 
 ```sh
 gh attestation verify typeferry-<version>.tgz --repo techstertech/typeferry
+gh attestation verify typeferry-<version>.tgz \
+  --bundle typeferry-<version>.tgz.intoto.jsonl \
+  --repo techstertech/typeferry
 gh attestation verify typeferry-<version>.tgz \
   --repo techstertech/typeferry \
   --predicate-type https://spdx.dev/Document

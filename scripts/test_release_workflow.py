@@ -113,6 +113,8 @@ def test_release_workflow_publishes_verified_github_tarball() -> None:
     assert "npm sbom --sbom-format=spdx --omit=dev" in workflow_text
     assert "actions/attest-build-provenance@" in workflow_text
     assert "actions/attest-sbom@" in workflow_text
+    assert "steps.attest_provenance.outputs.bundle-path" in workflow_text
+    assert ".intoto.jsonl" in workflow_text
     assert "gh release create" in workflow_text
     assert "npm publish" not in workflow_text
     assert "registry.npmjs.org" not in workflow_text

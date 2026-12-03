@@ -204,6 +204,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Attest build provenance
+        id: attest_provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: release-artifacts/${{ steps.pack.outputs.tarball_name }}
@@ -224,9 +225,14 @@ jobs:
           SHA256_PATH: ${{ steps.pack.outputs.sha256_path }}
           SBOM_NAME: ${{ steps.pack.outputs.sbom_name }}
           SBOM_PATH: ${{ steps.pack.outputs.sbom_path }}
+          PROVENANCE_BUNDLE_SOURCE: ${{ steps.attest_provenance.outputs.bundle-path }}
           SHA256: ${{ steps.pack.outputs.sha256 }}
         run: |
           set -euo pipefail
+          provenance_name="${TARBALL_NAME}.intoto.jsonl"
+          provenance_path="../release-artifacts/${provenance_name}"
+          cp "$PROVENANCE_BUNDLE_SOURCE" "$provenance_path"
+          test -s "$provenance_path"
           tarball_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${TARBALL_NAME}"
           release_notes="$(cat <<EOF
           Install this verified release tarball directly with npm:
@@ -239,15 +245,17 @@ jobs:
 
           \`\`\`sh
           gh attestation verify ${TARBALL_NAME} --repo ${GITHUB_REPOSITORY}
+          gh attestation verify ${TARBALL_NAME} --bundle ${provenance_name} --repo ${GITHUB_REPOSITORY}
           gh attestation verify ${TARBALL_NAME} --repo ${GITHUB_REPOSITORY} --predicate-type https://spdx.dev/Document
           \`\`\`
 
           - Tarball: \`${TARBALL_NAME}\`
           - SHA-256: \`${SHA256}\`
+          - Provenance: \`${provenance_name}\`
           - SBOM: \`${SBOM_NAME}\`
           EOF
           )"
-          gh release create "$TAG" "$TARBALL_PATH" "$SHA256_PATH" "$SBOM_PATH" \
+          gh release create "$TAG" "$TARBALL_PATH" "$SHA256_PATH" "$SBOM_PATH" "$provenance_path" \
             --verify-tag \
             --title "$TAG" \
             --generate-notes \
