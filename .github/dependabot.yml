@@ -41,6 +41,16 @@ updates:
           - "eslint-*"
           - "typescript-eslint"
           - "@typescript-eslint/*"
+    ignore:
+      # @rollup/plugin-babel@7.1.0 requires peer @babel/core@^7.0.0.
+      - dependency-name: "@babel/*"
+        versions: [">= 8.0.0"]
+      # Major production/public-API upgrade deferred to a dedicated migration PR.
+      - dependency-name: "redis"
+        versions: [">= 5.0.0"]
+      # Keep TypeScript major upgrades deliberate and aligned across packages.
+      - dependency-name: "typescript"
+        versions: [">= 6.0.0"]
     commit-message:
       prefix: "chore(deps)"
 
@@ -68,6 +78,18 @@ updates:
           - "typescript-eslint"
           - "@typescript-eslint/*"
           - "@types/eslint-*"
+    ignore:
+      # eslint-plugin-react@7.37.5 requires peer eslint <= 9.
+      - dependency-name: "eslint"
+        versions: [">= 10.0.0"]
+      - dependency-name: "@eslint/js"
+        versions: [">= 10.0.0"]
+      # @testing-library/jest-dom@8 drops Vitest < 5; TypeFerry pins vitest@4.1.12.
+      - dependency-name: "@testing-library/jest-dom"
+        versions: [">= 8.0.0"]
+      # Keep TypeScript major upgrades deliberate and aligned with typeferry-ts.
+      - dependency-name: "typescript"
+        versions: [">= 6.0.0"]
     commit-message:
       prefix: "chore(template)"
 
