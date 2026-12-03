@@ -40,7 +40,7 @@
   "dependencies": {
     "mongodb": "^7.6.0",
     "react": "19.2.3",
-    "react-dom": "19.2.3",
+    "react-dom": "19.3.1",
     "typeferry": "https://github.com/techstertech/typeferry/releases/download/v0.18.1/typeferry-0.18.1.tgz",
     "zod": "4.6.7"
   },
@@ -51,7 +51,7 @@
     "@types/eslint-plugin-security": "^3.0.1",
     "@types/node": "26.4.0",
     "@types/react": "19.2.7",
-    "@types/react-dom": "19.2.3",
+    "@types/react-dom": "19.3.0",
     "eslint": "9.39.5",
     "eslint-config-prettier": "10.1.8",
     "eslint-plugin-import-x": "4.16.1",
