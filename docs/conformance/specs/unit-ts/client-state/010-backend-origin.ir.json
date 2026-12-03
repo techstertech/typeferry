@@ -1,0 +1,57 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "unit-table",
+  "id": "unit.ts.client.backend-origin",
+  "title": "Client backend HTTP and WebSocket origin normalization and validation",
+  "protocolRefs": [
+    "docs/typescript/client.md"
+  ],
+  "requires": [
+    "client_state"
+  ],
+  "operation": "client.backend_origin",
+  "cases": [
+    {
+      "name": "infers ws origin from http origin",
+      "httpOrigin": "http://api.example.test:3000",
+      "expected": {
+        "httpOrigin": "http://api.example.test:3000",
+        "webSocketOrigin": "ws://api.example.test:3000"
+      }
+    },
+    {
+      "name": "infers wss origin from https origin",
+      "httpOrigin": "https://api.example.test",
+      "expected": {
+        "httpOrigin": "https://api.example.test",
+        "webSocketOrigin": "wss://api.example.test"
+      }
+    },
+    {
+      "name": "accepts explicit separate WebSocket origin",
+      "httpOrigin": "https://api.example.test",
+      "webSocketOrigin": "wss://ws.example.test:8443",
+      "expected": {
+        "httpOrigin": "https://api.example.test",
+        "webSocketOrigin": "wss://ws.example.test:8443"
+      }
+    },
+    {
+      "name": "rejects non-HTTP scheme",
+      "httpOrigin": "ftp://api.example.test",
+      "expectErrorContains": "HTTP backend must be an HTTP(S) origin"
+    },
+    {
+      "name": "rejects embedded credentials in HTTP origin",
+      "httpOrigin": "https://user:secret@api.example.test",
+      "expectErrorContains": "HTTP backend must be an HTTP(S) origin"
+    },
+    {
+      "name": "rejects path segments in WebSocket origin",
+      "httpOrigin": "https://api.example.test",
+      "webSocketOrigin": "wss://ws.example.test/custom",
+      "expectErrorContains": "WebSocket backend must be a WS(S) origin"
+    }
+  ]
+}

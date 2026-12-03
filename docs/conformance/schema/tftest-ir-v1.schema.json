@@ -3724,6 +3724,629 @@
             "cases"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "$schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "schemaVersion": {
+              "type": "number",
+              "const": 1
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "protocolRefs": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "ejson",
+                  "http",
+                  "ws",
+                  "multi_client",
+                  "frame_size_limit",
+                  "origin_admission",
+                  "body_limit",
+                  "rate_limit",
+                  "response_headers",
+                  "auth",
+                  "cache",
+                  "rooms",
+                  "room_caps",
+                  "redis",
+                  "redis_codec",
+                  "room_name",
+                  "auth_primitives",
+                  "concurrency_latch",
+                  "minimongo",
+                  "mongodb_live",
+                  "client_state"
+                ]
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "unit-table"
+            },
+            "operation": {
+              "type": "string",
+              "const": "mongodb.live_window"
+            },
+            "cases": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "const": "normalize"
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "window": {
+                        "type": "object",
+                        "properties": {
+                          "sort": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {
+                              "type": "number"
+                            }
+                          },
+                          "limit": {
+                            "type": "number"
+                          },
+                          "skip": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "sort",
+                          "limit"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxDocuments": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "maxSkip": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "expected": {
+                        "type": "object",
+                        "properties": {
+                          "sort": {
+                            "type": "array",
+                            "items": {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "anyOf": [
+                                    {
+                                      "type": "number",
+                                      "const": 1
+                                    },
+                                    {
+                                      "type": "number",
+                                      "const": -1
+                                    }
+                                  ]
+                                }
+                              ],
+                              "items": false,
+                              "minItems": 2,
+                              "maxItems": 2
+                            }
+                          },
+                          "skip": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "limit": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "sort",
+                          "skip",
+                          "limit"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "expectErrorContains": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "mode",
+                      "name",
+                      "window",
+                      "maxDocuments",
+                      "maxSkip"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "const": "splice"
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "previous": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "$ref": "#/$defs/__schema0"
+                          }
+                        }
+                      },
+                      "current": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "$ref": "#/$defs/__schema0"
+                          }
+                        }
+                      },
+                      "expectedSplice": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "const": "window-splice"
+                              },
+                              "index": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "deleteCount": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "documents": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {
+                                    "$ref": "#/$defs/__schema0"
+                                  }
+                                }
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "index",
+                              "deleteCount",
+                              "documents"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "mode",
+                      "name",
+                      "previous",
+                      "current",
+                      "expectedSplice"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "id",
+            "title",
+            "protocolRefs",
+            "requires",
+            "kind",
+            "operation",
+            "cases"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "$schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "schemaVersion": {
+              "type": "number",
+              "const": 1
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "protocolRefs": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "ejson",
+                  "http",
+                  "ws",
+                  "multi_client",
+                  "frame_size_limit",
+                  "origin_admission",
+                  "body_limit",
+                  "rate_limit",
+                  "response_headers",
+                  "auth",
+                  "cache",
+                  "rooms",
+                  "room_caps",
+                  "redis",
+                  "redis_codec",
+                  "room_name",
+                  "auth_primitives",
+                  "concurrency_latch",
+                  "minimongo",
+                  "mongodb_live",
+                  "client_state"
+                ]
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "unit-table"
+            },
+            "operation": {
+              "type": "string",
+              "const": "client.backend_origin"
+            },
+            "cases": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "httpOrigin": {
+                    "type": "string"
+                  },
+                  "webSocketOrigin": {
+                    "type": "string"
+                  },
+                  "expected": {
+                    "type": "object",
+                    "properties": {
+                      "httpOrigin": {
+                        "type": "string"
+                      },
+                      "webSocketOrigin": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "httpOrigin",
+                      "webSocketOrigin"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "expectErrorContains": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "name",
+                  "httpOrigin"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "id",
+            "title",
+            "protocolRefs",
+            "requires",
+            "kind",
+            "operation",
+            "cases"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "$schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "schemaVersion": {
+              "type": "number",
+              "const": 1
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "protocolRefs": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "ejson",
+                  "http",
+                  "ws",
+                  "multi_client",
+                  "frame_size_limit",
+                  "origin_admission",
+                  "body_limit",
+                  "rate_limit",
+                  "response_headers",
+                  "auth",
+                  "cache",
+                  "rooms",
+                  "room_caps",
+                  "redis",
+                  "redis_codec",
+                  "room_name",
+                  "auth_primitives",
+                  "concurrency_latch",
+                  "minimongo",
+                  "mongodb_live",
+                  "client_state"
+                ]
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "unit-table"
+            },
+            "operation": {
+              "type": "string",
+              "const": "client.context_transitions"
+            },
+            "cases": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "initialStorage": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "$ref": "#/$defs/__schema0"
+                    }
+                  },
+                  "actions": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "action": {
+                              "type": "string",
+                              "const": "set"
+                            },
+                            "value": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "$ref": "#/$defs/__schema0"
+                              }
+                            }
+                          },
+                          "required": [
+                            "action",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "action": {
+                              "type": "string",
+                              "const": "update"
+                            },
+                            "value": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "$ref": "#/$defs/__schema0"
+                              }
+                            }
+                          },
+                          "required": [
+                            "action",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "action": {
+                              "type": "string",
+                              "const": "load"
+                            }
+                          },
+                          "required": [
+                            "action"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "action": {
+                              "type": "string",
+                              "const": "clear"
+                            }
+                          },
+                          "required": [
+                            "action"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  },
+                  "expectedContext": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "$ref": "#/$defs/__schema0"
+                    }
+                  },
+                  "expectedStoredContext": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "$ref": "#/$defs/__schema0"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "expectedChangeEvents": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "name",
+                  "actions",
+                  "expectedContext",
+                  "expectedStoredContext",
+                  "expectedChangeEvents"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "id",
+            "title",
+            "protocolRefs",
+            "requires",
+            "kind",
+            "operation",
+            "cases"
+          ],
+          "additionalProperties": false
         }
       ]
     }

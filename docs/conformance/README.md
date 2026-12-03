@@ -20,14 +20,19 @@ docs/conformance/
 ├── schema/
 │   └── tftest-ir-v1.schema.json       — generated from Zod; drift-checked in CI
 └── specs/
-    ├── unit/                          — kind: "unit-table" (in-process native runners)
+    ├── unit/                          — Tier 1 cross-language unit tables (TS, Py, Go)
     │   ├── ejson/*.ir.json
     │   ├── redis-codec/*.ir.json
     │   ├── room-name/*.ir.json
     │   └── auth-primitives/*.ir.json
-    └── protocol/                      — kind: "protocol-scenario" (shared TS wire driver)
+    ├── unit-ts/                       — Tier 2 TypeScript pure logic tables
+    │   ├── minimongo/*.ir.json
+    │   ├── mongodb-live/*.ir.json
+    │   └── client-state/*.ir.json
+    └── protocol/                      — Tier 1 real-wire scenarios (shared TS wire driver)
         ├── http/*.ir.json
         ├── ws/*.ir.json
+        ├── redis/*.ir.json
         └── security/*.ir.json
 ```
 

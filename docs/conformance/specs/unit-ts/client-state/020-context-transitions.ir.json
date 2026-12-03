@@ -1,0 +1,52 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "unit-table",
+  "id": "unit.ts.client.context-transitions",
+  "title": "Client ContextManager state transitions, equality guards, and refreshToken storage stripping",
+  "protocolRefs": [
+    "docs/typescript/client.md",
+    "docs/typescript/authentication.md"
+  ],
+  "requires": [
+    "client_state"
+  ],
+  "operation": "client.context_transitions",
+  "cases": [
+    {
+      "name": "set strips refreshToken from storage while retaining it in memory",
+      "actions": [
+        {
+          "action": "set",
+          "value": { "token": "access-1", "refreshToken": "never-persist", "role": "admin" }
+        }
+      ],
+      "expectedContext": { "token": "access-1", "refreshToken": "never-persist", "role": "admin" },
+      "expectedStoredContext": { "token": "access-1", "role": "admin" },
+      "expectedChangeEvents": 1
+    },
+    {
+      "name": "duplicate update and matching load are equality-guarded no-ops",
+      "actions": [
+        { "action": "set", "value": { "token": "access-1" } },
+        { "action": "update", "value": { "token": "access-1" } },
+        { "action": "load" }
+      ],
+      "expectedContext": { "token": "access-1" },
+      "expectedStoredContext": { "token": "access-1" },
+      "expectedChangeEvents": 1
+    },
+    {
+      "name": "load hydrates from storage, update merges fields, and clear resets both",
+      "initialStorage": { "token": "saved-1" },
+      "actions": [
+        { "action": "load" },
+        { "action": "update", "value": { "workspace": "w1" } },
+        { "action": "clear" }
+      ],
+      "expectedContext": {},
+      "expectedStoredContext": null,
+      "expectedChangeEvents": 3
+    }
+  ]
+}

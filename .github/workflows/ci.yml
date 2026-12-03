@@ -383,7 +383,7 @@ jobs:
           set -euo pipefail
           case "${{ matrix.target }}" in
             ts)
-              cd typeferry-ts && npm run test:unit -- src/test/conformance/ir-unit-tables.unit.spec.ts
+              cd typeferry-ts && npm run test:unit -- src/test/conformance/ir-unit-tables.unit.spec.ts src/test/conformance/ir-tier2-tables.unit.spec.ts
               ;;
             py)
               cd typeferry-py && .venv/bin/python -m pytest tests/conformance

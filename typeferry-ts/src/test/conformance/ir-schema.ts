@@ -624,6 +624,81 @@ export const MinimongoModifierUnitCaseSchema = z.strictObject({
   expectErrorContains: z.string().min(1).optional(),
 })
 
+export const MongoLiveWindowUnitCaseSchema = z.discriminatedUnion('mode', [
+  z.strictObject({
+    mode: z.literal('normalize'),
+    name: z.string().min(1),
+    window: z.strictObject({
+      sort: z.record(z.string(), z.number()),
+      limit: z.number(),
+      skip: z.number().optional(),
+    }),
+    maxDocuments: z.number().int().positive(),
+    maxSkip: z.number().int().min(0),
+    expected: z
+      .strictObject({
+        sort: z.array(z.tuple([z.string(), z.union([z.literal(1), z.literal(-1)])])),
+        skip: z.number().int().min(0),
+        limit: z.number().int().positive(),
+      })
+      .optional(),
+    expectErrorContains: z.string().min(1).optional(),
+  }),
+  z.strictObject({
+    mode: z.literal('splice'),
+    name: z.string().min(1),
+    previous: z.array(z.record(z.string(), IrValueSchema)),
+    current: z.array(z.record(z.string(), IrValueSchema)),
+    expectedSplice: z
+      .strictObject({
+        type: z.literal('window-splice'),
+        index: z.number().int().min(0),
+        deleteCount: z.number().int().min(0),
+        documents: z.array(z.record(z.string(), IrValueSchema)),
+      })
+      .nullable(),
+  }),
+])
+
+export const ClientBackendOriginUnitCaseSchema = z.strictObject({
+  name: z.string().min(1),
+  httpOrigin: z.string(),
+  webSocketOrigin: z.string().optional(),
+  expected: z
+    .strictObject({
+      httpOrigin: z.string(),
+      webSocketOrigin: z.string(),
+    })
+    .optional(),
+  expectErrorContains: z.string().min(1).optional(),
+})
+
+export const ClientContextActionSchema = z.discriminatedUnion('action', [
+  z.strictObject({
+    action: z.literal('set'),
+    value: z.record(z.string(), IrValueSchema),
+  }),
+  z.strictObject({
+    action: z.literal('update'),
+    value: z.record(z.string(), IrValueSchema),
+  }),
+  z.strictObject({
+    action: z.literal('load'),
+  }),
+  z.strictObject({
+    action: z.literal('clear'),
+  }),
+])
+
+export const ClientContextTransitionUnitCaseSchema = z.strictObject({
+  name: z.string().min(1),
+  initialStorage: z.record(z.string(), IrValueSchema).optional(),
+  actions: z.array(ClientContextActionSchema).min(1),
+  expectedContext: z.record(z.string(), IrValueSchema),
+  expectedStoredContext: z.record(z.string(), IrValueSchema).nullable(),
+  expectedChangeEvents: z.number().int().min(0),
+})
+
 export const UnitTableDocumentSchema = z.discriminatedUnion('operation', [
   z.strictObject({
     ...BaseSpecMetadataFields,
@@ -702,6 +777,24 @@ export const UnitTableDocumentSchema = z.discriminatedUnion('operation', [
     kind: z.literal('unit-table'),
     operation: z.literal('minimongo.modifier'),
     cases: z.array(MinimongoModifierUnitCaseSchema).min(1),
+  }),
+  z.strictObject({
+    ...BaseSpecMetadataFields,
+    kind: z.literal('unit-table'),
+    operation: z.literal('mongodb.live_window'),
+    cases: z.array(MongoLiveWindowUnitCaseSchema).min(1),
+  }),
+  z.strictObject({
+    ...BaseSpecMetadataFields,
+    kind: z.literal('unit-table'),
+    operation: z.literal('client.backend_origin'),
+    cases: z.array(ClientBackendOriginUnitCaseSchema).min(1),
+  }),
+  z.strictObject({
+    ...BaseSpecMetadataFields,
+    kind: z.literal('unit-table'),
+    operation: z.literal('client.context_transitions'),
+    cases: z.array(ClientContextTransitionUnitCaseSchema).min(1),
   }),
 ])
 

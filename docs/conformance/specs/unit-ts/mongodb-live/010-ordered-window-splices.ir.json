@@ -1,0 +1,103 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "unit-table",
+  "id": "unit.ts.mongodb.live-window",
+  "title": "MongoDB live-view ordered window normalization and atomic splice derivation",
+  "protocolRefs": [
+    "docs/typescript/mongodb.md"
+  ],
+  "requires": [
+    "mongodb_live"
+  ],
+  "operation": "mongodb.live_window",
+  "cases": [
+    {
+      "mode": "normalize",
+      "name": "appends _id ascending tie-breaker and defaults skip to 0",
+      "window": { "sort": { "createdAt": -1 }, "limit": 25 },
+      "maxDocuments": 100,
+      "maxSkip": 500,
+      "expected": {
+        "sort": [["createdAt", -1], ["_id", 1]],
+        "skip": 0,
+        "limit": 25
+      }
+    },
+    {
+      "mode": "normalize",
+      "name": "rejects empty sort specification",
+      "window": { "sort": {}, "limit": 10 },
+      "maxDocuments": 100,
+      "maxSkip": 500,
+      "expectErrorContains": "require at least one sort field"
+    },
+    {
+      "mode": "normalize",
+      "name": "rejects nested dot-path sort fields",
+      "window": { "sort": { "meta.rank": 1 }, "limit": 10 },
+      "maxDocuments": 100,
+      "maxSkip": 500,
+      "expectErrorContains": "unique top-level fields"
+    },
+    {
+      "mode": "normalize",
+      "name": "rejects limit exceeding maxDocuments",
+      "window": { "sort": { "score": -1 }, "limit": 101 },
+      "maxDocuments": 100,
+      "maxSkip": 500,
+      "expectErrorContains": "exceeds 100 documents"
+    },
+    {
+      "mode": "splice",
+      "name": "returns null when consecutive ordered windows are identical",
+      "previous": [
+        { "_id": "a", "score": 1 },
+        { "_id": "b", "score": 2 }
+      ],
+      "current": [
+        { "_id": "a", "score": 1 },
+        { "_id": "b", "score": 2 }
+      ],
+      "expectedSplice": null
+    },
+    {
+      "mode": "splice",
+      "name": "derives minimal middle insertion splice",
+      "previous": [
+        { "_id": "a", "score": 1 },
+        { "_id": "c", "score": 3 }
+      ],
+      "current": [
+        { "_id": "a", "score": 1 },
+        { "_id": "b", "score": 2 },
+        { "_id": "c", "score": 3 }
+      ],
+      "expectedSplice": {
+        "type": "window-splice",
+        "index": 1,
+        "deleteCount": 0,
+        "documents": [{ "_id": "b", "score": 2 }]
+      }
+    },
+    {
+      "mode": "splice",
+      "name": "derives head replacement and tail preservation splice",
+      "previous": [
+        { "_id": "a", "score": 1 },
+        { "_id": "b", "score": 2 },
+        { "_id": "c", "score": 3 }
+      ],
+      "current": [
+        { "_id": "x", "score": 0 },
+        { "_id": "c", "score": 3 }
+      ],
+      "expectedSplice": {
+        "type": "window-splice",
+        "index": 0,
+        "deleteCount": 2,
+        "documents": [{ "_id": "x", "score": 0 }]
+      }
+    }
+  ]
+}

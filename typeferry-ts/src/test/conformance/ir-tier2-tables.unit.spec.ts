@@ -7,15 +7,53 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
+import { resolveBackendOrigins } from '../../client/backend-origin'
+import { ContextManager } from '../../client/context-manager'
+import { EJSON } from '../../ejson'
 import { Matcher } from '../../minimongo/matcher'
 import { modifyDocument } from '../../minimongo/modifier'
 import { compileProjection } from '../../minimongo/projection'
 import { Sorter } from '../../minimongo/sorter'
 import type { CollationOptions } from '../../minimongo/types'
+import {
+  applyMongoLiveWindowSplice,
+  createMongoLiveWindowSplice,
+  normalizeMongoLiveWindow,
+} from '../../mongodb/live/window'
+import { ClientEvents } from '../../utils'
 
 import { type UnitTableDocument, UnitTableDocumentSchema } from './ir-schema'
 
 type MinimongoDoc = { _id: string; [key: string]: unknown }
+
+function createMemoryStorage(initial?: Record<string, unknown>): Storage {
+  const store = new Map<string, string>()
+
+  if (initial !== undefined) {
+    store.set('context', EJSON.stringify(initial))
+  }
+
+  return {
+    get length() {
+      return store.size
+    },
+    clear() {
+      store.clear()
+    },
+    getItem(key: string) {
+      return store.get(key) ?? null
+    },
+    key(index: number) {
+      return Array.from(store.keys())[index] ?? null
+    },
+    removeItem(key: string) {
+      store.delete(key)
+    },
+    setItem(key: string, value: string) {
+      store.set(key, value)
+    },
+  }
+}
 
 const TIER2_SPECS_ROOT = path.resolve(
   import.meta.dirname,
@@ -162,6 +200,107 @@ describe('TFTest IR v1 Tier 2 unit tables [ts]', () => {
 
               modifyDocument(target, testCase.modifier as never, options)
               expect(target).toEqual(testCase.expected)
+            })
+          }
+          break
+
+        case 'mongodb.live_window':
+          for (const testCase of document.cases) {
+            it(testCase.name, () => {
+              if (testCase.mode === 'normalize') {
+                if (testCase.expectErrorContains !== undefined) {
+                  expect(() =>
+                    normalizeMongoLiveWindow(
+                      testCase.window as never,
+                      testCase.maxDocuments,
+                      testCase.maxSkip,
+                    ),
+                  ).toThrow(testCase.expectErrorContains)
+                  return
+                }
+
+                expect(
+                  normalizeMongoLiveWindow(
+                    testCase.window as never,
+                    testCase.maxDocuments,
+                    testCase.maxSkip,
+                  ),
+                ).toEqual(testCase.expected)
+                return
+              }
+
+              const previous = testCase.previous as MinimongoDoc[]
+              const current = testCase.current as MinimongoDoc[]
+              const splice = createMongoLiveWindowSplice(previous, current)
+
+              expect(splice).toEqual(testCase.expectedSplice)
+
+              if (splice !== null) {
+                expect(applyMongoLiveWindowSplice(previous, splice)).toEqual(
+                  current,
+                )
+              }
+            })
+          }
+          break
+
+        case 'client.backend_origin':
+          for (const testCase of document.cases) {
+            it(testCase.name, () => {
+              const input = {
+                httpOrigin: testCase.httpOrigin,
+                ...(testCase.webSocketOrigin === undefined
+                  ? {}
+                  : { webSocketOrigin: testCase.webSocketOrigin }),
+              }
+
+              if (testCase.expectErrorContains !== undefined) {
+                expect(() => resolveBackendOrigins(input)).toThrow(
+                  testCase.expectErrorContains,
+                )
+                return
+              }
+
+              expect(resolveBackendOrigins(input)).toEqual(testCase.expected)
+            })
+          }
+          break
+
+        case 'client.context_transitions':
+          for (const testCase of document.cases) {
+            it(testCase.name, () => {
+              const storage = createMemoryStorage(testCase.initialStorage)
+              const manager = new ContextManager(storage)
+              let changeEvents = 0
+
+              manager.on(ClientEvents.CONTEXT_CHANGED, () => {
+                changeEvents += 1
+              })
+
+              for (const step of testCase.actions) {
+                switch (step.action) {
+                  case 'set':
+                    manager.setContext(step.value)
+                    break
+                  case 'update':
+                    manager.updateContext(step.value)
+                    break
+                  case 'load':
+                    manager.loadContext()
+                    break
+                  case 'clear':
+                    manager.clearContext()
+                    break
+                }
+              }
+
+              expect(manager.context).toEqual(testCase.expectedContext)
+              const rawStored = storage.getItem('context')
+              const parsedStored =
+                rawStored === null ? null : EJSON.parse(rawStored)
+
+              expect(parsedStored).toEqual(testCase.expectedStoredContext)
+              expect(changeEvents).toBe(testCase.expectedChangeEvents)
             })
           }
           break
