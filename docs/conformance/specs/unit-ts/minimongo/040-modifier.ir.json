@@ -1,0 +1,61 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "unit-table",
+  "id": "unit.ts.minimongo.modifier",
+  "title": "Minimongo document modifiers, positional updates, and prototype-pollution guards",
+  "protocolRefs": [
+    "docs/typescript/minimongo.md"
+  ],
+  "requires": [
+    "minimongo"
+  ],
+  "operation": "minimongo.modifier",
+  "cases": [
+    {
+      "name": "applies $inc, $set, $rename, and $unset operators",
+      "document": { "_id": "one", "count": 2, "nested": { "value": "old" }, "tags": ["a"] },
+      "modifier": {
+        "$inc": { "count": 3 },
+        "$set": { "nested.value": "new" },
+        "$rename": { "nested.value": "renamed" },
+        "$unset": { "missing": true }
+      },
+      "expected": { "_id": "one", "count": 5, "nested": {}, "tags": ["a"], "renamed": "new" }
+    },
+    {
+      "name": "applies $push ($each/$sort/$slice) and $addToSet",
+      "document": { "_id": "one", "tags": ["a"], "rows": [{ "value": 3 }] },
+      "modifier": {
+        "$push": { "rows": { "$each": [{ "value": 1 }, { "value": 2 }], "$sort": { "value": 1 }, "$slice": 2 } },
+        "$addToSet": { "tags": { "$each": ["a", "b"] } }
+      },
+      "expected": { "_id": "one", "tags": ["a", "b"], "rows": [{ "value": 1 }, { "value": 2 }] }
+    },
+    {
+      "name": "applies positional $ update using arrayIndices",
+      "document": { "_id": "one", "rows": [{ "value": 1 }, { "value": 2 }] },
+      "modifier": { "$set": { "rows.$.value": 7 } },
+      "arrayIndices": [1],
+      "expected": { "_id": "one", "rows": [{ "value": 1 }, { "value": 7 }] }
+    },
+    {
+      "name": "rejects mixing modifier and non-modifier fields",
+      "document": { "_id": "one", "count": 2 },
+      "modifier": { "$set": { "count": 1 }, "extra": true },
+      "expectErrorContains": "cannot have both modifier and non-modifier fields"
+    },
+    {
+      "name": "rejects __proto__ pollution in $set",
+      "document": { "_id": "one", "count": 2 },
+      "modifier": { "$set": { "__proto__.polluted": true } },
+      "expectErrorContains": "Prototype pollution path segments are not allowed"
+    },
+    {
+      "name": "rejects constructor.prototype pollution in $inc",
+      "document": { "_id": "one", "count": 2 },
+      "modifier": { "$inc": { "constructor.prototype.polluted": 1 } },
+      "expectErrorContains": "Prototype pollution path segments are not allowed"
+    }
+  ]
+}

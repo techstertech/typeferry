@@ -1,0 +1,51 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "unit-table",
+  "id": "unit.ts.minimongo.projection",
+  "title": "Minimongo field projection inclusion, exclusion, and conflict rejection",
+  "protocolRefs": [
+    "docs/typescript/minimongo.md"
+  ],
+  "requires": [
+    "minimongo"
+  ],
+  "operation": "minimongo.projection",
+  "cases": [
+    {
+      "name": "includes nested field and preserves _id by default",
+      "document": { "_id": "a", "name": "Zulu", "score": 3, "nested": { "value": 4, "drop": 9 } },
+      "fields": { "name": 1, "nested.value": 1 },
+      "expected": { "_id": "a", "name": "Zulu", "nested": { "value": 4 } }
+    },
+    {
+      "name": "excludes specified field",
+      "document": { "_id": "a", "name": "Zulu", "score": 3 },
+      "fields": { "score": 0 },
+      "expected": { "_id": "a", "name": "Zulu" }
+    },
+    {
+      "name": "projects through nested arrays with _id excluded",
+      "document": {
+        "_id": "one",
+        "rows": [[{ "kept": 1, "dropped": 2 }], { "kept": 3, "dropped": 4 }]
+      },
+      "fields": { "rows.kept": 1, "_id": 0 },
+      "expected": {
+        "rows": [[{ "kept": 1 }], { "kept": 3 }]
+      }
+    },
+    {
+      "name": "rejects mixing inclusion and exclusion",
+      "document": { "_id": "a", "name": "Zulu", "score": 3 },
+      "fields": { "name": 1, "score": 0 },
+      "expectErrorContains": "cannot currently mix including and excluding"
+    },
+    {
+      "name": "rejects overlapping projection paths",
+      "document": { "_id": "one", "rows": [{ "kept": 1 }] },
+      "fields": { "rows": 1, "rows.kept": 1 },
+      "expectErrorContains": "both rows and rows.kept found in fields option"
+    }
+  ]
+}

@@ -53,7 +53,10 @@
               "redis_codec",
               "room_name",
               "auth_primitives",
-              "concurrency_latch"
+              "concurrency_latch",
+              "minimongo",
+              "mongodb_live",
+              "client_state"
             ]
           }
         },
@@ -2084,7 +2087,10 @@
                   "redis_codec",
                   "room_name",
                   "auth_primitives",
-                  "concurrency_latch"
+                  "concurrency_latch",
+                  "minimongo",
+                  "mongodb_live",
+                  "client_state"
                 ]
               }
             },
@@ -2194,7 +2200,10 @@
                   "redis_codec",
                   "room_name",
                   "auth_primitives",
-                  "concurrency_latch"
+                  "concurrency_latch",
+                  "minimongo",
+                  "mongodb_live",
+                  "client_state"
                 ]
               }
             },
@@ -2326,7 +2335,10 @@
                   "redis_codec",
                   "room_name",
                   "auth_primitives",
-                  "concurrency_latch"
+                  "concurrency_latch",
+                  "minimongo",
+                  "mongodb_live",
+                  "client_state"
                 ]
               }
             },
@@ -2459,7 +2471,10 @@
                   "redis_codec",
                   "room_name",
                   "auth_primitives",
-                  "concurrency_latch"
+                  "concurrency_latch",
+                  "minimongo",
+                  "mongodb_live",
+                  "client_state"
                 ]
               }
             },
@@ -2580,7 +2595,10 @@
                   "redis_codec",
                   "room_name",
                   "auth_primitives",
-                  "concurrency_latch"
+                  "concurrency_latch",
+                  "minimongo",
+                  "mongodb_live",
+                  "client_state"
                 ]
               }
             },
@@ -2685,7 +2703,10 @@
                   "redis_codec",
                   "room_name",
                   "auth_primitives",
-                  "concurrency_latch"
+                  "concurrency_latch",
+                  "minimongo",
+                  "mongodb_live",
+                  "client_state"
                 ]
               }
             },
@@ -2793,7 +2814,10 @@
                   "redis_codec",
                   "room_name",
                   "auth_primitives",
-                  "concurrency_latch"
+                  "concurrency_latch",
+                  "minimongo",
+                  "mongodb_live",
+                  "client_state"
                 ]
               }
             },
@@ -2924,7 +2948,10 @@
                   "redis_codec",
                   "room_name",
                   "auth_primitives",
-                  "concurrency_latch"
+                  "concurrency_latch",
+                  "minimongo",
+                  "mongodb_live",
+                  "client_state"
                 ]
               }
             },
@@ -3036,7 +3063,10 @@
                   "redis_codec",
                   "room_name",
                   "auth_primitives",
-                  "concurrency_latch"
+                  "concurrency_latch",
+                  "minimongo",
+                  "mongodb_live",
+                  "client_state"
                 ]
               }
             },
@@ -3128,6 +3158,556 @@
                   "expOffsetSec",
                   "accessTokenExpiryMinutes",
                   "expectValid"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "id",
+            "title",
+            "protocolRefs",
+            "requires",
+            "kind",
+            "operation",
+            "cases"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "$schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "schemaVersion": {
+              "type": "number",
+              "const": 1
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "protocolRefs": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "ejson",
+                  "http",
+                  "ws",
+                  "multi_client",
+                  "frame_size_limit",
+                  "origin_admission",
+                  "body_limit",
+                  "rate_limit",
+                  "response_headers",
+                  "auth",
+                  "cache",
+                  "rooms",
+                  "room_caps",
+                  "redis",
+                  "redis_codec",
+                  "room_name",
+                  "auth_primitives",
+                  "concurrency_latch",
+                  "minimongo",
+                  "mongodb_live",
+                  "client_state"
+                ]
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "unit-table"
+            },
+            "operation": {
+              "type": "string",
+              "const": "minimongo.matcher"
+            },
+            "cases": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "document": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "$ref": "#/$defs/__schema0"
+                    }
+                  },
+                  "selector": {
+                    "$ref": "#/$defs/__schema0"
+                  },
+                  "expectMatch": {
+                    "type": "boolean"
+                  },
+                  "expectArrayIndices": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "expectErrorContains": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "name",
+                  "document",
+                  "selector"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "id",
+            "title",
+            "protocolRefs",
+            "requires",
+            "kind",
+            "operation",
+            "cases"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "$schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "schemaVersion": {
+              "type": "number",
+              "const": 1
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "protocolRefs": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "ejson",
+                  "http",
+                  "ws",
+                  "multi_client",
+                  "frame_size_limit",
+                  "origin_admission",
+                  "body_limit",
+                  "rate_limit",
+                  "response_headers",
+                  "auth",
+                  "cache",
+                  "rooms",
+                  "room_caps",
+                  "redis",
+                  "redis_codec",
+                  "room_name",
+                  "auth_primitives",
+                  "concurrency_latch",
+                  "minimongo",
+                  "mongodb_live",
+                  "client_state"
+                ]
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "unit-table"
+            },
+            "operation": {
+              "type": "string",
+              "const": "minimongo.sorter"
+            },
+            "cases": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "documents": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "$ref": "#/$defs/__schema0"
+                      }
+                    }
+                  },
+                  "spec": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "const": 1
+                        },
+                        {
+                          "type": "number",
+                          "const": -1
+                        }
+                      ]
+                    }
+                  },
+                  "collation": {
+                    "type": "object",
+                    "properties": {
+                      "locale": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "strength": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 5
+                      }
+                    },
+                    "required": [
+                      "locale"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "expectedIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "name",
+                  "documents",
+                  "spec",
+                  "expectedIds"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "id",
+            "title",
+            "protocolRefs",
+            "requires",
+            "kind",
+            "operation",
+            "cases"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "$schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "schemaVersion": {
+              "type": "number",
+              "const": 1
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "protocolRefs": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "ejson",
+                  "http",
+                  "ws",
+                  "multi_client",
+                  "frame_size_limit",
+                  "origin_admission",
+                  "body_limit",
+                  "rate_limit",
+                  "response_headers",
+                  "auth",
+                  "cache",
+                  "rooms",
+                  "room_caps",
+                  "redis",
+                  "redis_codec",
+                  "room_name",
+                  "auth_primitives",
+                  "concurrency_latch",
+                  "minimongo",
+                  "mongodb_live",
+                  "client_state"
+                ]
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "unit-table"
+            },
+            "operation": {
+              "type": "string",
+              "const": "minimongo.projection"
+            },
+            "cases": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "document": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "$ref": "#/$defs/__schema0"
+                    }
+                  },
+                  "fields": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "const": 0
+                        },
+                        {
+                          "type": "number",
+                          "const": 1
+                        }
+                      ]
+                    }
+                  },
+                  "expected": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "$ref": "#/$defs/__schema0"
+                    }
+                  },
+                  "expectErrorContains": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "name",
+                  "document",
+                  "fields"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "id",
+            "title",
+            "protocolRefs",
+            "requires",
+            "kind",
+            "operation",
+            "cases"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "$schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "schemaVersion": {
+              "type": "number",
+              "const": 1
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "protocolRefs": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "ejson",
+                  "http",
+                  "ws",
+                  "multi_client",
+                  "frame_size_limit",
+                  "origin_admission",
+                  "body_limit",
+                  "rate_limit",
+                  "response_headers",
+                  "auth",
+                  "cache",
+                  "rooms",
+                  "room_caps",
+                  "redis",
+                  "redis_codec",
+                  "room_name",
+                  "auth_primitives",
+                  "concurrency_latch",
+                  "minimongo",
+                  "mongodb_live",
+                  "client_state"
+                ]
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "unit-table"
+            },
+            "operation": {
+              "type": "string",
+              "const": "minimongo.modifier"
+            },
+            "cases": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "document": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "$ref": "#/$defs/__schema0"
+                    }
+                  },
+                  "modifier": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "$ref": "#/$defs/__schema0"
+                    }
+                  },
+                  "arrayIndices": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "expected": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "$ref": "#/$defs/__schema0"
+                    }
+                  },
+                  "expectErrorContains": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "name",
+                  "document",
+                  "modifier"
                 ],
                 "additionalProperties": false
               }

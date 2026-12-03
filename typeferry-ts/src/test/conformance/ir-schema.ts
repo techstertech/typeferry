@@ -37,6 +37,9 @@ export const CONFORMANCE_CAPABILITIES = [
   'room_name',
   'auth_primitives',
   'concurrency_latch',
+  'minimongo',
+  'mongodb_live',
+  'client_state',
 ] as const
 
 export type ConformanceCapability = (typeof CONFORMANCE_CAPABILITIES)[number]
@@ -582,6 +585,45 @@ export const AuthJwtRoundtripUnitCaseSchema = z.strictObject({
   expectValid: z.boolean(),
 })
 
+export const MinimongoMatcherUnitCaseSchema = z.strictObject({
+  name: z.string().min(1),
+  document: z.record(z.string(), IrValueSchema),
+  selector: IrValueSchema,
+  expectMatch: z.boolean().optional(),
+  expectArrayIndices: z.array(z.number().int().min(0)).optional(),
+  expectErrorContains: z.string().min(1).optional(),
+})
+
+export const MinimongoSorterUnitCaseSchema = z.strictObject({
+  name: z.string().min(1),
+  documents: z.array(z.record(z.string(), IrValueSchema)).min(1),
+  spec: z.record(z.string(), z.union([z.literal(1), z.literal(-1)])),
+  collation: z
+    .strictObject({
+      locale: z.string().min(1),
+      strength: z.number().int().min(1).max(5).optional(),
+    })
+    .optional(),
+  expectedIds: z.array(z.string()),
+})
+
+export const MinimongoProjectionUnitCaseSchema = z.strictObject({
+  name: z.string().min(1),
+  document: z.record(z.string(), IrValueSchema),
+  fields: z.record(z.string(), z.union([z.literal(0), z.literal(1)])),
+  expected: z.record(z.string(), IrValueSchema).optional(),
+  expectErrorContains: z.string().min(1).optional(),
+})
+
+export const MinimongoModifierUnitCaseSchema = z.strictObject({
+  name: z.string().min(1),
+  document: z.record(z.string(), IrValueSchema),
+  modifier: z.record(z.string(), IrValueSchema),
+  arrayIndices: z.array(z.number().int().min(0)).optional(),
+  expected: z.record(z.string(), IrValueSchema).optional(),
+  expectErrorContains: z.string().min(1).optional(),
+})
+
 export const UnitTableDocumentSchema = z.discriminatedUnion('operation', [
   z.strictObject({
     ...BaseSpecMetadataFields,
@@ -636,6 +678,30 @@ export const UnitTableDocumentSchema = z.discriminatedUnion('operation', [
     kind: z.literal('unit-table'),
     operation: z.literal('auth.jwt_roundtrip'),
     cases: z.array(AuthJwtRoundtripUnitCaseSchema).min(1),
+  }),
+  z.strictObject({
+    ...BaseSpecMetadataFields,
+    kind: z.literal('unit-table'),
+    operation: z.literal('minimongo.matcher'),
+    cases: z.array(MinimongoMatcherUnitCaseSchema).min(1),
+  }),
+  z.strictObject({
+    ...BaseSpecMetadataFields,
+    kind: z.literal('unit-table'),
+    operation: z.literal('minimongo.sorter'),
+    cases: z.array(MinimongoSorterUnitCaseSchema).min(1),
+  }),
+  z.strictObject({
+    ...BaseSpecMetadataFields,
+    kind: z.literal('unit-table'),
+    operation: z.literal('minimongo.projection'),
+    cases: z.array(MinimongoProjectionUnitCaseSchema).min(1),
+  }),
+  z.strictObject({
+    ...BaseSpecMetadataFields,
+    kind: z.literal('unit-table'),
+    operation: z.literal('minimongo.modifier'),
+    cases: z.array(MinimongoModifierUnitCaseSchema).min(1),
   }),
 ])
 

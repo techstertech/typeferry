@@ -1,0 +1,71 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "unit-table",
+  "id": "unit.ts.minimongo.matcher",
+  "title": "Minimongo Matcher selector evaluation and safety rejections",
+  "protocolRefs": [
+    "docs/typescript/minimongo.md"
+  ],
+  "requires": [
+    "minimongo"
+  ],
+  "operation": "minimongo.matcher",
+  "cases": [
+    {
+      "name": "matches scalar string _id selector",
+      "document": { "_id": "a", "name": "Zulu", "score": 3 },
+      "selector": "a",
+      "expectMatch": true
+    },
+    {
+      "name": "matches nested dot-path comparison",
+      "document": { "_id": "a", "nested": { "value": 4 } },
+      "selector": { "nested.value": { "$gte": 4 } },
+      "expectMatch": true
+    },
+    {
+      "name": "matches array element membership and $elemMatch with arrayIndices",
+      "document": { "_id": "b", "rows": [{ "value": 2 }, { "value": 8 }] },
+      "selector": { "rows": { "$elemMatch": { "value": { "$gt": 5 } } } },
+      "expectMatch": true,
+      "expectArrayIndices": [1]
+    },
+    {
+      "name": "matches $type and $in operators together",
+      "document": { "_id": "b", "score": 1 },
+      "selector": { "score": { "$type": "double", "$in": [1, 2] } },
+      "expectMatch": true
+    },
+    {
+      "name": "matches $bitsAllSet operator",
+      "document": { "_id": "b", "score": 1 },
+      "selector": { "score": { "$bitsAllSet": [0] } },
+      "expectMatch": true
+    },
+    {
+      "name": "preserves safe falsey empty string _id non-match",
+      "document": { "_id": "a", "score": 3 },
+      "selector": { "_id": "" },
+      "expectMatch": false
+    },
+    {
+      "name": "rejects non-array $in operand",
+      "document": { "_id": "a", "score": 3 },
+      "selector": { "score": { "$in": 1 } },
+      "expectErrorContains": "$in needs an array"
+    },
+    {
+      "name": "rejects $where selector for safety",
+      "document": { "_id": "a", "score": 3 },
+      "selector": { "$where": "obj.score === 3" },
+      "expectErrorContains": "Unrecognized logical operator: $where"
+    },
+    {
+      "name": "rejects oversized bitmask position in $bitsAnySet",
+      "document": { "_id": "a", "score": 3 },
+      "selector": { "score": { "$bitsAnySet": [2147483647] } },
+      "expectErrorContains": "bit"
+    }
+  ]
+}

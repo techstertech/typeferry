@@ -1,0 +1,47 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "unit-table",
+  "id": "unit.ts.minimongo.sorter",
+  "title": "Minimongo Sorter multi-field and collation ordering",
+  "protocolRefs": [
+    "docs/typescript/minimongo.md"
+  ],
+  "requires": [
+    "minimongo"
+  ],
+  "operation": "minimongo.sorter",
+  "cases": [
+    {
+      "name": "sorts ascending by numeric score",
+      "documents": [
+        { "_id": "a", "name": "Zulu", "score": 3 },
+        { "_id": "b", "name": "alpha", "score": 1 },
+        { "_id": "c", "name": "Bravo", "score": 2 }
+      ],
+      "spec": { "score": 1 },
+      "expectedIds": ["b", "c", "a"]
+    },
+    {
+      "name": "sorts descending by numeric score",
+      "documents": [
+        { "_id": "a", "name": "Zulu", "score": 3 },
+        { "_id": "b", "name": "alpha", "score": 1 },
+        { "_id": "c", "name": "Bravo", "score": 2 }
+      ],
+      "spec": { "score": -1 },
+      "expectedIds": ["a", "c", "b"]
+    },
+    {
+      "name": "sorts case-insensitively with English strength-2 collation",
+      "documents": [
+        { "_id": "a", "name": "Zulu", "score": 3 },
+        { "_id": "b", "name": "alpha", "score": 1 },
+        { "_id": "c", "name": "Bravo", "score": 2 }
+      ],
+      "spec": { "name": 1 },
+      "collation": { "locale": "en", "strength": 2 },
+      "expectedIds": ["b", "c", "a"]
+    }
+  ]
+}
