@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -19,8 +21,392 @@ import (
 	"github.com/leonardoventurini/typeferry/typeferry-go/websocket"
 )
 
-func main() {
+const schemaVersion = 1
+
+var goCapabilities = []string{
+	"ejson",
+	"http",
+	"ws",
+	"multi_client",
+	"frame_size_limit",
+	"origin_admission",
+	"body_limit",
+	"rate_limit",
+	"response_headers",
+	"auth",
+	"cache",
+	"rooms",
+	"room_caps",
+	"redis_codec",
+	"room_name",
+	"auth_primitives",
+	"concurrency_latch",
+}
+
+type latchRegistry struct {
+	mu      sync.Mutex
+	waiting map[string]chan struct{}
+}
+
+func newLatchRegistry() *latchRegistry {
+	return &latchRegistry{waiting: make(map[string]chan struct{})}
+}
+
+func (r *latchRegistry) wait(ctx context.Context, key string) (string, error) {
+	r.mu.Lock()
+	if _, found := r.waiting[key]; found {
+		r.mu.Unlock()
+		return "", runtime.PublicError("wait key already active")
+	}
+	release := make(chan struct{})
+	r.waiting[key] = release
+	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		delete(r.waiting, key)
+		r.mu.Unlock()
+	}()
+	select {
+	case <-release:
+		return "released", nil
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+func (r *latchRegistry) release(key string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	ch, found := r.waiting[key]
+	if found {
+		select {
+		case <-ch:
+		default:
+			close(ch)
+		}
+	}
+	return found
+}
+
+func (r *latchRegistry) releaseAll() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for key, ch := range r.waiting {
+		select {
+		case <-ch:
+		default:
+			close(ch)
+		}
+		delete(r.waiting, key)
+	}
+}
+
+type activeRuntime struct {
+	server      *runtime.Server
+	httpHandler http.Handler
+	wsHandler   *websocket.Handler
+	latches     *latchRegistry
+}
+
+func (a *activeRuntime) close() {
+	if a == nil {
+		return
+	}
+	if a.latches != nil {
+		a.latches.releaseAll()
+	}
+	if a.wsHandler != nil {
+		_ = a.wsHandler.Close()
+	}
+	if a.server != nil {
+		_ = a.server.Close()
+	}
+}
+
+type serverOptionsPayload struct {
+	Origins           *[]string `json:"origins"`
+	AllowOriginless   bool      `json:"allowOriginless"`
+	MaxBodyBytes      int64     `json:"maxBodyBytes"`
+	MaxWsMessageBytes int64     `json:"maxWsMessageBytes"`
+	RateLimitMax      int       `json:"rateLimitMax"`
+	RateLimitWindowMs int       `json:"rateLimitWindowMs"`
+	DisableRateLimit  *bool     `json:"disableRateLimit"`
+}
+
+type handlerPayload struct {
+	Kind    string          `json:"kind"`
+	Value   json.RawMessage `json:"value"`
+	Message string          `json:"message"`
+	Detail  string          `json:"detail"`
+	Headers [][]string      `json:"headers"`
+}
+
+type schemaIssuePayload struct {
+	Path    []string `json:"path"`
+	Message string   `json:"message"`
+}
+
+type schemaPayload struct {
+	RejectAll bool                 `json:"rejectAll"`
+	Issues    []schemaIssuePayload `json:"issues"`
+}
+
+type methodPayload struct {
+	Name      string         `json:"name"`
+	Handler   handlerPayload `json:"handler"`
+	Protected bool           `json:"protected"`
+	Cache     bool           `json:"cache"`
+	Schema    *schemaPayload `json:"schema"`
+}
+
+type eventPayload struct {
+	Name              string `json:"name"`
+	Protected         bool   `json:"protected"`
+	User              bool   `json:"user"`
+	ExcludeOriginator bool   `json:"excludeOriginator"`
+}
+
+type authPayload struct {
+	AcceptToken string `json:"acceptToken"`
+	User        struct {
+		ID string `json:"_id"`
+	} `json:"user"`
+}
+
+type configurePayload struct {
+	ServerOptions *serverOptionsPayload `json:"serverOptions"`
+	Methods       []methodPayload       `json:"methods"`
+	Events        []eventPayload        `json:"events"`
+	Auth          *authPayload          `json:"auth"`
+}
+
+type emitPayload struct {
+	Channel     string          `json:"channel"`
+	Event       string          `json:"event"`
+	Params      json.RawMessage `json:"params"`
+	ExcludeUUID string          `json:"excludeUuid"`
+}
+
+type inspectPayload struct {
+	Kind    string `json:"kind"`
+	Channel string `json:"channel"`
+	Event   string `json:"event"`
+	UUID    string `json:"uuid"`
+}
+
+func parseEjsonRaw(codec *ejson.Codec, raw json.RawMessage) (ejson.Value, error) {
+	if len(raw) == 0 {
+		return ejson.Null(), nil
+	}
+	return codec.Parse(string(raw))
+}
+
+func buildIRHandler(codec *ejson.Codec, spec handlerPayload, latches *latchRegistry) (runtime.Handler, error) {
+	switch spec.Kind {
+	case "const":
+		value, err := parseEjsonRaw(codec, spec.Value)
+		if err != nil {
+			return nil, err
+		}
+		return func(context.Context, *runtime.Client, ejson.Value) (ejson.Value, error) {
+			return value, nil
+		}, nil
+
+	case "echo":
+		return func(_ context.Context, _ *runtime.Client, params ejson.Value) (ejson.Value, error) {
+			return params, nil
+		}, nil
+
+	case "add_two_integers":
+		return func(_ context.Context, _ *runtime.Client, params ejson.Value) (ejson.Value, error) {
+			left, _ := params.Lookup("a")
+			right, _ := params.Lookup("b")
+			a, _ := left.Integer()
+			b, _ := right.Integer()
+			return ejson.Int(a + b), nil
+		}, nil
+
+	case "increment_counter":
+		var count atomic.Int64
+		return func(context.Context, *runtime.Client, ejson.Value) (ejson.Value, error) {
+			return ejson.Int(count.Add(1)), nil
+		}, nil
+
+	case "return_user_id":
+		return func(_ context.Context, client *runtime.Client, _ ejson.Value) (ejson.Value, error) {
+			if client.UserID() == "" {
+				return ejson.Null(), nil
+			}
+			return ejson.String(client.UserID()), nil
+		}, nil
+
+	case "inspect_client":
+		return func(_ context.Context, client *runtime.Client, _ ejson.Value) (ejson.Value, error) {
+			userVal := ejson.Null()
+			if client.UserID() != "" {
+				userVal = ejson.String(client.UserID())
+			}
+			return ejson.Object(
+				ejson.Field{Key: "uuid", Value: ejson.String(client.ID())},
+				ejson.Field{Key: "remoteAddress", Value: ejson.String(client.RemoteAddress())},
+				ejson.Field{Key: "userId", Value: userVal},
+			), nil
+		}, nil
+
+	case "public_error":
+		msg := spec.Message
+		return func(context.Context, *runtime.Client, ejson.Value) (ejson.Value, error) {
+			return ejson.Null(), runtime.PublicError(msg)
+		}, nil
+
+	case "internal_error":
+		detail := spec.Detail
+		return func(context.Context, *runtime.Client, ejson.Value) (ejson.Value, error) {
+			return ejson.Null(), errors.New(detail)
+		}, nil
+
+	case "set_response_headers":
+		value, err := parseEjsonRaw(codec, spec.Value)
+		if err != nil {
+			return nil, err
+		}
+		pairs := spec.Headers
+		return func(_ context.Context, client *runtime.Client, _ ejson.Value) (ejson.Value, error) {
+			for _, pair := range pairs {
+				if len(pair) == 2 {
+					client.AddResponseHeader(pair[0], pair[1])
+				}
+			}
+			return value, nil
+		}, nil
+
+	case "latch_wait":
+		return func(ctx context.Context, _ *runtime.Client, params ejson.Value) (ejson.Value, error) {
+			keyVal, _ := params.Lookup("key")
+			key, _ := keyVal.Text()
+			result, err := latches.wait(ctx, key)
+			if err != nil {
+				return ejson.Null(), err
+			}
+			return ejson.String(result), nil
+		}, nil
+
+	case "latch_release":
+		return func(_ context.Context, _ *runtime.Client, params ejson.Value) (ejson.Value, error) {
+			keyVal, _ := params.Lookup("key")
+			key, _ := keyVal.Text()
+			return ejson.Bool(latches.release(key)), nil
+		}, nil
+
+	default:
+		return nil, fmt.Errorf("unknown IR handler kind %q", spec.Kind)
+	}
+}
+
+func buildConfiguredRuntime(setup configurePayload) (*activeRuntime, error) {
 	server := runtime.NewServer()
+	latches := newLatchRegistry()
+
+	for _, m := range setup.Methods {
+		handler, err := buildIRHandler(server.Codec(), m.Handler, latches)
+		if err != nil {
+			return nil, err
+		}
+		options := runtime.MethodOptions{
+			Protected: m.Protected,
+			Cache:     m.Cache,
+		}
+		if m.Schema != nil && m.Schema.RejectAll {
+			issues := make([]runtime.ValidationIssue, 0, len(m.Schema.Issues))
+			for _, issue := range m.Schema.Issues {
+				issues = append(issues, runtime.ValidationIssue{
+					Path:    issue.Path,
+					Message: issue.Message,
+				})
+			}
+			options.Validate = func(value ejson.Value) (ejson.Value, []runtime.ValidationIssue) {
+				return value, issues
+			}
+		}
+		if err := server.AddMethod(m.Name, handler, options); err != nil {
+			return nil, err
+		}
+	}
+
+	for _, ev := range setup.Events {
+		if err := server.AddEvent(ev.Name, runtime.EventOptions{
+			Protected:         ev.Protected,
+			User:              ev.User,
+			ExcludeOriginator: ev.ExcludeOriginator,
+		}); err != nil {
+			return nil, err
+		}
+	}
+
+	if setup.Auth != nil {
+		accept := setup.Auth.AcceptToken
+		userID := setup.Auth.User.ID
+		if err := server.SetAuth(
+			func(_ context.Context, _ *runtime.Client, input ejson.Value) (ejson.Value, error) {
+				token, _ := input.Lookup("token")
+				text, _ := token.Text()
+				if text != accept {
+					return ejson.Null(), nil
+				}
+				return ejson.Object(ejson.Field{
+					Key:   "user",
+					Value: ejson.Object(ejson.Field{Key: "_id", Value: ejson.String(userID)}),
+				}), nil
+			},
+			func(context.Context, *runtime.Client, ejson.Value) (ejson.Value, error) {
+				return ejson.Bool(true), nil
+			},
+		); err != nil {
+			return nil, err
+		}
+	}
+
+	httpOpts := httptransport.Options{DisableRateLimit: true}
+	wsOpts := websocket.Options{DisableRateLimit: true}
+
+	if setup.ServerOptions != nil {
+		o := setup.ServerOptions
+		if o.Origins != nil {
+			origins := append([]string{}, (*o.Origins)...)
+			httpOpts.Origins = origins
+			wsOpts.Origins = origins
+		}
+		httpOpts.AllowOriginless = o.AllowOriginless
+		wsOpts.AllowOriginless = o.AllowOriginless
+		if o.MaxBodyBytes > 0 {
+			httpOpts.MaxBodyBytes = o.MaxBodyBytes
+		}
+		if o.MaxWsMessageBytes > 0 {
+			wsOpts.MaxMessageBytes = o.MaxWsMessageBytes
+		}
+		if o.DisableRateLimit != nil && *o.DisableRateLimit {
+			httpOpts.DisableRateLimit = true
+		} else if o.RateLimitMax > 0 {
+			httpOpts.DisableRateLimit = false
+			httpOpts.RateLimitMax = o.RateLimitMax
+			if o.RateLimitWindowMs > 0 {
+				httpOpts.RateLimitWindow = time.Duration(o.RateLimitWindowMs) * time.Millisecond
+			}
+		}
+	}
+
+	return &activeRuntime{
+		server:      server,
+		httpHandler: httptransport.New(server, httpOpts),
+		wsHandler:   websocket.New(server, wsOpts),
+		latches:     latches,
+	}, nil
+}
+
+func buildDefaultRuntime() *activeRuntime {
+	server := runtime.NewServer()
+	latches := newLatchRegistry()
+
 	register(server, "add", func(_ context.Context, _ *runtime.Client, params ejson.Value) (ejson.Value, error) {
 		left, _ := params.Lookup("a")
 		right, _ := params.Lookup("b")
@@ -57,61 +443,157 @@ func main() {
 		log.Fatal(err)
 	}
 
-	// Controllable work proves concurrent transport dispatch without timing a
-	// sleep. Each test names its own latch; cancellation releases abandoned work.
-	var waitingMu sync.Mutex
-	waiting := make(map[string]chan struct{})
 	register(server, "wait_for_release", func(ctx context.Context, _ *runtime.Client, params ejson.Value) (ejson.Value, error) {
 		keyValue, _ := params.Lookup("key")
 		key, _ := keyValue.Text()
-		waitingMu.Lock()
-		if _, found := waiting[key]; found {
-			waitingMu.Unlock()
-			return ejson.Null(), runtime.PublicError("wait key already active")
+		result, err := latches.wait(ctx, key)
+		if err != nil {
+			return ejson.Null(), err
 		}
-		release := make(chan struct{})
-		waiting[key] = release
-		waitingMu.Unlock()
-		defer func() {
-			waitingMu.Lock()
-			delete(waiting, key)
-			waitingMu.Unlock()
-		}()
-		select {
-		case <-release:
-			return ejson.String("released"), nil
-		case <-ctx.Done():
-			return ejson.Null(), ctx.Err()
-		}
+		return ejson.String(result), nil
 	}, runtime.MethodOptions{})
 	register(server, "release_wait", func(_ context.Context, _ *runtime.Client, params ejson.Value) (ejson.Value, error) {
 		keyValue, _ := params.Lookup("key")
 		key, _ := keyValue.Text()
-		waitingMu.Lock()
-		defer waitingMu.Unlock()
-		release, found := waiting[key]
-		if found {
-			select {
-			case <-release:
+		return ejson.Bool(latches.release(key)), nil
+	}, runtime.MethodOptions{})
+
+	return &activeRuntime{
+		server:      server,
+		httpHandler: httptransport.New(server, httptransport.Options{DisableRateLimit: true}),
+		wsHandler:   websocket.New(server, websocket.Options{}),
+		latches:     latches,
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+func main() {
+	var mu sync.RWMutex
+	active := buildDefaultRuntime()
+	defer func() {
+		mu.Lock()
+		prev := active
+		active = nil
+		mu.Unlock()
+		prev.close()
+	}()
+
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/__test/") {
+			switch {
+			case r.Method == http.MethodGet && r.URL.Path == "/__test/capabilities":
+				writeJSON(w, http.StatusOK, map[string]any{
+					"target":        "go",
+					"schemaVersion": schemaVersion,
+					"capabilities":  goCapabilities,
+				})
+				return
+
+			case r.Method == http.MethodPost && r.URL.Path == "/__test/configure":
+				var payload configurePayload
+				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+					return
+				}
+				next, err := buildConfiguredRuntime(payload)
+				if err != nil {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+					return
+				}
+				mu.Lock()
+				prev := active
+				active = next
+				mu.Unlock()
+				prev.close()
+				writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+				return
+
+			case r.Method == http.MethodPost && r.URL.Path == "/__test/emit":
+				var payload emitPayload
+				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+					return
+				}
+				mu.RLock()
+				current := active
+				mu.RUnlock()
+				params, err := parseEjsonRaw(current.server.Codec(), payload.Params)
+				if err != nil {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+					return
+				}
+				if payload.ExcludeUUID != "" && params.Kind() == ejson.KindObject {
+					fields := append([]ejson.Field{}, params.Fields()...)
+					fields = append(fields, ejson.Field{Key: "uuid", Value: ejson.String(payload.ExcludeUUID)})
+					params = ejson.Object(fields...)
+				}
+				if err := current.server.EmitEvent(r.Context(), payload.Event, payload.Channel, params); err != nil {
+					writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+					return
+				}
+				writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+				return
+
+			case r.Method == http.MethodPost && r.URL.Path == "/__test/inspect":
+				var payload inspectPayload
+				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+					return
+				}
+				mu.RLock()
+				current := active
+				mu.RUnlock()
+				switch payload.Kind {
+				case "roomSize":
+					writeJSON(w, http.StatusOK, map[string]any{
+						"roomSize": current.server.RoomSize(payload.Channel, payload.Event),
+					})
+				case "clientCount":
+					writeJSON(w, http.StatusOK, map[string]any{
+						"clientCount": len(current.server.ClientSnapshot()),
+					})
+				case "clientAuthenticated":
+					client := current.server.Client(payload.UUID)
+					writeJSON(w, http.StatusOK, map[string]any{
+						"authenticated": client != nil && client.Authenticated(),
+					})
+				default:
+					writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unknown inspect query"})
+				}
+				return
+
 			default:
-				close(release)
+				http.NotFound(w, r)
+				return
 			}
 		}
-		return ejson.Bool(found), nil
-	}, runtime.MethodOptions{})
+
+		mu.RLock()
+		current := active
+		mu.RUnlock()
+
+		switch r.URL.Path {
+		case protocol.HTTPPath:
+			current.httpHandler.ServeHTTP(w, r)
+		case protocol.WebSocketPath:
+			current.wsHandler.ServeHTTP(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	})
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		log.Fatal(err)
 	}
-	mux := http.NewServeMux()
-	mux.Handle(protocol.HTTPPath, httptransport.New(server, httptransport.Options{DisableRateLimit: true}))
-	ws := websocket.New(server, websocket.Options{})
-	defer ws.Close()
-	mux.Handle(protocol.WebSocketPath, ws)
 	fmt.Fprintf(os.Stderr, "TYPEFERRY_PORT=%d\n", listener.Addr().(*net.TCPAddr).Port)
 	httpServer := &http.Server{
-		Handler:           mux,
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	if err := httpServer.Serve(listener); err != nil {
