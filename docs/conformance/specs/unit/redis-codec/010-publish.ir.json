@@ -1,0 +1,58 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "unit-table",
+  "id": "unit.redis.publish",
+  "title": "Redis pub/sub outbound envelope encoding and optional HMAC signing",
+  "protocolRefs": [
+    "PROTOCOL.md#2.3"
+  ],
+  "requires": [
+    "redis_codec"
+  ],
+  "operation": "redis.publish",
+  "cases": [
+    {
+      "name": "publish envelope without excludeUuid",
+      "event": "ping.tick",
+      "channel": "room-a",
+      "message": "{\"t\":\"event\",\"uuid\":\"abc\",\"event\":\"ping.tick\",\"channel\":\"room-a\",\"params\":{\"n\":1}}",
+      "expectedRedisChannel": "events",
+      "expectedPayloadDecoded": {
+        "event": "ping.tick",
+        "channel": "room-a",
+        "message": "{\"t\":\"event\",\"uuid\":\"abc\",\"event\":\"ping.tick\",\"channel\":\"room-a\",\"params\":{\"n\":1}}"
+      }
+    },
+    {
+      "name": "publish envelope includes excludeUuid when provided",
+      "event": "chat.message",
+      "channel": "room-a",
+      "message": "{\"t\":\"event\",\"uuid\":\"evt-1\",\"event\":\"chat.message\",\"channel\":\"room-a\",\"params\":{\"text\":\"hi\"}}",
+      "excludeUuid": "orig-1",
+      "expectedRedisChannel": "events",
+      "expectedPayloadDecoded": {
+        "event": "chat.message",
+        "channel": "room-a",
+        "message": "{\"t\":\"event\",\"uuid\":\"evt-1\",\"event\":\"chat.message\",\"channel\":\"room-a\",\"params\":{\"text\":\"hi\"}}",
+        "excludeUuid": "orig-1"
+      }
+    },
+    {
+      "name": "signed publish envelope attaches deterministic HMAC-SHA256 sig",
+      "event": "chat.message",
+      "channel": "room-a",
+      "message": "{\"t\":\"event\"}",
+      "excludeUuid": "orig-1",
+      "signingSecret": "test-secret",
+      "expectedRedisChannel": "events",
+      "expectedPayloadDecoded": {
+        "event": "chat.message",
+        "channel": "room-a",
+        "message": "{\"t\":\"event\"}",
+        "excludeUuid": "orig-1",
+        "sig": "2fe864725cc91a1de99652933920ffbd5bd716753b3b4a155584e49ea0d4fed0"
+      }
+    }
+  ]
+}

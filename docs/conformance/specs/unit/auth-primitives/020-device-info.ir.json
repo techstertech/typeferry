@@ -1,0 +1,44 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "unit-table",
+  "id": "unit.auth.device-info",
+  "title": "Device info classification parity from User-Agent headers",
+  "protocolRefs": [
+    "PROTOCOL.md#8.3"
+  ],
+  "requires": [
+    "auth_primitives"
+  ],
+  "operation": "auth.device_info",
+  "cases": [
+    {
+      "name": "iPhone Safari classifies as mobile iOS",
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1",
+      "expectedDeviceType": "mobile",
+      "expectedBrowserContains": "Safari",
+      "expectedOsContains": "iOS"
+    },
+    {
+      "name": "iPad Safari classifies as tablet iOS",
+      "userAgent": "Mozilla/5.0 (iPad; CPU OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1",
+      "expectedDeviceType": "tablet",
+      "expectedBrowserContains": "Safari",
+      "expectedOsContains": "iOS"
+    },
+    {
+      "name": "Android Mobile Chrome classifies as mobile Android",
+      "userAgent": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
+      "expectedDeviceType": "mobile",
+      "expectedBrowserContains": "Chrome",
+      "expectedOsContains": "Android"
+    },
+    {
+      "name": "Windows Chrome classifies as desktop Windows",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+      "expectedDeviceType": "desktop",
+      "expectedBrowserContains": "Chrome",
+      "expectedOsContains": "Windows"
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "unit-table",
+  "id": "unit.auth.cookie-extract",
+  "title": "Refresh-token extraction and URL decoding from Cookie headers",
+  "protocolRefs": [
+    "PROTOCOL.md#8.3"
+  ],
+  "requires": [
+    "auth_primitives"
+  ],
+  "operation": "auth.cookie_extract",
+  "cases": [
+    {
+      "name": "extracts single matching cookie",
+      "header": "tf_refresh=tok-123",
+      "cookieName": "tf_refresh",
+      "expected": "tok-123"
+    },
+    {
+      "name": "extracts named cookie among multiple cookies",
+      "header": "theme=dark; tf_refresh=abc%2Fdef%3D%3D; lang=en",
+      "cookieName": "tf_refresh",
+      "expected": "abc/def=="
+    },
+    {
+      "name": "preserves literal plus signs in cookie values",
+      "header": "tf_refresh=a+b%2Bc",
+      "cookieName": "tf_refresh",
+      "expected": "a+b+c"
+    },
+    {
+      "name": "returns null when cookie is absent",
+      "header": "other=value",
+      "cookieName": "tf_refresh",
+      "expected": null
+    }
+  ]
+}

@@ -2491,7 +2491,7 @@
             },
             "operation": {
               "type": "string",
-              "const": "auth.cookie_parse"
+              "const": "auth.cookie_extract"
             },
             "cases": {
               "minItems": 1,
@@ -2506,19 +2506,152 @@
                   "header": {
                     "type": "string"
                   },
+                  "cookieName": {
+                    "type": "string",
+                    "minLength": 1
+                  },
                   "expected": {
-                    "type": "object",
-                    "propertyNames": {
-                      "type": "string"
-                    },
-                    "additionalProperties": {
-                      "type": "string"
-                    }
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
                   "name",
                   "header",
+                  "cookieName",
+                  "expected"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "id",
+            "title",
+            "protocolRefs",
+            "requires",
+            "kind",
+            "operation",
+            "cases"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "$schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "schemaVersion": {
+              "type": "number",
+              "const": 1
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "protocolRefs": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "ejson",
+                  "http",
+                  "ws",
+                  "multi_client",
+                  "frame_size_limit",
+                  "origin_admission",
+                  "body_limit",
+                  "rate_limit",
+                  "response_headers",
+                  "auth",
+                  "cache",
+                  "rooms",
+                  "room_caps",
+                  "redis",
+                  "redis_codec",
+                  "room_name",
+                  "auth_primitives",
+                  "concurrency_latch"
+                ]
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "unit-table"
+            },
+            "operation": {
+              "type": "string",
+              "const": "auth.cookie_format"
+            },
+            "cases": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "token": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "cookieName": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "maxAgeDays": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "secure": {
+                    "type": "boolean"
+                  },
+                  "sameSite": {
+                    "type": "string",
+                    "enum": [
+                      "Strict",
+                      "Lax",
+                      "None"
+                    ]
+                  },
+                  "path": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "expected": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "name",
+                  "token",
+                  "cookieName",
+                  "maxAgeDays",
+                  "secure",
+                  "sameSite",
+                  "path",
                   "expected"
                 ],
                 "additionalProperties": false

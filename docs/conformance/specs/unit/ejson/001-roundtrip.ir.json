@@ -1,0 +1,525 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "unit-table",
+  "id": "unit.ejson.roundtrip",
+  "title": "EJSON encode and decode-reencode wire parity",
+  "protocolRefs": [
+    "PROTOCOL.md#3"
+  ],
+  "requires": [
+    "ejson"
+  ],
+  "operation": "ejson.roundtrip",
+  "cases": [
+    {
+      "name": "001-null.case: null round-trips as literal JSON null",
+      "value": {
+        "__kind": "null"
+      },
+      "encoded": "null"
+    },
+    {
+      "name": "002-booleans.case: booleans round-trip",
+      "value": {
+        "__kind": "array",
+        "items": [
+          {
+            "__kind": "bool",
+            "value": true
+          },
+          {
+            "__kind": "bool",
+            "value": false
+          }
+        ]
+      },
+      "encoded": "[true,false]"
+    },
+    {
+      "name": "003-integers.case: integers round-trip without trailing .0",
+      "value": {
+        "__kind": "array",
+        "items": [
+          {
+            "__kind": "int",
+            "value": 0
+          },
+          {
+            "__kind": "int",
+            "value": 1
+          },
+          {
+            "__kind": "int",
+            "value": -1
+          },
+          {
+            "__kind": "int",
+            "value": 2147483647
+          },
+          {
+            "__kind": "int",
+            "value": -2147483648
+          }
+        ]
+      },
+      "encoded": "[0,1,-1,2147483647,-2147483648]"
+    },
+    {
+      "name": "004-strings-ascii.case: plain ASCII strings round-trip",
+      "value": {
+        "__kind": "object",
+        "entries": [
+          [
+            "name",
+            {
+              "__kind": "string",
+              "value": "Alice"
+            }
+          ],
+          [
+            "role",
+            {
+              "__kind": "string",
+              "value": "admin"
+            }
+          ]
+        ]
+      },
+      "encoded": "{\"name\":\"Alice\",\"role\":\"admin\"}"
+    },
+    {
+      "name": "005-strings-unicode.case: non-ASCII strings survive as raw UTF-8 (not \\uXXXX)",
+      "value": {
+        "__kind": "string",
+        "value": "caf\u00e9 \u2615 \u6f22"
+      },
+      "encoded": "\"caf\u00e9 \u2615 \u6f22\""
+    },
+    {
+      "name": "010-date-epoch.case: Date at the Unix epoch encodes as {\"$date\":0}",
+      "value": {
+        "__kind": "date",
+        "millis": 0
+      },
+      "encoded": "{\"$date\":0}"
+    },
+    {
+      "name": "011-date-arbitrary.case: Date with millisecond precision round-trips",
+      "value": {
+        "__kind": "date",
+        "millis": 1717243845123
+      },
+      "encoded": "{\"$date\":1717243845123}"
+    },
+    {
+      "name": "012-date-full-range.case: full JavaScript date range boundaries",
+      "value": {
+        "__kind": "array",
+        "items": [
+          {
+            "__kind": "date",
+            "millis": -8640000000000000
+          },
+          {
+            "__kind": "date",
+            "millis": 8640000000000000
+          }
+        ]
+      },
+      "encoded": "[{\"$date\":-8640000000000000},{\"$date\":8640000000000000}]"
+    },
+    {
+      "name": "020-inf-nan.case: NaN / +Inf / -Inf encode as the $InfNaN tag form",
+      "value": {
+        "__kind": "array",
+        "items": [
+          {
+            "__kind": "inf_nan",
+            "sign": 0
+          },
+          {
+            "__kind": "inf_nan",
+            "sign": 1
+          },
+          {
+            "__kind": "inf_nan",
+            "sign": -1
+          }
+        ]
+      },
+      "encoded": "[{\"$InfNaN\":0},{\"$InfNaN\":1},{\"$InfNaN\":-1}]"
+    },
+    {
+      "name": "030-binary-empty.case: empty binary encodes as {\"$binary\":\"\"}",
+      "value": {
+        "__kind": "binary",
+        "base64": ""
+      },
+      "encoded": "{\"$binary\":\"\"}"
+    },
+    {
+      "name": "031-binary-png-magic.case: PNG magic bytes round-trip through base64",
+      "value": {
+        "__kind": "binary",
+        "base64": "iVBORw0KGgo="
+      },
+      "encoded": "{\"$binary\":\"iVBORw0KGgo=\"}"
+    },
+    {
+      "name": "032-binary-short-values.case: short padded and unpadded binary values",
+      "value": {
+        "__kind": "array",
+        "items": [
+          {
+            "__kind": "binary",
+            "base64": "AA=="
+          },
+          {
+            "__kind": "binary",
+            "base64": "AAE="
+          },
+          {
+            "__kind": "binary",
+            "base64": "AAEC"
+          }
+        ]
+      },
+      "encoded": "[{\"$binary\":\"AA==\"},{\"$binary\":\"AAE=\"},{\"$binary\":\"AAEC\"}]"
+    },
+    {
+      "name": "040-regex.case: RegExp preserves source and flags",
+      "value": {
+        "__kind": "regex",
+        "source": "^foo.*$",
+        "flags": "gi"
+      },
+      "encoded": "{\"$regexp\":\"^foo.*$\",\"$flags\":\"gi\"}"
+    },
+    {
+      "name": "050-escape-date-decoy.case: plain object shaped like $date is wrapped in $escape",
+      "value": {
+        "__kind": "object",
+        "entries": [
+          [
+            "$date",
+            {
+              "__kind": "int",
+              "value": 123
+            }
+          ]
+        ]
+      },
+      "encoded": "{\"$escape\":{\"$date\":123}}"
+    },
+    {
+      "name": "051-escape-regex-decoy.case: plain object shaped like $regexp/$flags is wrapped in $escape",
+      "value": {
+        "__kind": "object",
+        "entries": [
+          [
+            "$regexp",
+            {
+              "__kind": "string",
+              "value": "x"
+            }
+          ],
+          [
+            "$flags",
+            {
+              "__kind": "string",
+              "value": "i"
+            }
+          ]
+        ]
+      },
+      "encoded": "{\"$escape\":{\"$regexp\":\"x\",\"$flags\":\"i\"}}"
+    },
+    {
+      "name": "060-custom-type.case: registered custom type emits $type/$value",
+      "value": {
+        "__kind": "custom",
+        "type": "address",
+        "inner": {
+          "__kind": "object",
+          "entries": [
+            [
+              "street",
+              {
+                "__kind": "string",
+                "value": "1 Main"
+              }
+            ],
+            [
+              "city",
+              {
+                "__kind": "string",
+                "value": "Springfield"
+              }
+            ]
+          ]
+        }
+      },
+      "encoded": "{\"$type\":\"address\",\"$value\":{\"street\":\"1 Main\",\"city\":\"Springfield\"}}",
+      "customTypes": [
+        "address"
+      ]
+    },
+    {
+      "name": "070-nested-mixed.case: nested mix of Date + Binary + Inf inside object + array",
+      "value": {
+        "__kind": "object",
+        "entries": [
+          [
+            "created_at",
+            {
+              "__kind": "date",
+              "millis": 1704067200000
+            }
+          ],
+          [
+            "avatar",
+            {
+              "__kind": "binary",
+              "base64": "AQID"
+            }
+          ],
+          [
+            "scores",
+            {
+              "__kind": "array",
+              "items": [
+                {
+                  "__kind": "int",
+                  "value": 1
+                },
+                {
+                  "__kind": "int",
+                  "value": 2
+                },
+                {
+                  "__kind": "inf_nan",
+                  "sign": 1
+                }
+              ]
+            }
+          ]
+        ]
+      },
+      "encoded": "{\"created_at\":{\"$date\":1704067200000},\"avatar\":{\"$binary\":\"AQID\"},\"scores\":[1,2,{\"$InfNaN\":1}]}"
+    },
+    {
+      "name": "080-ordinary-property-order.case: ordinary JavaScript index and insertion key ordering",
+      "value": {
+        "__kind": "object",
+        "entries": [
+          [
+            "10",
+            {
+              "__kind": "int",
+              "value": 10
+            }
+          ],
+          [
+            "2",
+            {
+              "__kind": "int",
+              "value": 2
+            }
+          ],
+          [
+            "b",
+            {
+              "__kind": "int",
+              "value": 1
+            }
+          ],
+          [
+            "01",
+            {
+              "__kind": "int",
+              "value": 3
+            }
+          ],
+          [
+            "4294967294",
+            {
+              "__kind": "int",
+              "value": 4
+            }
+          ],
+          [
+            "4294967295",
+            {
+              "__kind": "int",
+              "value": 5
+            }
+          ],
+          [
+            "\ue000",
+            {
+              "__kind": "int",
+              "value": 6
+            }
+          ],
+          [
+            "\ud83d\ude00",
+            {
+              "__kind": "int",
+              "value": 7
+            }
+          ],
+          [
+            "a",
+            {
+              "__kind": "array",
+              "items": [
+                {
+                  "__kind": "object",
+                  "entries": [
+                    [
+                      "10",
+                      {
+                        "__kind": "int",
+                        "value": 10
+                      }
+                    ],
+                    [
+                      "2",
+                      {
+                        "__kind": "int",
+                        "value": 2
+                      }
+                    ],
+                    [
+                      "\ue000",
+                      {
+                        "__kind": "int",
+                        "value": 8
+                      }
+                    ],
+                    [
+                      "\ud83d\ude00",
+                      {
+                        "__kind": "int",
+                        "value": 9
+                      }
+                    ]
+                  ]
+                }
+              ]
+            }
+          ]
+        ]
+      },
+      "encoded": "{\"2\":2,\"10\":10,\"4294967294\":4,\"b\":1,\"01\":3,\"4294967295\":5,\"\ue000\":6,\"\ud83d\ude00\":7,\"a\":[{\"2\":2,\"10\":10,\"\ue000\":8,\"\ud83d\ude00\":9}]}"
+    },
+    {
+      "name": "081-canonical-property-order.case: canonical JavaScript index and UTF-16 key ordering",
+      "value": {
+        "__kind": "object",
+        "entries": [
+          [
+            "10",
+            {
+              "__kind": "int",
+              "value": 10
+            }
+          ],
+          [
+            "2",
+            {
+              "__kind": "int",
+              "value": 2
+            }
+          ],
+          [
+            "b",
+            {
+              "__kind": "int",
+              "value": 1
+            }
+          ],
+          [
+            "01",
+            {
+              "__kind": "int",
+              "value": 3
+            }
+          ],
+          [
+            "4294967294",
+            {
+              "__kind": "int",
+              "value": 4
+            }
+          ],
+          [
+            "4294967295",
+            {
+              "__kind": "int",
+              "value": 5
+            }
+          ],
+          [
+            "\ue000",
+            {
+              "__kind": "int",
+              "value": 6
+            }
+          ],
+          [
+            "\ud83d\ude00",
+            {
+              "__kind": "int",
+              "value": 7
+            }
+          ],
+          [
+            "a",
+            {
+              "__kind": "array",
+              "items": [
+                {
+                  "__kind": "object",
+                  "entries": [
+                    [
+                      "10",
+                      {
+                        "__kind": "int",
+                        "value": 10
+                      }
+                    ],
+                    [
+                      "2",
+                      {
+                        "__kind": "int",
+                        "value": 2
+                      }
+                    ],
+                    [
+                      "\ue000",
+                      {
+                        "__kind": "int",
+                        "value": 8
+                      }
+                    ],
+                    [
+                      "\ud83d\ude00",
+                      {
+                        "__kind": "int",
+                        "value": 9
+                      }
+                    ]
+                  ]
+                }
+              ]
+            }
+          ]
+        ]
+      },
+      "encoded": "{\"2\":2,\"10\":10,\"4294967294\":4,\"01\":3,\"4294967295\":5,\"a\":[{\"2\":2,\"10\":10,\"\ud83d\ude00\":9,\"\ue000\":8}],\"b\":1,\"\ud83d\ude00\":7,\"\ue000\":6}",
+      "canonical": true
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "unit-table",
+  "id": "unit.auth.cookie-format",
+  "title": "Refresh-token Set-Cookie header serialization parity",
+  "protocolRefs": [
+    "PROTOCOL.md#8.3"
+  ],
+  "requires": [
+    "auth_primitives"
+  ],
+  "operation": "auth.cookie_format",
+  "cases": [
+    {
+      "name": "formats Secure Lax HttpOnly refresh cookie",
+      "token": "abc/def==",
+      "cookieName": "tf_refresh",
+      "maxAgeDays": 7,
+      "secure": true,
+      "sameSite": "Lax",
+      "path": "/",
+      "expected": "tf_refresh=abc%2Fdef%3D%3D; HttpOnly; Path=/; Max-Age=604800; SameSite=Lax; Secure"
+    },
+    {
+      "name": "formats non-Secure Strict custom-path cookie",
+      "token": "plain-token",
+      "cookieName": "rt",
+      "maxAgeDays": 1,
+      "secure": false,
+      "sameSite": "Strict",
+      "path": "/auth",
+      "expected": "rt=plain-token; HttpOnly; Path=/auth; Max-Age=86400; SameSite=Strict"
+    }
+  ]
+}

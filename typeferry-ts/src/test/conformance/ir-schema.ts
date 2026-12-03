@@ -521,10 +521,22 @@ export const RoomNameUnitCaseSchema = z.strictObject({
   expected: z.string().min(1),
 })
 
-export const AuthCookieParseUnitCaseSchema = z.strictObject({
+export const AuthCookieExtractUnitCaseSchema = z.strictObject({
   name: z.string().min(1),
   header: z.string(),
-  expected: z.record(z.string(), z.string()),
+  cookieName: z.string().min(1),
+  expected: z.string().nullable(),
+})
+
+export const AuthCookieFormatUnitCaseSchema = z.strictObject({
+  name: z.string().min(1),
+  token: z.string().min(1),
+  cookieName: z.string().min(1),
+  maxAgeDays: z.number().int().positive(),
+  secure: z.boolean(),
+  sameSite: z.enum(['Strict', 'Lax', 'None']),
+  path: z.string().min(1),
+  expected: z.string().min(1),
 })
 
 export const AuthDeviceInfoUnitCaseSchema = z.strictObject({
@@ -569,8 +581,14 @@ export const UnitTableDocumentSchema = z.discriminatedUnion('operation', [
   z.strictObject({
     ...BaseSpecMetadataFields,
     kind: z.literal('unit-table'),
-    operation: z.literal('auth.cookie_parse'),
-    cases: z.array(AuthCookieParseUnitCaseSchema).min(1),
+    operation: z.literal('auth.cookie_extract'),
+    cases: z.array(AuthCookieExtractUnitCaseSchema).min(1),
+  }),
+  z.strictObject({
+    ...BaseSpecMetadataFields,
+    kind: z.literal('unit-table'),
+    operation: z.literal('auth.cookie_format'),
+    cases: z.array(AuthCookieFormatUnitCaseSchema).min(1),
   }),
   z.strictObject({
     ...BaseSpecMetadataFields,

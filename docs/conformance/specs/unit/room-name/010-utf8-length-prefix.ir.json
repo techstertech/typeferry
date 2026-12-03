@@ -1,0 +1,40 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "unit-table",
+  "id": "unit.room-name.utf8",
+  "title": "Length-prefixed UTF-8 room name formatting prevents delimiter collisions",
+  "protocolRefs": [
+    "PROTOCOL.md#8.1"
+  ],
+  "requires": [
+    "room_name"
+  ],
+  "operation": "room_name.format",
+  "cases": [
+    {
+      "name": "channel containing colon is unambiguous (left)",
+      "channel": "user:42",
+      "event": "alert",
+      "expected": "typeferry:7:user:42:alert"
+    },
+    {
+      "name": "event containing colon is unambiguous (right)",
+      "channel": "user",
+      "event": "42:alert",
+      "expected": "typeferry:4:user:42:alert"
+    },
+    {
+      "name": "two-byte UTF-8 character uses byte length",
+      "channel": "\u00e9",
+      "event": "ev",
+      "expected": "typeferry:2:\u00e9:ev"
+    },
+    {
+      "name": "four-byte UTF-8 emoji uses byte length",
+      "channel": "\ud83d\ude80",
+      "event": "launch",
+      "expected": "typeferry:4:\ud83d\ude80:launch"
+    }
+  ]
+}

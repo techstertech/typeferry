@@ -48,6 +48,7 @@ def parse_device_info(
         result.get("os", {}).get("family"),
         result.get("os", {}).get("major"),
     )
+    os_family = result.get("os", {}).get("family", "")
     device_family = result.get("device", {}).get("family", "")
 
     return DeviceInfo(
@@ -55,7 +56,7 @@ def parse_device_info(
         user_agent=ua_string,
         browser=browser,
         os=os_name,
-        device_type=_map_device_type(device_family),
+        device_type=_map_device_type(device_family, os_family, ua_string),
     )
 
 
@@ -76,19 +77,23 @@ def _fmt(name: Any, version: Any) -> str | None:
     return str(name)
 
 
-def _map_device_type(family: str) -> DeviceType:
-    """Map the ua-parser device family string to the TS device_type enum.
+def _map_device_type(family: str, os_family: str = "", ua_string: str = "") -> DeviceType:
+    """Map ua-parser device/OS metadata to the shared TypeFerry device_type enum.
 
-    ua-parser produces generic families like "iPhone", "iPad",
-    "Android" — map these to the same mobile/desktop/tablet/unknown
-    categories the TS side exposes.
+    ua-parser reports concrete model families (e.g. "Pixel 8") rather than
+    generic "Android", so Android devices fall back to OS + "Mobile" token
+    classification matching typeferry-ts and typeferry-go.
     """
 
     if not family or family.lower() == "other":
+        if os_family.lower() == "android":
+            return "mobile" if "mobile" in ua_string.lower() else "tablet"
         return "desktop"
     lowered = family.lower()
-    if "iphone" in lowered or "android" in lowered or "mobile" in lowered:
-        return "mobile"
     if "ipad" in lowered or "tablet" in lowered:
         return "tablet"
+    if "iphone" in lowered or "android" in lowered or "mobile" in lowered:
+        return "mobile"
+    if os_family.lower() == "android":
+        return "mobile" if "mobile" in ua_string.lower() else "tablet"
     return "unknown"
