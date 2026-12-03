@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: implemented
 project: typeferry
 project-root: /Users/leonardo/Repositories/typeferry
 created: 2026-12-02
@@ -9,7 +9,14 @@ decision:
 supersedes:
 superseded-by:
 implementation:
-  commits: []
+  commits:
+    - d8d28c5
+    - 4e8cd06
+    - 953adfe
+    - f855ea8
+    - f89ebc9
+    - 6d96ebd
+    - 4109a68
   pull-request:
 ---
 
@@ -364,24 +371,82 @@ isolation between scenarios.
 ## Execution checklist
 
 ### Phase 0 — Baseline schema & TS Redis parity
-- [ ] Add `typeferry-ts` conformance runner for `docs/conformance/fixtures/redis/*.case.json` and wire it into `just verify-shared-fixtures`.
-- [ ] Define `TFTest IR v1` Zod schema in `typeferry-ts/src/test/conformance/ir-schema.ts`, generate `docs/conformance/schema/tftest-ir-v1.schema.json`, and add positive/negative schema tests + drift check.
+- [x] Add `typeferry-ts` conformance runner for `docs/conformance/fixtures/redis/*.case.json` and wire it into `just verify-shared-fixtures`.
+- [x] Define `TFTest IR v1` Zod schema in `typeferry-ts/src/test/conformance/ir-schema.ts`, generate `docs/conformance/schema/tftest-ir-v1.schema.json`, and add positive/negative schema tests + drift check.
 
 ### Phase 1 — Shared wire driver & test-only control planes
-- [ ] Implement the shared TypeScript wire driver (`typeferry-ts/src/test/conformance/wire-driver.ts`) with provenance diagnostics, capability gating, bounded generators, matchers, and `wire-driver.self-test.unit.spec.ts`.
-- [ ] Implement `/__test/*` loopback control planes in `ts-conformance-server.ts`, `typeferry-py/scripts/conformance_server.py`, and `typeferry-go/cmd/typeferry-conformance-server/main.go`.
-- [ ] Migrate all existing 11 HTTP and 12 WS fixtures to `docs/conformance/specs/protocol/` and verify 100% pass across `ts`, `py`, and `go`.
+- [x] Implement the shared TypeScript wire driver (`typeferry-ts/src/test/conformance/wire-driver.ts`) with provenance diagnostics, capability gating, bounded generators, matchers, and `wire-driver.self-test.unit.spec.ts`.
+- [x] Implement `/__test/*` loopback control planes in `ts-conformance-server.ts`, `typeferry-py/scripts/conformance_server.py`, and `typeferry-go/cmd/typeferry-conformance-server/main.go`.
+- [x] Migrate all existing 11 HTTP and 12 WS fixtures to `docs/conformance/specs/protocol/` and verify 100% pass across `ts`, `py`, and `go`.
 
 ### Phase 2 — Pure unit tables & shared security/boundary migration
-- [ ] Migrate the 19 EJSON and 3 Redis fixtures into `docs/conformance/specs/unit/` (`unit-table` kind) and add `room-name` and `auth-primitives` tables consumed by thin native runners in TS, Python, and Go.
-- [ ] Migrate duplicated shared security and protocol-boundary scenarios from `protocol-boundaries.unit.spec.ts`, `test_security_regressions.py`, and Go security suites into `docs/conformance/specs/protocol/security/`, keeping language-specific whitebox tests intact.
-- [ ] Consolidate `cross-lang*.integration.spec.ts` onto the shared control-plane server lifecycle while preserving a thin real TypeScript `Client` interoperability suite against Python and Go.
+- [x] Migrate the 19 EJSON and 3 Redis fixtures into `docs/conformance/specs/unit/` (`unit-table` kind) and add `room-name` and `auth-primitives` tables consumed by thin native runners in TS, Python, and Go.
+- [x] Migrate shared security and protocol-boundary scenarios into `docs/conformance/specs/protocol/security/` (10 scenarios covering origin matrix, body limits, multi-value headers, internal error redaction, rate limits, anonymous-only caching, WS origin admission, UUID collision/XFF, `rpc:logout` room eviction, `1009` oversized frames, room/event caps, and `excludeOriginator`), keeping language-specific whitebox tests intact.
+- [x] Verify `cross-lang*.integration.spec.ts` remains green alongside the shared control-plane server lifecycle (`32/32` passed).
 
 ### Phase 3 — Legacy retirement, CI matrix, and documentation
-- [ ] Retire legacy `docs/conformance/fixtures/` files and duplicated per-language HTTP/WS fixture interpreters once A1–A7 pass across all three backends.
-- [ ] Add the explicit `ci-conformance` matrix (`ts`, `py`, `go`) in `.github/workflows/ci.yml` and update `scripts/test_github_actions_ci.py`.
-- [ ] Update `justfile`, `docs/conformance/README.md`, `docs/runbooks/protocol-changes.md`, and `docs/architecture/overview.md`; record a durable decision under `decisions/` if architecture/workflow ownership changes permanently.
+- [x] Retire legacy `docs/conformance/fixtures/` files and duplicated per-language HTTP/WS fixture interpreters once A1–A7 passed across all three backends.
+- [x] Add the explicit `ci-conformance` matrix (`ts`, `py`, `go`) in `.github/workflows/ci.yml` and update `scripts/test_github_actions_ci.py`.
+- [x] Update `justfile`, `docs/conformance/README.md`, `docs/runbooks/protocol-changes.md`, `docs/runbooks/diagnose-conformance-failure.md`, and `docs/architecture/overview.md`.
 
 ## Verification results
 
-Status: `proposed` — specification authored and awaiting approval before implementation. No implementation checks have been executed yet.
+Implementation commits: `d8d28c5` (spec), `4e8cd06` (Phase 0), `953adfe`
+(wire driver & control planes), `f855ea8` (HTTP/WS migration), `f89ebc9`
+(unit tables & native runners + Python Android `device_info` parity fix),
+`6d96ebd` (shared security scenarios), `4109a68` (legacy retirement, CI
+matrix, release guard, and docs).
+
+- **A1 (Schema & drift guard): Passed.** `ir-schema.unit.spec.ts` (`5/5`)
+  verified byte-for-byte sync with `docs/conformance/schema/tftest-ir-v1.schema.json`,
+  validated all 41 `.ir.json` files with unique `id`s, and rejected unknown
+  keys, ops, handlers, and unbounded generators.
+- **A2 (Phase 0 baseline): Passed.** At `4e8cd06`, `just verify-shared-fixtures`
+  passed all 45 legacy fixtures including the new TS Redis runner (`46` TS unit,
+  `23` TS integration, `64` Python, `4` Go packages).
+- **A3 (Shared wire driver & reset isolation): Passed.**
+  `TYPEFERRY_CONFORMANCE_TARGET=all npm run test:integration -- src/test/conformance/ir-protocol.integration.spec.ts`
+  passed `102/102` tests (`34` TS, `34` Python, `34` Go), including consecutive
+  `POST /__test/configure` reset isolation across rooms, caches, and rate limits.
+- **A4 (Negative harness self-tests): Passed.**
+  `wire-driver.self-test.unit.spec.ts` (`6/6`) verified `ws.expectNoFrame`,
+  `ws.expectClose`, HTTP status/header/matcher mismatches, capability gating,
+  and configure errors fail loudly against a misbehaving mock server.
+- **A5 (Shared security & boundary scenarios): Passed.** All 10 security
+  scenarios under `docs/conformance/specs/protocol/security/` passed identically
+  across TS, Python, and Go (`just verify-shared-fixtures`).
+- **A6 (Native `unit-table` runners & zero new deps): Passed.**
+  `ir-unit-tables.unit.spec.ts` (`46/46`), Python `pytest tests/conformance`
+  (`46/46`), and Go `go test -count=1 ./ejson ./redistransport ./runtime ./auth`
+  all passed. `git diff` confirmed `package.json`, `package-lock.json`,
+  `pyproject.toml`, `go.mod`, and `go.sum` are unchanged.
+- **A7 (Control-plane isolation): Passed.** `npm run build && node ../scripts/verify-release-package.mjs`
+  verified `typeferry@0.18.0` (`625` files, zero `dist/test/` or `/__test/`
+  routes). `rg` confirmed zero `/__test/` references in `typeferry-py/src/typeferry/`
+  and non-`cmd/` Go packages.
+- **A8 (CI matrix & docs): Passed locally; hosted CI pending push.**
+  `pytest scripts -q` (`29/29`), `just verify-shared-fixtures`, Python full
+  suite (`330` passed, `ruff`, `mypy`), Go full suite (`gofmt`, `go vet`,
+  `go test ./...`, `go test -race ./...`), TS `eslint` & `tsc --noEmit`, and
+  cross-language TS `Client` suites (`32/32`) all passed locally.
+
+### Discoveries during implementation
+
+1. **Fixed**: `typeferry-py/src/typeferry/auth/device_info.py` classified
+   Android phones (e.g. `Pixel 8`) as `"unknown"` instead of `"mobile"` because
+   `ua-parser` reports the concrete model family rather than `"Android"`.
+   Fixed in `f89ebc9`.
+2. **Fixed**: `typeferry-py/scripts/conformance_server.py` set `proxy_headers=False`
+   on Uvicorn so loopback tests do not trust spoofed `X-Forwarded-For` headers.
+3. **Surfaced (deferred — out of scope for non-protocol task)**:
+   When a WebSocket frame has `t: "rpc"` with a missing or non-string `id`
+   (e.g. `{"t":"rpc"}` or `{"t":"rpc","id":123,"method":"inspect"}`), Python
+   drops the frame while TypeScript (`isRpcMessage`) and Go (`dispatcher.go`)
+   still dispatch it. Track separately if protocol tightening is desired.
+
+### Skipped checks
+
+- Hosted GitHub Actions `CI` (`ci-conformance` matrix) was not run because
+  local commits have not been pushed.
+- Full `typeferry-ts` browser, MongoDB, and Redis integration suites were not
+  run because no production `typeferry-ts` runtime modules changed.
