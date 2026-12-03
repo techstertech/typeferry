@@ -23,92 +23,23 @@ import { ServerChannel } from '../server-channel'
 import {
   RedisTransport,
   buildRedisEnvelope,
-  formatRedisSigningInput,
   parseRedisEnvelope,
 } from './redis-transport'
 
-export const CROSS_LANGUAGE_REDIS_HMAC_VECTOR =
-  '2fe864725cc91a1de99652933920ffbd5bd716753b3b4a155584e49ea0d4fed0'
-
-describe('RedisTransport envelope validation & HMAC signing', () => {
-  it('omits sig when signingSecret is unset for fixture compatibility', () => {
-    const encoded = buildRedisEnvelope(
-      'ping.tick',
-      'room-a',
-      '{"t":"event"}',
-      'orig-1',
-    )
-    const decoded = Presentation.decode<Record<string, unknown>>(encoded)
-    expect(decoded).toEqual({
-      event: 'ping.tick',
-      channel: 'room-a',
-      message: '{"t":"event"}',
-      excludeUuid: 'orig-1',
-    })
-    expect('sig' in decoded).toBe(false)
-    expect(parseRedisEnvelope(encoded)).toEqual({
-      event: 'ping.tick',
-      channel: 'room-a',
-      message: '{"t":"event"}',
-      excludeUuid: 'orig-1',
-    })
-  })
-
-  it('produces the cross-language HMAC-SHA256 digest and verifies it', () => {
-    const secret = 'test-secret'
-    expect(
-      formatRedisSigningInput(
-        'chat.message',
-        'room-a',
-        '{"t":"event"}',
-        'orig-1',
-      ),
-    ).toBe('12:chat.message|6:room-a|13:{"t":"event"}|6:orig-1')
-
-    const encoded = buildRedisEnvelope(
-      'chat.message',
-      'room-a',
-      '{"t":"event"}',
-      'orig-1',
-      secret,
-    )
-    const decoded = Presentation.decode<Record<string, unknown>>(encoded)
-    expect(decoded.sig).toBe(CROSS_LANGUAGE_REDIS_HMAC_VECTOR)
-
-    expect(parseRedisEnvelope(encoded, secret)).toEqual({
-      event: 'chat.message',
-      channel: 'room-a',
-      message: '{"t":"event"}',
-      excludeUuid: 'orig-1',
-    })
-  })
-
-  it('rejects missing, wrong-type, or tampered HMAC signatures', () => {
-    const secret = 'cluster-secret'
-    const unsigned = buildRedisEnvelope('chat.message', 'room-a', '{}')
-    expect(parseRedisEnvelope(unsigned, secret)).toBeNull()
-
+// Cross-language publish, parse, and HMAC-SHA256 signing vectors are owned by
+// `docs/conformance/specs/unit/redis-codec/*.ir.json`. This file retains
+// TypeScript-specific edge cases and whitebox `server.channels` invariants.
+describe('RedisTransport whitebox validation & bounded channel routing', () => {
+  it('rejects non-string sig, non-object JSON, empty event, and defaults missing channel to NO_CHANNEL', () => {
     const wrongTypeSig = Presentation.encode({
       event: 'chat.message',
       channel: 'room-a',
       message: '{}',
       sig: 12345,
     })
-    expect(parseRedisEnvelope(wrongTypeSig, secret)).toBeNull()
-
-    const signed = buildRedisEnvelope('chat.message', 'room-a', '{}', undefined, secret)
-    const tampered = signed.replace('chat.message', 'chat.tampered')
-    expect(parseRedisEnvelope(tampered, secret)).toBeNull()
-  })
-
-  it('rejects malformed frames and non-string channel or excludeUuid', () => {
-    expect(parseRedisEnvelope('not-json')).toBeNull()
+    expect(parseRedisEnvelope(wrongTypeSig, 'cluster-secret')).toBeNull()
     expect(parseRedisEnvelope('[]')).toBeNull()
     expect(parseRedisEnvelope('{"event":"","message":"{}"}')).toBeNull()
-    expect(parseRedisEnvelope('{"event":"e","message":"{}","channel":123}')).toBeNull()
-    expect(
-      parseRedisEnvelope('{"event":"e","message":"{}","excludeUuid":{"id":1}}'),
-    ).toBeNull()
     expect(parseRedisEnvelope('{"event":"e","message":"{}"}')).toEqual({
       event: 'e',
       channel: NO_CHANNEL,

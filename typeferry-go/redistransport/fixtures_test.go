@@ -2,8 +2,6 @@ package redistransport
 
 import (
 	"context"
-	"encoding/json"
-	"strings"
 	"testing"
 
 	"github.com/leonardoventurini/typeferry/typeferry-go/runtime"
@@ -16,6 +14,9 @@ func (fake *fakePublisher) Publish(_ context.Context, channel, payload string) e
 	return nil
 }
 
+// Cross-language Redis envelope encode, parse, and HMAC signing vectors are
+// owned by `docs/conformance/specs/unit/redis-codec/*.ir.json` via
+// `ir_unit_tables_test.go`. Tests here verify Adapter wiring.
 func TestClusterAdapterPublishes(t *testing.T) {
 	server := runtime.NewServer()
 	fake := &fakePublisher{}
@@ -32,40 +33,8 @@ func TestClusterAdapterPublishes(t *testing.T) {
 	}
 }
 
-func TestRedisHMACSigningAndStrictValidation(t *testing.T) {
+func TestAdapterSigningEnforcement(t *testing.T) {
 	const secret = "test-secret"
-	if got := FormatSigningInput("chat.message", "room-a", `{"t":"event"}`, "orig-1"); got != `12:chat.message|6:room-a|13:{"t":"event"}|6:orig-1` {
-		t.Fatalf("signing input = %q", got)
-	}
-	_, payload, err := PublishEnvelopeSigned("chat.message", "room-a", `{"t":"event"}`, "orig-1", secret)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var decoded map[string]any
-	if err := json.Unmarshal([]byte(payload), &decoded); err != nil {
-		t.Fatal(err)
-	}
-	if decoded["sig"] != "2fe864725cc91a1de99652933920ffbd5bd716753b3b4a155584e49ea0d4fed0" {
-		t.Fatalf("sig = %v", decoded["sig"])
-	}
-	env, err := ParseEnvelopeSigned(payload, secret)
-	if err != nil || env.Event != "chat.message" || env.ExcludeUUID != "orig-1" {
-		t.Fatalf("ParseEnvelopeSigned = %#v, %v", env, err)
-	}
-
-	if _, err := ParseEnvelopeSigned(`{"event":"chat.message","channel":"room-a","message":"{}"}`, secret); err == nil {
-		t.Fatal("expected missing sig to fail")
-	}
-	if _, err := ParseEnvelopeSigned(strings.Replace(payload, "chat.message", "chat.evil", 1), secret); err == nil {
-		t.Fatal("expected tampered payload to fail HMAC verification")
-	}
-	if _, err := ParseEnvelopeSigned(`{"event":"chat.message","channel":123,"message":"{}"}`, ""); err == nil {
-		t.Fatal("expected non-string channel to be rejected")
-	}
-	if _, err := ParseEnvelopeSigned(`{"event":"chat.message","channel":"room-a","message":"{}","excludeUuid":42}`, ""); err == nil {
-		t.Fatal("expected non-string excludeUuid to be rejected")
-	}
-
 	server := runtime.NewServer()
 	fake := &fakePublisher{}
 	adapter := NewWithOptions(server, fake, Options{SigningSecret: secret})

@@ -13,7 +13,6 @@ import jwt as pyjwt
 import pytest
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
-from starlette.websockets import WebSocketDisconnect
 
 from typeferry.auth import (
     AuthConfig,
@@ -39,57 +38,34 @@ from typeferry.server.transports.websocket import WebSocketTransport
 from typeferry.server.transports.ws_shared import authenticate_node
 from typeferry.utils.errors import Errors, PublicError
 
-
-def test_room_name_length_prefixed_utf8() -> None:
-    assert get_room_name("user:42", "alert") != get_room_name("user", "42:alert")
-    assert get_room_name("user:42", "alert") == "typeferry:7:user:42:alert"
-    assert get_room_name("é", "ev") == "typeferry:2:é:ev"
+# Shared room-naming, rpc:logout eviction, 256-event/channel caps, XFF, UUID
+# collision, malformed WS frames, and 1009 oversized-frame contracts are owned
+# by `docs/conformance/specs/` (TFTest IR v1). Tests below retain Python-specific
+# whitebox invariants (1024 per-socket cap, mid-await auth revocation, and
+# default 120/60s WS rate-limit behavior).
 
 
 @pytest.mark.asyncio
-async def test_rpc_logout_evicts_ws_rooms_and_channel_caps() -> None:
+async def test_ws_socket_room_cap_and_post_await_auth_revocation() -> None:
     server = Server(ServerOptions())
     transport = WebSocketTransport(server)
     server.websocket_transport = transport
-    server.add_event("secret", EventOptions(protected=True))
     for i in range(1030):
         server.add_event(f"e-{i}")
-
-    sent: list[str] = []
 
     class DummySocket:
         readyState = SocketState.OPEN
 
-        async def send(self, data: str) -> None:
-            sent.append(data)
+        async def send(self, _data: str) -> None:
+            return None
 
         async def close(self, code: int = 1000) -> None:
+            _ = code
             self.readyState = SocketState.CLOSED
 
     node = ClientNode(server, socket=DummySocket())
     node.authenticated = True
     server.add_client(node)
-
-    # Protected room subscribe & logout cleanup
-    res = await server.call_method_on_node("rpc:on", {"events": ["secret"], "channel": "vip"}, node)
-    assert res == {"secret": True}
-    assert transport.rooms.get_room_size(get_room_name("vip", "secret")) == 1
-
-    await server.call_method_on_node("rpc:logout", None, node)
-    assert transport.rooms.get_room_size(get_room_name("vip", "secret")) == 0
-    await server.channel("vip").emit("secret", {"x": 1})
-    assert sent == []
-
-    # Bounds on rpc:on
-    too_many = await server.call_method_on_node(
-        "rpc:on", {"events": [f"e-{i}" for i in range(257)]}, node
-    )
-    assert too_many == {}
-
-    too_long_channel = await server.call_method_on_node(
-        "rpc:on", {"events": ["e-0"], "channel": "a" * 257}, node
-    )
-    assert too_long_channel == {}
 
     for batch in range(11):
         events = [f"e-{batch * 100 + j}" for j in range(100) if batch * 100 + j < 1030]
@@ -110,65 +86,29 @@ async def test_rpc_logout_evicts_ws_rooms_and_channel_caps() -> None:
     assert race_res == {"race-priv": False}
 
 
-def test_ws_limits_malformed_envelopes_collision_and_ip() -> None:
+def test_ws_default_rate_limit() -> None:
     server = Server(ServerOptions())
-    seen_ip: list[str] = []
 
     async def inspect(node: ClientNode, _params: Any) -> dict[str, Any]:
-        seen_ip.append(node.remote_address)
         return {"uuid": node.uuid}
 
     server.add_method("inspect", inspect)
 
-    async def auth(_node: ClientNode, h: Any) -> Any:
-        if h.query.get("token") == "victim-secret":
-            return {"user": {"_id": "u1"}}
-        return False
-
-    transport = WebSocketTransport(server, handshake_authenticator=auth)
+    transport = WebSocketTransport(server)
     server.websocket_transport = transport
 
-    with TestClient(Starlette(routes=transport.routes())) as client:
-        # 1) Spoofed x-forwarded-for ignored + malformed frames don't kill connection
-        with client.websocket_connect(
-            f"{TYPEFERRY_WS_PATH}?uuid=victim-1&token=victim-secret",
-            headers={"x-forwarded-for": "1.2.3.4"},
-        ) as victim_ws:
-            assert victim_ws.receive_json() == {"t": "auth", "authenticated": True}
-            victim_ws.send_text('{"t":"rpc"}')
-            victim_ws.send_text('{"t":"rpc","id":123,"method":"inspect"}')
-            victim_ws.send_text('{"t":"rpc:void","method":123}')
-            victim_ws.send_text('{"t":"rpc","id":"ok1","method":"inspect"}')
-            res = victim_ws.receive_json()
-            assert res["id"] == "ok1"
-            assert seen_ip[-1] != "1.2.3.4"
-
-            # 2) UUID collision assigns fresh UUID to incoming client without evicting victim
-            with client.websocket_connect(f"{TYPEFERRY_WS_PATH}?uuid=victim-1") as attacker_ws:
-                assert attacker_ws.receive_json() == {"t": "auth", "authenticated": False}
-                attacker_ws.send_text('{"t":"rpc","id":"a1","method":"inspect"}')
-                a_res = attacker_ws.receive_json()
-                assert a_res["result"]["uuid"] != "victim-1"
-
-            assert server.all_clients["victim-1"].authenticated is True
-
-            # 3) Oversized message closes with 1009
-            victim_ws.send_text("x" * (1024 * 1024 + 128))
-            with pytest.raises(WebSocketDisconnect) as exc:
-                victim_ws.receive_text()
-            assert exc.value.code == 1009
-
-        # 4) Default WS rate limit 120/60s
-        with client.websocket_connect(TYPEFERRY_WS_PATH) as rl_ws:
-            assert rl_ws.receive_json() == {"t": "auth", "authenticated": False}
-            hit_limit = False
-            for i in range(125):
-                rl_ws.send_text(json.dumps({"t": "rpc", "id": f"r{i}", "method": "inspect"}))
-                frame = rl_ws.receive_json()
-                if frame.get("error") == Errors.RATE_LIMIT_EXCEEDED.value:
-                    hit_limit = True
-                    break
-            assert hit_limit is True
+    with TestClient(Starlette(routes=transport.routes())) as client, client.websocket_connect(
+        TYPEFERRY_WS_PATH
+    ) as rl_ws:
+        assert rl_ws.receive_json() == {"t": "auth", "authenticated": False}
+        hit_limit = False
+        for i in range(125):
+            rl_ws.send_text(json.dumps({"t": "rpc", "id": f"r{i}", "method": "inspect"}))
+            frame = rl_ws.receive_json()
+            if frame.get("error") == Errors.RATE_LIMIT_EXCEEDED.value:
+                hit_limit = True
+                break
+        assert hit_limit is True
 
 
 @pytest.mark.asyncio
