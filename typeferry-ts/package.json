@@ -1,6 +1,6 @@
 {
   "name": "typeferry",
-  "version": "0.18.1",
+  "version": "0.18.2",
   "private": true,
   "description": "Type-safe real-time RPC framework for TypeScript",
   "type": "module",

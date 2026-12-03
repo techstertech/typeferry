@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-03
+
+- chore(release): prepare TypeScript 0.18.2 GitHub Release
+- chore(deps): refresh TypeScript runtime and development dependencies (`@hono/node-server` `2.1.11`, `@vitejs/plugin-react` `6.3.0`, `esbuild` `0.28.2`, `jiti` `2.7.0`, `playwright` `1.65.1`, `@babel/core` `7.29.13`, `mongodb` `7.9.1`, React `19.3.1`, Capacitor `8.6.3`)
+- security(release): attach SLSA `intoto.jsonl` bundle, enable immutable releases, and pin CI dependencies
+- fix(template): avoid synchronous `setState` in `App` initial load effect and bump `mongodb` to `7.9.1` (`CVE-2026-129929`, `CVE-2026-129930`)
+
 ## 2026-12-02
 
 - fix(protocol): enforce strict WebSocket `rpc` and `rpc:void` envelope validation across TypeScript and Go
