@@ -11,7 +11,7 @@ Use this runbook for any change visible across HTTP, WebSocket, Redis, EJSON, au
 
 ## Procedure
 
-1. Write the acceptance examples as shared fixtures under `docs/conformance/fixtures/` when the fixture model supports the behavior.
+1. Write the acceptance examples as `TFTest IR v1` specs under `docs/conformance/specs/` (`unit/` for pure codecs/primitives, `protocol/` for HTTP/WS/security wire behavior).
 2. Update `PROTOCOL.md` with the normative envelope, default, error, or lifecycle semantics.
 3. Implement the TypeScript behavior and its focused tests.
 4. Update Python and Go in the same change when they implement the affected surface. If parity cannot land together, document the explicit gap and prevent fixtures from claiming unsupported conformance.
@@ -32,8 +32,8 @@ The Go step disables test-result caching so it always reads current fixtures.
 From `typeferry-ts/`:
 
 ```sh
-npm run test:unit -- src/test/conformance/ejson-fixtures.unit.spec.ts
-npm run test:integration -- src/test/conformance/http-fixtures.integration.spec.ts src/test/conformance/ws-fixtures.integration.spec.ts
+npm run test:unit -- src/test/conformance/ir-schema.unit.spec.ts src/test/conformance/wire-driver.self-test.unit.spec.ts src/test/conformance/ir-unit-tables.unit.spec.ts
+TYPEFERRY_CONFORMANCE_TARGET=all npm run test:integration -- src/test/conformance/ir-protocol.integration.spec.ts
 ```
 
 From `typeferry-py/`:
@@ -45,7 +45,7 @@ python -m pytest tests/conformance
 From `typeferry-go/`:
 
 ```sh
-go test ./ejson ./httptransport ./websocket ./redistransport
+go test -count=1 ./ejson ./redistransport ./runtime ./auth
 ```
 
 Run cross-language integration from `typeferry-ts/` when the affected servers are available:

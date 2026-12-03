@@ -1,6 +1,0 @@
-{"op":"setup","methods":[{"name":"echo","handler":"echo_params"}]}
-{"op":"connect","query":{}}
-{"op":"expect_server_frame","frame":{"t":"auth","authenticated":false}}
-{"op":"send","frame":{"t":"rpc","id":"r1","method":"echo","params":{"v":42}}}
-{"op":"expect_server_frame","frame":{"t":"rpc:res","id":"r1","result":{"v":42}}}
-{"op":"disconnect"}

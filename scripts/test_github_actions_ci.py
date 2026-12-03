@@ -86,3 +86,12 @@ def test_workflow_preserves_ci_contract() -> None:
 
     workflow_text = WORKFLOW.read_text(encoding="utf-8")
     assert "verify-release-package.mjs" in workflow_text
+
+    conformance_job = jobs["ci-conformance"]
+    assert isinstance(conformance_job, dict)
+    strategy = conformance_job["strategy"]
+    assert isinstance(strategy, dict)
+    matrix = strategy["matrix"]
+    assert isinstance(matrix, dict)
+    assert matrix["target"] == ["ts", "py", "go"]
+    assert "TYPEFERRY_CONFORMANCE_TARGET" in workflow_text

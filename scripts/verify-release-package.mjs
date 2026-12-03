@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -135,6 +136,10 @@ async function validatePackageFiles(manifest, fileEntries) {
       !/\.(?:spec|test)\.[cm]?[jt]sx?$/.test(packagePath),
       `test file is forbidden: ${packagePath}`,
     );
+    assert(
+      !packagePath.startsWith("dist/test/") && !packagePath.includes("/test/"),
+      `test harness output is forbidden in published package: ${packagePath}`,
+    );
   }
 
   for (const requiredFile of ALLOWED_ROOT_FILES) {
@@ -181,6 +186,14 @@ async function validatePackageFiles(manifest, fileEntries) {
       packageFiles.has(`${javascriptFile}.map`),
       `source map is missing for ${javascriptFile}`,
     );
+    const fullPath = path.join(PACKAGE_DIR, javascriptFile);
+    if (existsSync(fullPath)) {
+      const contents = await readFile(fullPath, "utf8");
+      assert(
+        !contents.includes("/__test/"),
+        `test control-plane route leaked into published file: ${javascriptFile}`,
+      );
+    }
   }
 }
 

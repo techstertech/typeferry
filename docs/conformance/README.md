@@ -1,154 +1,104 @@
-# TypeFerry Conformance Fixtures
+# TypeFerry Declarative Conformance (`TFTest IR v1`)
 
-This directory is the single normative contract every implementation
-tracks:
+This directory is the single normative conformance contract shared across all
+TypeFerry implementations:
 
-- `typeferry-ts/` (TypeScript, reference)
-- `typeferry-py/` (Python port)
+- `typeferry-ts/` (TypeScript, reference client and server)
+- `typeferry-py/` (Python server)
 - `typeferry-go/` (Go server)
 
-Each fixture is a frozen wire-contract point. Every fixture MUST produce the
-expected output using the public wire surface described in `PROTOCOL.md`.
-Fixture success is a required gate, but does not establish coverage of every
-protocol requirement. Conformance also requires every applicable MUST in
-protocol sections 2–10.
-
-`PROTOCOL.md` is the wire authority. Fixtures are executable examples of that
-contract. If a fixture and the protocol disagree, stop and reconcile the
-discrepancy against the TypeScript reference before changing an implementation.
-Never make one language special-case a fixture to conceal the disagreement.
+`PROTOCOL.md` is the wire authority. Specs under `docs/conformance/specs/` are
+schema-validated executable examples of that contract. If a spec and the
+protocol disagree, stop and reconcile the discrepancy before changing an
+implementation. Never special-case a spec `id` or filename.
 
 ## Layout
 
-```
+```text
 docs/conformance/
-├── README.md                 — this file
-└── fixtures/
-    ├── ejson/                — EJSON encode/decode pairs
-    │   ├── *.case.json       — one case per file
-    │   └── ...
-    ├── http/                 — HTTP POST /__h pairs
-    │   ├── *.case.json
-    │   └── ...
-    ├── ws/                   — WebSocket frame sequences
-    │   ├── *.seq.ndjson
-    │   └── ...
-    └── redis/                — Redis pub/sub envelopes
-        └── *.case.json
+├── README.md                          — this file
+├── schema/
+│   └── tftest-ir-v1.schema.json       — generated from Zod; drift-checked in CI
+└── specs/
+    ├── unit/                          — kind: "unit-table" (in-process native runners)
+    │   ├── ejson/*.ir.json
+    │   ├── redis-codec/*.ir.json
+    │   ├── room-name/*.ir.json
+    │   └── auth-primitives/*.ir.json
+    └── protocol/                      — kind: "protocol-scenario" (shared TS wire driver)
+        ├── http/*.ir.json
+        ├── ws/*.ir.json
+        └── security/*.ir.json
 ```
 
-## Fixture formats
+## Two execution layers
 
-### `fixtures/ejson/*.case.json`
+1. **`unit-table` (`docs/conformance/specs/unit/**/*.ir.json`)**
+   - Executed in-process by thin native runners in TypeScript
+     (`typeferry-ts/src/test/conformance/ir-unit-tables.unit.spec.ts`), Python
+     (`typeferry-py/tests/conformance/test_ir_unit_tables.py`), and Go
+     (`typeferry-go/{ejson,redistransport,runtime,auth}/ir_unit_tables_test.go`).
+   - Covers pure, deterministic contracts: EJSON round-trip and canonical key
+     ordering, Redis envelope encoding/parsing/HMAC signing, length-prefixed
+     UTF-8 room names, refresh-token cookies, and User-Agent device parsing.
 
-EJSON round-trip cases. Each file has:
+2. **`protocol-scenario` (`docs/conformance/specs/protocol/**/*.ir.json`)**
+   - Executed over real loopback HTTP and WebSocket sockets by one shared
+     TypeScript wire driver (`typeferry-ts/src/test/conformance/wire-driver.ts`,
+     run via `ir-protocol.integration.spec.ts`).
+   - Selects target backends explicitly via `TYPEFERRY_CONFORMANCE_TARGET`
+     (`ts`, `py`, `go`, or `all`). Missing requested toolchains fail closed.
+   - Reuses one running loopback server per backend per suite and calls
+     `POST /__test/configure` before each scenario for atomic state isolation.
 
-```json
-{
-  "name": "human description",
-  "value": {"__kind": "...", "...": ...},
-  "encoded": "<exact EJSON output>",
-  "canonical": false
-}
+## Schema and authoring rules
+
+- Source of truth: `typeferry-ts/src/test/conformance/ir-schema.ts` (Zod
+  `z.strictObject` enforcing `additionalProperties: false`).
+- Checked-in JSON Schema: `docs/conformance/schema/tftest-ir-v1.schema.json`
+  (verified byte-for-byte in `ir-schema.unit.spec.ts`).
+- Every `.ir.json` file MUST declare `schemaVersion: 1`, `kind`, globally
+  unique dotted `id`, `title`, non-empty `protocolRefs`, and explicit
+  `requires` capability tags.
+- Bounded procedural helpers (`$repeat` up to `2,097,152` bytes and `$sequence`
+  up to `2,048` items) keep specs compact without introducing loops or
+  arbitrary control flow.
+- Expectation matchers support `$eq`, `$ne`, `$regex`, `$exists`, `$contains`,
+  `$length`, and `$ejson`.
+
+## Test-only control plane (`/__test/*`)
+
+Conformance server entrypoints bind exclusively to `127.0.0.1:0`, print
+`TYPEFERRY_PORT=<port>` to `stderr`, and expose four JSON endpoints:
+
+- `GET /__test/capabilities` — target identity, schema version, and declared
+  capabilities.
+- `POST /__test/configure` — atomically closes prior clients and swaps in a
+  fresh configured server instance for the next scenario.
+- `POST /__test/emit` — triggers normal server-side event emission.
+- `POST /__test/inspect` — returns read-only `roomSize`, `clientCount`, or
+  `clientAuthenticated` snapshots.
+
+Control-plane entrypoints live strictly outside shipped runtime packages
+(`typeferry-ts/src/test/conformance/ts-conformance-server.ts`,
+`typeferry-py/scripts/conformance_server.py`, and
+`typeferry-go/cmd/typeferry-conformance-server/main.go`).
+
+## Running conformance checks
+
+From the repository root:
+
+```sh
+just verify-shared-fixtures
 ```
 
-`canonical` is optional and defaults to false. When true, both encoding checks
-use EJSON canonical mode, including decode-then-reencode. Fixtures 080 and 081
-cover JavaScript index-key enumeration, ordinary insertion order, recursive
-canonical order, and UTF-16 ordering of other keys. Fixture 032 covers short
-binary values with and without padding.
+To run protocol scenarios against one specific backend from `typeferry-ts/`:
 
-`value` is a tagged language-neutral representation of the
-native value:
-
-| `__kind`      | fields                                      |
-|---------------|---------------------------------------------|
-| `null`        | _(none)_                                    |
-| `bool`        | `value: bool`                               |
-| `int`         | `value: int`                                |
-| `float`       | `value: number`                             |
-| `string`      | `value: str`                                |
-| `array`       | `items: [value, ...]`                       |
-| `object`      | `entries: [[key, value], ...]` (order-sensitive) |
-| `date`        | `millis: int`                               |
-| `binary`      | `base64: str`                               |
-| `regex`       | `source: str`, `flags: str`                 |
-| `inf_nan`     | `sign: 0 \| 1 \| -1`                        |
-| `custom`      | `type: str`, `inner: value`                 |
-
-Object entries use an ordered array so fixtures that exercise
-JavaScript insertion-order semantics can be expressed precisely.
-
-### `fixtures/http/*.case.json`
-
-Request/response fixture for `POST /__h`. Wire strings only:
-
-```json
-{
-  "name": "human description",
-  "request": {
-    "headers": {"content-type": "text/plain", "x-api-key": "Bearer tok"},
-    "body": "<exact EJSON-text body>"
-  },
-  "response": {
-    "status": 200,
-    "body": "<exact EJSON-text body, or empty string for void>"
-  },
-  "context": { ... optional context to prime on the server ... }
-}
-```
-
-`context` is an implementation-side hint — the server test runner uses
-it to register the methods/events/auth that the case requires. Runners
-that can't express a hint MUST skip the case rather than falsify it.
-
-### `fixtures/ws/*.seq.ndjson`
-
-One JSON object per line. An initial `setup` directive MUST precede the
-`connect` directive; subsequent lines interleave client→server sends with
-expected server→client frames:
-
-```
-{"op":"connect","query":{"uuid":"c1","token":"..."}}
-{"op":"expect_server_frame","frame":{"t":"auth","authenticated":true}}
-{"op":"send","frame":{"t":"rpc","id":"r1","method":"ping"}}
-{"op":"expect_server_frame","frame":{"t":"rpc:res","id":"r1","result":"pong"}}
-{"op":"disconnect"}
-```
-
-`expect_server_frame` matches the next server frame by equality
-(implementations MAY ignore server-emitted ping frames while
-matching).
-
-The initial `setup.methods` entries support `name`, `handler`, `protected`, and
-`cache`. The `increment_counter` handler returns its invocation count, starting
-at one per registration. Fixtures 024 and 025 verify that authenticated calls
-bypass the result cache while anonymous calls still share a cached result.
-Go also runs these shared fixtures and verifies mixed anonymous/authenticated
-calls through its TypeScript-client HTTP and WebSocket contract tests.
-
-### `fixtures/redis/*.case.json`
-
-Redis pub/sub envelope fixtures:
-
-```json
-{
-  "name": "human description",
-  "publish": {
-    "channel": "events",
-    "payload": "<exact EJSON-text redis message body>"
-  },
-  "expected": {
-    "event": "string",
-    "channel": "string",
-    "message": "<exact inner event frame>",
-    "exclude_uuid": null
-  }
-}
+```sh
+TYPEFERRY_CONFORMANCE_TARGET=go npm run test:integration -- src/test/conformance/ir-protocol.integration.spec.ts
 ```
 
 ## Versioning
 
-Fixtures are revisioned alongside `PROTOCOL.md`. A breaking change to
-a fixture body requires a new `PROTOCOL.md` revision and coordinated
-changes across all implementations.
+Specs are revisioned alongside `PROTOCOL.md`. A breaking wire change requires a
+new `PROTOCOL.md` revision and coordinated updates across all implementations.

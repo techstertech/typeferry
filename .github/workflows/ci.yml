@@ -317,3 +317,76 @@ jobs:
           npm run lint
           npm run format:check
           npm run test:unit
+
+  ci-conformance:
+    name: Conformance (${{ matrix.target }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [ts, py, go]
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24.19.0
+          cache: npm
+          cache-dependency-path: typeferry-ts/package-lock.json
+
+      - name: Setup Go target
+        if: matrix.target == 'go'
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: typeferry-go/go.mod
+          cache-dependency-path: typeferry-go/go.mod
+
+      - name: Setup Python target
+        if: matrix.target == 'py'
+        working-directory: typeferry-py
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -e ".[all,dev]"
+
+      - name: Pin npm
+        run: npm install --global npm@11.17.0
+
+      - name: Install wire driver dependencies
+        working-directory: typeferry-ts
+        run: npm ci
+        timeout-minutes: 10
+
+      - name: Validate TFTest IR schema and wire driver self-tests
+        working-directory: typeferry-ts
+        run: npm run test:unit -- src/test/conformance/ir-schema.unit.spec.ts src/test/conformance/wire-driver.self-test.unit.spec.ts
+
+      - name: Run native unit-table conformance
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${{ matrix.target }}" in
+            ts)
+              cd typeferry-ts && npm run test:unit -- src/test/conformance/ir-unit-tables.unit.spec.ts
+              ;;
+            py)
+              cd typeferry-py && .venv/bin/python -m pytest tests/conformance
+              ;;
+            go)
+              cd typeferry-go && go test -count=1 -run TestIRUnitTable ./ejson ./redistransport ./runtime ./auth
+              ;;
+          esac
+
+      - name: Run shared wire driver protocol scenarios
+        working-directory: typeferry-ts
+        env:
+          TYPEFERRY_CONFORMANCE_TARGET: ${{ matrix.target }}
+        run: npm run test:integration -- src/test/conformance/ir-protocol.integration.spec.ts

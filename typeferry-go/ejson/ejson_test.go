@@ -4,8 +4,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"math"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -22,16 +20,6 @@ type fixtureValue struct {
 	Sign    int                 `json:"sign"`
 	Type    string              `json:"type"`
 	Inner   *fixtureValue       `json:"inner"`
-}
-
-type fixture struct {
-	Name      string       `json:"name"`
-	Canonical bool         `json:"canonical"`
-	Value     fixtureValue `json:"value"`
-	Encoded   string       `json:"encoded"`
-	Register  struct {
-		CustomTypes []string `json:"custom_types"`
-	} `json:"register"`
 }
 
 func rehydrate(t *testing.T, input fixtureValue) Value {
@@ -114,57 +102,6 @@ func rehydrate(t *testing.T, input fixtureValue) Value {
 	}
 	t.Fatalf("unknown fixture kind %q", input.Kind)
 	return Null()
-}
-
-func TestSharedEJSONFixtures(t *testing.T) {
-	paths, err := filepath.Glob("../../docs/conformance/fixtures/ejson/*.case.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(paths) == 0 {
-		t.Fatal("no EJSON fixtures found")
-	}
-
-	for _, path := range paths {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var example fixture
-		if err := json.Unmarshal(data, &example); err != nil {
-			t.Fatal(err)
-		}
-		t.Run(filepath.Base(path), func(t *testing.T) {
-			codec := NewCodec()
-			for _, name := range example.Register.CustomTypes {
-				if err := codec.RegisterType(name, func(value Value) (Value, error) {
-					return Custom(name, value), nil
-				}); err != nil {
-					t.Fatal(err)
-				}
-			}
-
-			encoded, err := codec.Stringify(rehydrate(t, example.Value), example.Canonical)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if encoded != example.Encoded {
-				t.Fatalf("encode mismatch\n got: %s\nwant: %s", encoded, example.Encoded)
-			}
-
-			decoded, err := codec.Parse(example.Encoded)
-			if err != nil {
-				t.Fatal(err)
-			}
-			reencoded, err := codec.Stringify(decoded, example.Canonical)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if reencoded != example.Encoded {
-				t.Fatalf("round-trip mismatch\n got: %s\nwant: %s", reencoded, example.Encoded)
-			}
-		})
-	}
 }
 
 func TestCanonicalObjectOrder(t *testing.T) {

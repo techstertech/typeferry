@@ -17,12 +17,12 @@ audit-npm-dependencies:
     cd {{ package_dir }} && mise exec -- node "$(mise which npm)" audit --audit-level=low
     cd template && mise exec -- node "$(mise which npm)" audit --audit-level=low
 
-# Replay shared fixtures across all three backends using their native consumers.
+# Replay shared TFTest IR v1 conformance specs across all three backends.
 verify-shared-fixtures:
-    cd {{ package_dir }} && mise exec -- node "$(mise which npm)" run test:unit -- src/test/conformance/ejson-fixtures.unit.spec.ts src/test/conformance/redis-fixtures.unit.spec.ts src/test/conformance/ir-schema.unit.spec.ts
-    cd {{ package_dir }} && mise exec -- node "$(mise which npm)" run test:integration -- src/test/conformance/http-fixtures.integration.spec.ts src/test/conformance/ws-fixtures.integration.spec.ts
+    cd {{ package_dir }} && mise exec -- node "$(mise which npm)" run test:unit -- src/test/conformance/ir-schema.unit.spec.ts src/test/conformance/wire-driver.self-test.unit.spec.ts src/test/conformance/ir-unit-tables.unit.spec.ts
     cd typeferry-py && .venv/bin/python -m pytest tests/conformance
-    cd typeferry-go && go test -count=1 ./ejson ./httptransport ./websocket ./redistransport
+    cd typeferry-go && go test -count=1 ./ejson ./redistransport ./runtime ./auth
+    cd {{ package_dir }} && TYPEFERRY_CONFORMANCE_TARGET=all mise exec -- node "$(mise which npm)" run test:integration -- src/test/conformance/ir-protocol.integration.spec.ts
 
 # Run the complete release verification and tarball package gate.
 verify-release: install-npm-toolchain

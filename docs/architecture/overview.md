@@ -32,7 +32,7 @@ in the [application framework and toolchain proposal](application-framework-tool
 ## Authority boundaries
 
 - Protocol envelopes, defaults, serialization tags, error codes, and transport semantics belong in [`PROTOCOL.md`](../../PROTOCOL.md).
-- Fixture schema and shared examples belong in [`docs/conformance/`](../conformance/README.md).
+- Declarative `TFTest IR v1` schema, shared unit tables, and real-wire protocol scenarios belong in [`docs/conformance/`](../conformance/README.md).
 - Language ergonomics and internal composition belong to each implementation, provided they preserve the protocol.
 - Release enablement and registry identities belong in [`RELEASING.md`](../../RELEASING.md) and accepted decisions.
 - The standalone `template/` consumes the TypeScript package through its export surface and must not become a second implementation of TypeFerry internals.

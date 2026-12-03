@@ -23,21 +23,22 @@ Use this runbook when an implementation disagrees with a shared fixture or anoth
 TypeScript commands run from `typeferry-ts/`:
 
 ```sh
-npm run test:unit -- src/test/conformance/ejson-fixtures.unit.spec.ts
-npm run test:integration -- src/test/conformance/http-fixtures.integration.spec.ts
-npm run test:integration -- src/test/conformance/ws-fixtures.integration.spec.ts
+npm run test:unit -- src/test/conformance/ir-schema.unit.spec.ts src/test/conformance/wire-driver.self-test.unit.spec.ts src/test/conformance/ir-unit-tables.unit.spec.ts
+TYPEFERRY_CONFORMANCE_TARGET=ts npm run test:integration -- src/test/conformance/ir-protocol.integration.spec.ts
 ```
 
-Python commands run from `typeferry-py/`:
+Target Python or Go directly with `TYPEFERRY_CONFORMANCE_TARGET=py` or `TYPEFERRY_CONFORMANCE_TARGET=go`.
+
+Python unit-table commands run from `typeferry-py/`:
 
 ```sh
 python -m pytest tests/conformance -x -vv
 ```
 
-Go commands run from `typeferry-go/`:
+Go unit-table commands run from `typeferry-go/`:
 
 ```sh
-go test -v ./ejson ./httptransport ./websocket ./redistransport
+go test -v -count=1 -run TestIRUnitTable ./ejson ./redistransport ./runtime ./auth
 ```
 
 Use the runner's test-name or parameter filter after the command to isolate one case when necessary.
