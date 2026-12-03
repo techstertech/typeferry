@@ -5,7 +5,7 @@ project-root: /Users/leonardo/Repositories/typeferry
 created: 2026-12-02
 updated: 2026-12-02
 owner: cross-language conformance and testing
-decision:
+decision: decisions/2026-12-02-declarative-test-ir.md
 supersedes:
 superseded-by:
 implementation:
