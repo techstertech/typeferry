@@ -2,6 +2,9 @@
 
 ## 2026-12-02
 
+- fix(protocol): enforce strict WebSocket `rpc` and `rpc:void` envelope validation across TypeScript and Go
+- test(conformance): adopt schema-validated `TFTest IR v1` cross-language conformance and Tier 2 declarative unit tables
+- chore(release): prepare TypeScript 0.18.1 GitHub Release
 - feat(workos): add WorkOS AuthKit BFF server plugin, RBAC, webhook revocation, React provider, and fake testing subpath
 - security(ts): prevent EventEmitter2 from dispatching prototype methods
 - security(ci): add full-stack SAST, attestations, fuzzing, and supply-chain CI checks

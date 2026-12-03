@@ -20,7 +20,7 @@ and builds both sides for production. There is no generated client to keep in
 sync and no separate Vite or Vitest setup to assemble.
 
 ```sh
-npm install https://github.com/techstertech/typeferry/releases/download/v0.18.0/typeferry-0.18.0.tgz
+npm install https://github.com/techstertech/typeferry/releases/download/v0.18.1/typeferry-0.18.1.tgz
 ```
 
 ## Where TypeFerry shines
