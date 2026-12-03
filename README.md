@@ -7,6 +7,13 @@
 
 # TypeFerry
 
+[![Release](https://img.shields.io/github/v/release/techstertech/typeferry)](https://github.com/techstertech/typeferry/releases)
+[![CI](https://github.com/techstertech/typeferry/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/techstertech/typeferry/actions/workflows/ci.yml)
+[![Security](https://github.com/techstertech/typeferry/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/techstertech/typeferry/actions/workflows/security.yml)
+[![CodeQL](https://github.com/techstertech/typeferry/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/techstertech/typeferry/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/techstertech/typeferry/badge)](https://scorecard.dev/viewer/?uri=github.com/techstertech/typeferry)
+[![License](https://img.shields.io/github/license/techstertech/typeferry)](LICENSE)
+
 Build a full-stack TypeScript application from one server contract.
 
 Define a method on the server, validate its input at runtime, and call it from
