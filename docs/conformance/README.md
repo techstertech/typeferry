@@ -56,7 +56,8 @@ docs/conformance/
 - Source of truth: `typeferry-ts/src/test/conformance/ir-schema.ts` (Zod
   `z.strictObject` enforcing `additionalProperties: false`).
 - Checked-in JSON Schema: `docs/conformance/schema/tftest-ir-v1.schema.json`
-  (verified byte-for-byte in `ir-schema.unit.spec.ts`).
+  (verified byte-for-byte in `ir-schema.unit.spec.ts`; regenerate with
+  `just generate-ir-schema` after updating `ir-schema.ts`).
 - Every `.ir.json` file MUST declare `schemaVersion: 1`, `kind`, globally
   unique dotted `id`, `title`, non-empty `protocolRefs`, and explicit
   `requires` capability tags.

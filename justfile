@@ -17,6 +17,10 @@ audit-npm-dependencies:
     cd {{ package_dir }} && mise exec -- node "$(mise which npm)" audit --audit-level=low
     cd template && mise exec -- node "$(mise which npm)" audit --audit-level=low
 
+# Regenerate the checked-in TFTest IR v1 JSON Schema from its Zod source.
+generate-ir-schema:
+    cd {{ package_dir }} && mise exec -- node -e "import fs from 'node:fs'; import path from 'node:path'; import { generateIrJsonSchema } from './src/test/conformance/ir-schema.ts'; const out = path.resolve('../docs/conformance/schema/tftest-ir-v1.schema.json'); fs.mkdirSync(path.dirname(out), { recursive: true }); fs.writeFileSync(out, JSON.stringify(generateIrJsonSchema(), null, 2) + '\n');"
+
 # Replay shared TFTest IR v1 conformance specs across all three backends.
 verify-shared-fixtures:
     cd {{ package_dir }} && mise exec -- node "$(mise which npm)" run test:unit -- src/test/conformance/ir-schema.unit.spec.ts src/test/conformance/wire-driver.self-test.unit.spec.ts src/test/conformance/ir-unit-tables.unit.spec.ts
