@@ -1,0 +1,136 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "unit-table",
+  "id": "unit.auth.jwt-roundtrip",
+  "title": "JWT access-token signing, verification, algorithm pinning, and clock-skew parity",
+  "protocolRefs": [
+    "PROTOCOL.md#8.2",
+    "PROTOCOL.md#8.3"
+  ],
+  "requires": [
+    "auth_primitives"
+  ],
+  "operation": "auth.jwt_roundtrip",
+  "cases": [
+    {
+      "name": "valid HS256 access token verifies",
+      "userId": "u1",
+      "sessionId": "s1",
+      "signSecret": "typeferry-test-jwt-secret-32bytes-01",
+      "verifySecret": "typeferry-test-jwt-secret-32bytes-01",
+      "signAlg": "HS256",
+      "verifyAlg": "HS256",
+      "iatOffsetSec": -10,
+      "expOffsetSec": 600,
+      "accessTokenExpiryMinutes": 15,
+      "expectValid": true
+    },
+    {
+      "name": "valid HS384 access token verifies",
+      "userId": "u2",
+      "sessionId": "s2",
+      "signSecret": "typeferry-test-jwt-secret-48bytes-00000000000002",
+      "verifySecret": "typeferry-test-jwt-secret-48bytes-00000000000002",
+      "signAlg": "HS384",
+      "verifyAlg": "HS384",
+      "iatOffsetSec": -10,
+      "expOffsetSec": 600,
+      "accessTokenExpiryMinutes": 15,
+      "expectValid": true
+    },
+    {
+      "name": "valid HS512 access token verifies",
+      "userId": "u3",
+      "sessionId": "s3",
+      "signSecret": "typeferry-test-jwt-secret-64bytes-000000000000000000000000000003",
+      "verifySecret": "typeferry-test-jwt-secret-64bytes-000000000000000000000000000003",
+      "signAlg": "HS512",
+      "verifyAlg": "HS512",
+      "iatOffsetSec": -10,
+      "expOffsetSec": 600,
+      "accessTokenExpiryMinutes": 15,
+      "expectValid": true
+    },
+    {
+      "name": "Bearer prefix is stripped before verification",
+      "userId": "u4",
+      "sessionId": "s4",
+      "signSecret": "typeferry-test-jwt-secret-32bytes-04",
+      "verifySecret": "typeferry-test-jwt-secret-32bytes-04",
+      "signAlg": "HS256",
+      "verifyAlg": "HS256",
+      "iatOffsetSec": -10,
+      "expOffsetSec": 600,
+      "accessTokenExpiryMinutes": 15,
+      "prefixBearer": true,
+      "expectValid": true
+    },
+    {
+      "name": "wrong secret is rejected",
+      "userId": "u5",
+      "sessionId": "s5",
+      "signSecret": "typeferry-test-jwt-secret-32bytes-05a",
+      "verifySecret": "typeferry-test-jwt-secret-32bytes-05b",
+      "signAlg": "HS256",
+      "verifyAlg": "HS256",
+      "iatOffsetSec": -10,
+      "expOffsetSec": 600,
+      "accessTokenExpiryMinutes": 15,
+      "expectValid": false
+    },
+    {
+      "name": "algorithm mismatch is rejected",
+      "userId": "u6",
+      "sessionId": "s6",
+      "signSecret": "typeferry-test-jwt-secret-64bytes-000000000000000000000000000006",
+      "verifySecret": "typeferry-test-jwt-secret-64bytes-000000000000000000000000000006",
+      "signAlg": "HS256",
+      "verifyAlg": "HS512",
+      "iatOffsetSec": -10,
+      "expOffsetSec": 600,
+      "accessTokenExpiryMinutes": 15,
+      "expectValid": false
+    },
+    {
+      "name": "expired token is rejected",
+      "userId": "u7",
+      "sessionId": "s7",
+      "signSecret": "typeferry-test-jwt-secret-32bytes-07",
+      "verifySecret": "typeferry-test-jwt-secret-32bytes-07",
+      "signAlg": "HS256",
+      "verifyAlg": "HS256",
+      "iatOffsetSec": -120,
+      "expOffsetSec": -10,
+      "accessTokenExpiryMinutes": 15,
+      "expectValid": false
+    },
+    {
+      "name": "future iat beyond clock skew is rejected",
+      "userId": "u8",
+      "sessionId": "s8",
+      "signSecret": "typeferry-test-jwt-secret-32bytes-08",
+      "verifySecret": "typeferry-test-jwt-secret-32bytes-08",
+      "signAlg": "HS256",
+      "verifyAlg": "HS256",
+      "iatOffsetSec": 60,
+      "expOffsetSec": 600,
+      "accessTokenExpiryMinutes": 15,
+      "expectValid": false
+    },
+    {
+      "name": "tampered payload segment is rejected",
+      "userId": "u9",
+      "sessionId": "s9",
+      "signSecret": "typeferry-test-jwt-secret-32bytes-09",
+      "verifySecret": "typeferry-test-jwt-secret-32bytes-09",
+      "signAlg": "HS256",
+      "verifyAlg": "HS256",
+      "iatOffsetSec": -10,
+      "expOffsetSec": 600,
+      "accessTokenExpiryMinutes": 15,
+      "tamperPayload": true,
+      "expectValid": false
+    }
+  ]
+}

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 type irAuthTable struct {
@@ -104,6 +105,77 @@ func TestIRUnitTablesAuthPrimitives(t *testing.T) {
 					}
 					if tc.ExpectedOsContains != "" && !strings.Contains(info.OS, tc.ExpectedOsContains) {
 						t.Fatalf("OS = %q, want substring %q", info.OS, tc.ExpectedOsContains)
+					}
+				})
+
+			case "auth.jwt_roundtrip":
+				var tc struct {
+					Name                     string `json:"name"`
+					UserID                   string `json:"userId"`
+					SessionID                string `json:"sessionId"`
+					SignSecret               string `json:"signSecret"`
+					VerifySecret             string `json:"verifySecret"`
+					SignAlg                  string `json:"signAlg"`
+					VerifyAlg                string `json:"verifyAlg"`
+					IatOffsetSec             int64  `json:"iatOffsetSec"`
+					ExpOffsetSec             int64  `json:"expOffsetSec"`
+					AccessTokenExpiryMinutes int    `json:"accessTokenExpiryMinutes"`
+					PrefixBearer             bool   `json:"prefixBearer"`
+					TamperPayload            bool   `json:"tamperPayload"`
+					ExpectValid              bool   `json:"expectValid"`
+				}
+				if err := json.Unmarshal(rawCase, &tc); err != nil {
+					t.Fatal(err)
+				}
+				t.Run(tc.Name, func(t *testing.T) {
+					now := time.Now()
+					expiryMin := tc.AccessTokenExpiryMinutes
+					if expiryMin <= 0 {
+						expiryMin = 15
+					}
+					token, err := SignAccessToken(AccessTokenPayload{
+						UserID:    tc.UserID,
+						SessionID: tc.SessionID,
+						IssuedAt:  now.Unix() + tc.IatOffsetSec,
+						ExpiresAt: now.Unix() + tc.ExpOffsetSec,
+					}, Config{
+						Secret:             []byte(tc.SignSecret),
+						Algorithm:          Algorithm(tc.SignAlg),
+						AccessTokenExpiry:  time.Duration(expiryMin) * time.Minute,
+						RefreshTokenExpiry: 24 * time.Hour,
+					})
+					if err != nil {
+						t.Fatal(err)
+					}
+					if tc.TamperPayload {
+						parts := strings.Split(token, ".")
+						replacement := "a"
+						if strings.HasPrefix(parts[1], "a") {
+							replacement = "b"
+						}
+						parts[1] = replacement + parts[1][1:]
+						token = strings.Join(parts, ".")
+					}
+					if tc.PrefixBearer {
+						token = "Bearer " + token
+					}
+					verified, err := VerifyAccessToken(token, Config{
+						Secret:             []byte(tc.VerifySecret),
+						Algorithm:          Algorithm(tc.VerifyAlg),
+						AccessTokenExpiry:  time.Duration(expiryMin) * time.Minute,
+						RefreshTokenExpiry: 24 * time.Hour,
+					}, now)
+					if !tc.ExpectValid {
+						if err == nil {
+							t.Fatalf("expected verification failure, got %#v", verified)
+						}
+						return
+					}
+					if err != nil {
+						t.Fatalf("unexpected verification error: %v", err)
+					}
+					if verified.UserID != tc.UserID || verified.SessionID != tc.SessionID {
+						t.Fatalf("verified = %#v, want user=%q session=%q", verified, tc.UserID, tc.SessionID)
 					}
 				})
 

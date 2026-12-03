@@ -11,6 +11,8 @@ import {
   getRefreshTokenFromRequest,
   parseDeviceInfo,
   setRefreshTokenCookie,
+  signAccessToken,
+  verifyAccessToken,
 } from '../../auth/server'
 import { EJSON } from '../../ejson'
 import { getRoomName } from '../../server/methods'
@@ -232,6 +234,52 @@ describe('TFTest IR v1 unit tables [ts]', () => {
               if (testCase.expectedOsContains !== undefined) {
                 expect(info.os ?? '').toContain(testCase.expectedOsContains)
               }
+            })
+          }
+          break
+
+        case 'auth.jwt_roundtrip':
+          for (const testCase of document.cases) {
+            it(testCase.name, () => {
+              const nowSec = Math.floor(Date.now() / 1000)
+              let token = signAccessToken(
+                {
+                  userId: testCase.userId,
+                  sessionId: testCase.sessionId,
+                  iat: nowSec + testCase.iatOffsetSec,
+                  exp: nowSec + testCase.expOffsetSec,
+                },
+                {
+                  secret: testCase.signSecret,
+                  algorithm: testCase.signAlg,
+                  accessTokenExpiryMinutes: testCase.accessTokenExpiryMinutes,
+                },
+              )
+
+              if (testCase.tamperPayload) {
+                const [h, p, s] = token.split('.')
+                const flipped = (p![0] === 'a' ? 'b' : 'a') + p!.slice(1)
+                token = `${h}.${flipped}.${s}`
+              }
+
+              if (testCase.prefixBearer) {
+                token = `Bearer ${token}`
+              }
+
+              const verified = verifyAccessToken(token, {
+                secret: testCase.verifySecret,
+                algorithm: testCase.verifyAlg,
+                accessTokenExpiryMinutes: testCase.accessTokenExpiryMinutes,
+              })
+
+              if (!testCase.expectValid) {
+                expect(verified).toBeNull()
+                return
+              }
+
+              expect(verified).not.toBeNull()
+              expect(verified!.userId).toBe(testCase.userId)
+              expect(verified!.sessionId).toBe(testCase.sessionId)
             })
           }
           break

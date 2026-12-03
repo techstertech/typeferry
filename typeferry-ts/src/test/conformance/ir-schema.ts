@@ -547,6 +547,22 @@ export const AuthDeviceInfoUnitCaseSchema = z.strictObject({
   expectedOsContains: z.string().optional(),
 })
 
+export const AuthJwtRoundtripUnitCaseSchema = z.strictObject({
+  name: z.string().min(1),
+  userId: z.string().min(1),
+  sessionId: z.string().min(1),
+  signSecret: z.string().min(1),
+  verifySecret: z.string().min(1),
+  signAlg: z.enum(['HS256', 'HS384', 'HS512']),
+  verifyAlg: z.enum(['HS256', 'HS384', 'HS512']),
+  iatOffsetSec: z.number().int(),
+  expOffsetSec: z.number().int(),
+  accessTokenExpiryMinutes: z.number().int().positive().default(15),
+  prefixBearer: z.boolean().optional(),
+  tamperPayload: z.boolean().optional(),
+  expectValid: z.boolean(),
+})
+
 export const UnitTableDocumentSchema = z.discriminatedUnion('operation', [
   z.strictObject({
     ...BaseSpecMetadataFields,
@@ -595,6 +611,12 @@ export const UnitTableDocumentSchema = z.discriminatedUnion('operation', [
     kind: z.literal('unit-table'),
     operation: z.literal('auth.device_info'),
     cases: z.array(AuthDeviceInfoUnitCaseSchema).min(1),
+  }),
+  z.strictObject({
+    ...BaseSpecMetadataFields,
+    kind: z.literal('unit-table'),
+    operation: z.literal('auth.jwt_roundtrip'),
+    cases: z.array(AuthJwtRoundtripUnitCaseSchema).min(1),
   }),
 ])
 

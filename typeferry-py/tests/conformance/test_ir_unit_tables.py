@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +15,8 @@ from typeferry.auth.cookie_utils import (
     set_refresh_token_cookie,
 )
 from typeferry.auth.device_info import parse_device_info
-from typeferry.auth.types import CookieOptions
+from typeferry.auth.jwt_utils import sign_access_token, verify_access_token
+from typeferry.auth.types import AccessTokenPayload, AuthConfig, CookieOptions
 from typeferry.ejson import parse as ejson_parse
 from typeferry.ejson import stringify as ejson_stringify
 from typeferry.ejson.presentation import Presentation
@@ -155,6 +157,43 @@ def test_ir_unit_table_case(
             assert case["expectedBrowserContains"] in (info.browser or "")
         if "expectedOsContains" in case:
             assert case["expectedOsContains"] in (info.os or "")
+        return
+
+    if operation == "auth.jwt_roundtrip":
+        now_sec = int(time.time())
+        token = sign_access_token(
+            AccessTokenPayload(
+                user_id=case["userId"],
+                session_id=case["sessionId"],
+                iat=now_sec + int(case["iatOffsetSec"]),
+                exp=now_sec + int(case["expOffsetSec"]),
+            ),
+            AuthConfig(
+                secret=case["signSecret"],
+                algorithm=case["signAlg"],
+                access_token_expiry_minutes=int(case.get("accessTokenExpiryMinutes", 15)),
+            ),
+        )
+        if case.get("tamperPayload"):
+            header_part, payload_part, sig_part = token.split(".")
+            flipped = ("b" if payload_part[0] == "a" else "a") + payload_part[1:]
+            token = f"{header_part}.{flipped}.{sig_part}"
+        if case.get("prefixBearer"):
+            token = f"Bearer {token}"
+        verified = verify_access_token(
+            token,
+            AuthConfig(
+                secret=case["verifySecret"],
+                algorithm=case["verifyAlg"],
+                access_token_expiry_minutes=int(case.get("accessTokenExpiryMinutes", 15)),
+            ),
+        )
+        if not case["expectValid"]:
+            assert verified is None
+            return
+        assert verified is not None
+        assert verified.user_id == case["userId"]
+        assert verified.session_id == case["sessionId"]
         return
 
     raise AssertionError(f"Unsupported unit-table operation: {operation}")
