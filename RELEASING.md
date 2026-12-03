@@ -6,7 +6,7 @@ The TypeScript implementation (`typeferry-ts/`) is marked `"private": true` to p
 
 | Implementation | Distribution identity | Version | Status |
 |---|---|---|---|
-| TypeScript | [`techstertech/typeferry` GitHub Releases](https://github.com/techstertech/typeferry/releases) (`typeferry-<version>.tgz`) | `0.18.1` | Published at [`v0.18.1`](https://github.com/techstertech/typeferry/releases/tag/v0.18.1); npm publication retired |
+| TypeScript | [`techstertech/typeferry` GitHub Releases](https://github.com/techstertech/typeferry/releases) (`typeferry-<version>.tgz`) | `0.18.2` | Published at [`v0.18.2`](https://github.com/techstertech/typeferry/releases/tag/v0.18.2); npm publication retired |
 | Python | `typeferry-py` | `0.2.0` | Temporary identity; publication disabled |
 | Go | `github.com/leonardoventurini/typeferry/typeferry-go` | Untagged | Approved API; local and remote parity passed; no release tag |
 
@@ -40,6 +40,17 @@ adapter dependencies. MongoDB live views, a Go client and extra OAuth providers
 are outside the accepted shared server scope.
 
 ## TypeScript release
+
+### `v0.18.2` GitHub Release
+
+`v0.18.2` refreshes TypeScript runtime and development dependencies (`@hono/node-server` `2.1.11`, `@vitejs/plugin-react` `6.3.0`, `esbuild` `0.28.2`, `jiti` `2.7.0`, `playwright` `1.65.1`, `@babel/core` `7.29.13`, `mongodb` `7.9.1`, React `19.3.1`, Capacitor `8.6.3`) alongside signed SLSA build provenance and SPDX SBOM attestations via [GitHub Release `v0.18.2`](https://github.com/techstertech/typeferry/releases/tag/v0.18.2) on tag commit `6c724e1` (workflow run `47198156801`).
+
+- Tarball URL: `https://github.com/techstertech/typeferry/releases/download/v0.18.2/typeferry-0.18.2.tgz`
+- Size: `369,540` bytes
+- SHA-256: `7bb77699605d9af789dc88829f6422a4d393491099c63d2b6c18d1fe7026cc99`
+- Provenance bundle URL: `https://github.com/techstertech/typeferry/releases/download/v0.18.2/typeferry-0.18.2.tgz.intoto.jsonl`
+- SBOM URL: `https://github.com/techstertech/typeferry/releases/download/v0.18.2/typeferry-0.18.2.tgz.spdx.json`
+- Attestations: `gh attestation verify` passed for both `https://slsa.dev/provenance/v1` (online and offline `--bundle`) and `https://spdx.dev/Document`.
 
 ### `v0.18.1` GitHub Release
 
