@@ -23,6 +23,7 @@ describe('application package contract', () => {
     expect(manifest.exports).toHaveProperty('./test')
     expect(manifest.exports).toHaveProperty('./minimongo')
     expect(manifest.exports).toHaveProperty('./sqlite')
+    expect(manifest.exports).toHaveProperty('./sqlite/server')
   })
 
   it('mirrors the installed Vitest API', () => {
