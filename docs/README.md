@@ -25,6 +25,7 @@ Use this page to choose the smallest guide that matches what you are building. [
 | Integrate WorkOS AuthKit, RBAC, and webhook revocation | [WorkOS](typescript/workos.md) |
 | Publish and consume events | [Events and channels](typescript/events-and-channels.md) |
 | Use typed MongoDB collections and live invalidation | [MongoDB](typescript/mongodb.md) |
+| Build persistent real-time local apps with `node:sqlite` | [SQLite](typescript/sqlite.md) |
 | Serialize extended values | [EJSON](typescript/ejson.md) |
 | Query and observe in-memory application data | [Local document collections](typescript/minimongo.md) |
 | Package and run an existing React client on iOS | [iOS applications](typescript/ios-applications.md) |

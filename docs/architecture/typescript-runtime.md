@@ -17,6 +17,7 @@ Status: informative. Follow [`typeferry-ts/AGENTS.md`](../../typeferry-ts/AGENTS
 | Shared utilities | `typeferry-ts/src/utils/` | Protocol shapes, constants, throttling, helpers |
 | React adapter | `typeferry-ts/src/react/` | Hooks and provider over the core client |
 | MongoDB extension | `typeferry-ts/src/mongodb/` | Typed collections and live invalidation over the native driver |
+| SQLite extension | `typeferry-ts/src/sqlite/` | Browser-safe live descriptors/views, `node:sqlite` server live publications, and React hook |
 | Test infrastructure | `typeferry-ts/src/test/` | Shared harnesses and conformance integration |
 
 ## Runtime lifecycle
