@@ -37,11 +37,11 @@ that can drift from the graph used to verify the build.
 
 - Terminate TLS at the application or a proxy that supports WebSocket upgrades.
 - Forward the client IP/protocol headers only through trusted proxies and configure origins explicitly.
-- Inject database, Redis, OAuth, signing, and session secrets at runtime.
+- Inject database, Redis or Valkey (`redis://`, `rediss://`, `valkey://`, `valkeys://`), OAuth, signing, and session secrets at runtime.
 - Ship every configured server external from the verified production dependency graph.
 - Replace sample authentication and enforce authorization on every protected resource.
 - Expose readiness that checks critical dependencies; use graceful shutdown for the HTTP server, clients, database, and observers.
-- Use Redis event propagation when clients connected to different replicas must share events.
+- Use Redis or Valkey event propagation when clients connected to different replicas must share events.
 - Keep sticky sessions only if application state truly requires them; prefer shared external state.
 - Set request, body, idle, auth, and shutdown timeouts appropriate to the environment.
 

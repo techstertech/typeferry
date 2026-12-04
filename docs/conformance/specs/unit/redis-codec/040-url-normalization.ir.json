@@ -1,0 +1,86 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "unit-table",
+  "id": "unit.redis.url-normalization",
+  "title": "Valkey and Redis connection URL scheme normalization",
+  "protocolRefs": [
+    "PROTOCOL.md#2.3"
+  ],
+  "requires": [
+    "redis_codec"
+  ],
+  "operation": "redis.normalize_url",
+  "cases": [
+    {
+      "name": "rewrites valkey scheme to redis",
+      "input": "valkey://localhost:6379",
+      "expected": "redis://localhost:6379"
+    },
+    {
+      "name": "rewrites valkeys TLS scheme to rediss",
+      "input": "valkeys://cache.internal:6380/2",
+      "expected": "rediss://cache.internal:6380/2"
+    },
+    {
+      "name": "preserves userinfo IPv6 host percent-encoding path query and fragment",
+      "input": "valkeys://alice:p%40ss%3Aword@[2001:db8::1]:6380/3?timeout=5&servername=valkey.internal#primary",
+      "expected": "rediss://alice:p%40ss%3Aword@[2001:db8::1]:6380/3?timeout=5&servername=valkey.internal#primary"
+    },
+    {
+      "name": "matches uppercase VALKEY scheme case-insensitively per RFC 3986",
+      "input": "VALKEY://127.0.0.1:6379/0",
+      "expected": "redis://127.0.0.1:6379/0"
+    },
+    {
+      "name": "matches mixed-case ValKeyS scheme case-insensitively per RFC 3986",
+      "input": "ValKeyS://127.0.0.1:6380/1",
+      "expected": "rediss://127.0.0.1:6380/1"
+    },
+    {
+      "name": "does not fold non-ASCII Unicode Kelvin sign U+212A",
+      "input": "val\u212aey://localhost:6379",
+      "expected": "val\u212aey://localhost:6379"
+    },
+    {
+      "name": "leaves redis scheme untouched even when valkey appears in query",
+      "input": "redis://localhost:6379/0?note=valkey://nested",
+      "expected": "redis://localhost:6379/0?note=valkey://nested"
+    },
+    {
+      "name": "leaves rediss scheme untouched",
+      "input": "rediss://cache.internal:6380",
+      "expected": "rediss://cache.internal:6380"
+    },
+    {
+      "name": "leaves unix socket scheme untouched",
+      "input": "unix:///var/run/valkey.sock?db=0",
+      "expected": "unix:///var/run/valkey.sock?db=0"
+    },
+    {
+      "name": "leaves unknown http scheme untouched to fail closed",
+      "input": "http://localhost:6379",
+      "expected": "http://localhost:6379"
+    },
+    {
+      "name": "leaves valkey-unix prefix untouched to fail closed",
+      "input": "valkey-unix:///tmp/valkey.sock",
+      "expected": "valkey-unix:///tmp/valkey.sock"
+    },
+    {
+      "name": "leaves missing double-slash authority untouched to fail closed",
+      "input": "valkey:localhost:6379",
+      "expected": "valkey:localhost:6379"
+    },
+    {
+      "name": "does not trim leading whitespace before valkey scheme",
+      "input": " valkey://localhost:6379",
+      "expected": " valkey://localhost:6379"
+    },
+    {
+      "name": "leaves empty string untouched",
+      "input": "",
+      "expected": ""
+    }
+  ]
+}

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
+import redis.asyncio as aioredis
 
 from tests.support.redis import FakeRedis
 from typeferry.server.server import Server, ServerOptions
-from typeferry.server.transports.redis import RedisTransport
+from typeferry.server.transports.redis import RedisTransport, normalize_redis_url
 
 
 @pytest.mark.asyncio
@@ -42,3 +45,64 @@ async def test_close_cleans_up_server_keys() -> None:
     assert ("typeferry:servers", server.uuid) in fake.srem_calls
     assert transport._pub is None
     assert transport._sub is None
+
+
+@pytest.mark.asyncio
+async def test_connect_normalizes_valkey_urls_and_rejects_invalid_schemes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    server = Server(ServerOptions())
+    seen_urls: list[str] = []
+
+    class _StubPubSub:
+        async def subscribe(self, _channel: str) -> None:
+            return None
+
+        async def get_message(
+            self,
+            *,
+            ignore_subscribe_messages: bool = True,
+            timeout: float = 0.0,
+        ) -> dict[str, Any] | None:
+            _ = (ignore_subscribe_messages, timeout)
+            await pytest.importorskip("asyncio").sleep(60)
+            return None
+
+        async def close(self) -> None:
+            return None
+
+    class _StubRedis(FakeRedis):
+        def pubsub(self) -> _StubPubSub:
+            return _StubPubSub()
+
+        async def ping(self) -> bool:
+            return True
+
+    def _fake_from_url(url: str, *, decode_responses: bool = False) -> _StubRedis:
+        assert decode_responses is True
+        seen_urls.append(url)
+        return _StubRedis()
+
+    transport = RedisTransport(
+        server,
+        "valkeys://alice:secret@cache.internal:6380/2?ssl_cert_reqs=required",
+    )
+    assert (
+        transport.url
+        == "rediss://alice:secret@cache.internal:6380/2?ssl_cert_reqs=required"
+    )
+
+    monkeypatch.setattr(aioredis, "from_url", _fake_from_url)
+    await transport.connect()
+    try:
+        assert seen_urls == [
+            "rediss://alice:secret@cache.internal:6380/2?ssl_cert_reqs=required",
+            "rediss://alice:secret@cache.internal:6380/2?ssl_cert_reqs=required",
+        ]
+    finally:
+        await transport.close()
+
+    monkeypatch.undo()
+    invalid_transport = RedisTransport(server, normalize_redis_url("http://localhost:6379"))
+    with pytest.raises(ValueError, match="Redis URL must specify"):
+        await invalid_transport.connect()

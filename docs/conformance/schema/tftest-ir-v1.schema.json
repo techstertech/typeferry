@@ -2608,6 +2608,109 @@
             },
             "operation": {
               "type": "string",
+              "const": "redis.normalize_url"
+            },
+            "cases": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "input": {
+                    "type": "string"
+                  },
+                  "expected": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "input",
+                  "expected"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "id",
+            "title",
+            "protocolRefs",
+            "requires",
+            "kind",
+            "operation",
+            "cases"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "$schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "schemaVersion": {
+              "type": "number",
+              "const": 1
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "protocolRefs": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "ejson",
+                  "http",
+                  "ws",
+                  "multi_client",
+                  "frame_size_limit",
+                  "origin_admission",
+                  "body_limit",
+                  "rate_limit",
+                  "response_headers",
+                  "auth",
+                  "cache",
+                  "rooms",
+                  "room_caps",
+                  "redis",
+                  "redis_codec",
+                  "room_name",
+                  "auth_primitives",
+                  "concurrency_latch",
+                  "minimongo",
+                  "mongodb_live",
+                  "client_state"
+                ]
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "unit-table"
+            },
+            "operation": {
+              "type": "string",
               "const": "room_name.format"
             },
             "cases": {

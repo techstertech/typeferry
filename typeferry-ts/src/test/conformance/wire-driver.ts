@@ -15,7 +15,10 @@ import { createClient as createRedisClient } from 'redis'
 import WebSocket from 'ws'
 
 import { EJSON } from '../../ejson'
-import { buildRedisEnvelope } from '../../server/transports/redis-transport'
+import {
+  buildRedisEnvelope,
+  normalizeRedisUrl,
+} from '../../server/transports/redis-transport'
 import { Presentation, RedisListeners, TYPEFERRY_WS_PATH } from '../../utils'
 
 import { rehydrate } from './harness'
@@ -1101,7 +1104,9 @@ export async function executeProtocolScenario(
               )
             }
 
-            const publisher = createRedisClient({ url: redisUrl })
+            const publisher = createRedisClient({
+              url: normalizeRedisUrl(redisUrl),
+            })
 
             await publisher.connect()
             try {
@@ -1125,7 +1130,9 @@ export async function executeProtocolScenario(
               )
             }
 
-            const publisher = createRedisClient({ url: redisUrl })
+            const publisher = createRedisClient({
+              url: normalizeRedisUrl(redisUrl),
+            })
 
             await publisher.connect()
             try {

@@ -2,6 +2,8 @@ import type { RedisClientOptions } from 'redis'
 import { createClient } from 'redis'
 import { afterAll, beforeAll } from 'vitest'
 
+import { normalizeRedisUrl } from '../server/transports/redis-transport'
+
 export class RedisTestUtility {
   pub: ReturnType<typeof createClient> | undefined
   sub: ReturnType<typeof createClient> | undefined
@@ -12,12 +14,23 @@ export class RedisTestUtility {
 
   async connect(options?: RedisClientOptions): Promise<void> {
     const defaultOptions: RedisClientOptions = {
-      url: process.env.REDIS_URL ?? 'redis://localhost:6379',
+      url: normalizeRedisUrl(
+        process.env.REDIS_URL ?? 'redis://localhost:6379',
+      ),
     }
 
     beforeAll(async () => {
-      this.pub = createClient({ ...defaultOptions, ...options })
-      this.sub = createClient({ ...defaultOptions, ...options })
+      const mergedOptions: RedisClientOptions = {
+        ...defaultOptions,
+        ...options,
+      }
+
+      if (typeof mergedOptions.url === 'string') {
+        mergedOptions.url = normalizeRedisUrl(mergedOptions.url)
+      }
+
+      this.pub = createClient(mergedOptions)
+      this.sub = createClient(mergedOptions)
 
       await this.pub.connect()
       await this.sub.connect()

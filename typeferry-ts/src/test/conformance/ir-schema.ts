@@ -536,6 +536,12 @@ export const RedisSigningInputUnitCaseSchema = z.strictObject({
   expectedSig: z.string().min(1).optional(),
 })
 
+export const RedisNormalizeUrlUnitCaseSchema = z.strictObject({
+  name: z.string().min(1),
+  input: z.string(),
+  expected: z.string(),
+})
+
 export const RoomNameUnitCaseSchema = z.strictObject({
   name: z.string().min(1),
   channel: z.string(),
@@ -723,6 +729,12 @@ export const UnitTableDocumentSchema = z.discriminatedUnion('operation', [
     kind: z.literal('unit-table'),
     operation: z.literal('redis.signing_input'),
     cases: z.array(RedisSigningInputUnitCaseSchema).min(1),
+  }),
+  z.strictObject({
+    ...BaseSpecMetadataFields,
+    kind: z.literal('unit-table'),
+    operation: z.literal('redis.normalize_url'),
+    cases: z.array(RedisNormalizeUrlUnitCaseSchema).min(1),
   }),
   z.strictObject({
     ...BaseSpecMetadataFields,

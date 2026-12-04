@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
-vi.mock('redis', () => ({
-  createClient: () => ({
+const { createClientMock } = vi.hoisted(() => ({
+  createClientMock: vi.fn((_opts?: unknown) => ({
     connect: vi.fn().mockResolvedValue(undefined),
     duplicate: () => ({
       connect: vi.fn().mockResolvedValue(undefined),
@@ -14,7 +14,11 @@ vi.mock('redis', () => ({
     sRem: vi.fn().mockResolvedValue(1),
     isOpen: false,
     quit: vi.fn().mockResolvedValue(undefined),
-  }),
+  })),
+}))
+
+vi.mock('redis', () => ({
+  createClient: createClientMock,
 }))
 
 import { NO_CHANNEL, Presentation } from '../../utils'
@@ -85,6 +89,34 @@ describe('RedisTransport whitebox validation & bounded channel routing', () => {
       await transport.close()
     } finally {
       propagateSpy.mockRestore()
+      await server.close()
+    }
+  })
+
+  it('normalizes valkey:// and valkeys:// URLs before calling createClient', async () => {
+    const server = new Server({
+      globalInstance: false,
+      host: '127.0.0.1',
+      port: 0,
+    })
+    await server.isReady()
+    createClientMock.mockClear()
+
+    try {
+      const transport = new RedisTransport(server, {
+        url: 'valkeys://alice:secret@cache.internal:6380/2?timeout=5',
+      })
+
+      expect(transport.opts.url).toBe(
+        'rediss://alice:secret@cache.internal:6380/2?timeout=5',
+      )
+      expect(createClientMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: 'rediss://alice:secret@cache.internal:6380/2?timeout=5',
+        }),
+      )
+      await transport.close()
+    } finally {
       await server.close()
     }
   })

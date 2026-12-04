@@ -132,6 +132,21 @@ func TestIRUnitTablesRedisCodec(t *testing.T) {
 					}
 				})
 
+			case "redis.normalize_url":
+				var tc struct {
+					Name     string `json:"name"`
+					Input    string `json:"input"`
+					Expected string `json:"expected"`
+				}
+				if err := json.Unmarshal(rawCase, &tc); err != nil {
+					t.Fatal(err)
+				}
+				t.Run(tc.Name, func(t *testing.T) {
+					if got := NormalizeURL(tc.Input); got != tc.Expected {
+						t.Fatalf("NormalizeURL(%q) = %q, want %q", tc.Input, got, tc.Expected)
+					}
+				})
+
 			default:
 				t.Fatalf("unsupported operation %q", table.Operation)
 			}

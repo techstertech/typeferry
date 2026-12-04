@@ -27,6 +27,50 @@ export const RedisKey = {
   CLIENTS: 'typeferry:clients',
 }
 
+const DEFAULT_REDIS_URL = 'redis://localhost:6379'
+const REDIS_SCHEME_PREFIX = 'redis://'
+const REDISS_SCHEME_PREFIX = 'rediss://'
+const VALKEY_SCHEME_LENGTH = 'valkey://'.length
+const VALKEYS_SCHEME_LENGTH = 'valkeys://'.length
+
+// Non-Unicode `/i` in ECMAScript folds only ASCII `A-Z` <-> `a-z`, preventing
+// non-ASCII characters such as Unicode Kelvin sign (`U+212A`) from matching.
+const VALKEY_SCHEME_PATTERN = /^valkey:\/\//i
+const VALKEYS_SCHEME_PATTERN = /^valkeys:\/\//i
+
+/**
+ * Normalizes Valkey connection URL schemes (`valkey://` and `valkeys://`) to
+ * the `redis://` and `rediss://` schemes expected by Redis client parsers
+ * (`PROTOCOL.md` section 2.3).
+ *
+ * Matches only an ASCII case-insensitive prefix at index `0` and preserves
+ * credentials, IPv6 host literals, ports, database paths, query parameters,
+ * and fragments byte-for-byte. Leaves unrecognized or malformed inputs
+ * unmodified so `createClient` still fails closed.
+ */
+export function normalizeRedisUrl(url: string): string {
+  if (VALKEYS_SCHEME_PATTERN.test(url)) {
+    return `${REDISS_SCHEME_PREFIX}${url.slice(VALKEYS_SCHEME_LENGTH)}`
+  }
+
+  if (VALKEY_SCHEME_PATTERN.test(url)) {
+    return `${REDIS_SCHEME_PREFIX}${url.slice(VALKEY_SCHEME_LENGTH)}`
+  }
+
+  return url
+}
+
+function normalizeClientOptions(options: RedisClientOptions): RedisClientOptions {
+  if (typeof options.url !== 'string') {
+    return { ...options }
+  }
+
+  return {
+    ...options,
+    url: normalizeRedisUrl(options.url),
+  }
+}
+
 /**
  * Formats the canonical length-prefixed UTF-8 signing input shared across all
  * TypeFerry server runtimes (`PROTOCOL.md` section 2.3).
@@ -181,7 +225,7 @@ export class RedisTransport {
   server: Server
 
   static defaultRedisOpts: RedisClientOptions = {
-    url: process.env.REDIS_URL ?? 'redis://localhost:6379',
+    url: normalizeRedisUrl(process.env.REDIS_URL ?? DEFAULT_REDIS_URL),
   }
 
   constructor(server: Server, opts: RedisTransportOptions | boolean) {
@@ -189,20 +233,25 @@ export class RedisTransport {
     if (typeof opts === 'object' && opts !== null) {
       const { signingSecret, ...clientOpts } = opts
       this.signingSecret = signingSecret || undefined
-      this.opts = Object.assign({}, RedisTransport.defaultRedisOpts, clientOpts)
+      this.opts = normalizeClientOptions({
+        ...RedisTransport.defaultRedisOpts,
+        ...clientOpts,
+      })
     } else {
       this.signingSecret = undefined
-      this.opts = Object.assign({}, RedisTransport.defaultRedisOpts)
+      this.opts = normalizeClientOptions(RedisTransport.defaultRedisOpts)
     }
 
     this.connect().catch(console.error)
   }
 
   private async connect() {
-    this.pub = createClient({
-      ...RedisTransport.defaultRedisOpts,
-      ...this.opts,
-    })
+    this.pub = createClient(
+      normalizeClientOptions({
+        ...RedisTransport.defaultRedisOpts,
+        ...this.opts,
+      }),
+    )
     this.sub = this.pub.duplicate()
 
     const publisher = this.pub

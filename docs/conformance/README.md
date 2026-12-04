@@ -44,8 +44,9 @@ docs/conformance/
      (`typeferry-py/tests/conformance/test_ir_unit_tables.py`), and Go
      (`typeferry-go/{ejson,redistransport,runtime,auth}/ir_unit_tables_test.go`).
    - Covers pure, deterministic contracts: EJSON round-trip and canonical key
-     ordering, Redis envelope encoding/parsing/HMAC signing, length-prefixed
-     UTF-8 room names, refresh-token cookies, and User-Agent device parsing.
+     ordering, Redis / Valkey URL normalization and envelope encoding/parsing/HMAC
+     signing, length-prefixed UTF-8 room names, refresh-token cookies, and
+     User-Agent device parsing.
 
 2. **`protocol-scenario` (`docs/conformance/specs/protocol/**/*.ir.json`)**
    - Executed over real loopback HTTP and WebSocket sockets by one shared

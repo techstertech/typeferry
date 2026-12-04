@@ -61,7 +61,7 @@ follows JavaScript index-key order; canonical non-index keys use UTF-16 order.
 
 ## Attach transports
 
-Unlike the TypeScript server, the Python `Server` does not open a listener. An application attaches the HTTP and/or WebSocket adapters from `typeferry.server.transports` to its ASGI host. Redis is optional and propagates events among instances. Review the transport tests and [`scripts/conformance_server.py`](scripts/conformance_server.py) for executable assembly against the current APIs.
+Unlike the TypeScript server, the Python `Server` does not open a listener. An application attaches the HTTP and/or WebSocket adapters from `typeferry.server.transports` to its ASGI host. Redis or Valkey (`redis://`, `rediss://`, `valkey://`, `valkeys://`) is optional and propagates events among instances. Review the transport tests and [`scripts/conformance_server.py`](scripts/conformance_server.py) for executable assembly against the current APIs.
 
 Both transports accept `origins=None` for unrestricted admission. An explicit
 empty list rejects all named origins. A configured allowlist rejects missing

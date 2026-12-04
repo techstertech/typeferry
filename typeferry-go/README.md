@@ -73,8 +73,11 @@ checks cannot restore retired rooms. `runtime.ErrClosed` identifies rejected
 work. Already admitted callbacks belong to their transport/caller lifetime:
 close and join those owners before releasing application resources. A socket
 close callback must not recursively close its owning runtime.
-Cluster events use the shared `events` pub/sub envelope. `redistransport.Connect`
-waits for subscription readiness; close the returned client on shutdown.
+Cluster events use the shared `events` pub/sub envelope over Redis or Valkey.
+`redistransport.ParseURL`, `redistransport.ConnectURL`, and
+`redistransport.ConnectURLWithOptions` accept `redis://`, `rediss://`,
+`valkey://`, `valkeys://`, and `unix://` URLs. `redistransport.Connect` waits
+for subscription readiness; close the returned client on shutdown.
 
 Run `go test ./...`, `go test -race ./...`, and `go vet ./...` in this
 directory. See [the parity specification](../specs/2026-09-29-go-server-parity.md)

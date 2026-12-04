@@ -25,6 +25,7 @@ from typeferry.server.room_name import get_room_name
 from typeferry.server.transports.redis import (
     build_redis_envelope,
     format_redis_signing_input,
+    normalize_redis_url,
     parse_redis_envelope,
     sign_redis_envelope,
 )
@@ -123,6 +124,10 @@ def test_ir_unit_table_case(
                 case["signingSecret"],
             )
             assert sig == case["expectedSig"]
+        return
+
+    if operation == "redis.normalize_url":
+        assert normalize_redis_url(case["input"]) == case["expected"]
         return
 
     if operation == "room_name.format":

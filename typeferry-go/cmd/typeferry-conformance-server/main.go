@@ -20,7 +20,6 @@ import (
 	"github.com/leonardoventurini/typeferry/typeferry-go/redistransport"
 	"github.com/leonardoventurini/typeferry/typeferry-go/runtime"
 	"github.com/leonardoventurini/typeferry/typeferry-go/websocket"
-	"github.com/redis/go-redis/v9"
 )
 
 const schemaVersion = 1
@@ -418,16 +417,13 @@ func buildConfiguredRuntime(setup configurePayload) (*activeRuntime, error) {
 		if redisURL == "" {
 			return nil, errors.New("redisEnabled requested without REDIS_URL or TYPEFERRY_TEST_REDIS_URL")
 		}
-		redisOpts, err := redis.ParseURL(redisURL)
-		if err != nil {
-			return nil, err
-		}
 		connectCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		redisClient, err = redistransport.ConnectWithOptions(
+		var err error
+		redisClient, err = redistransport.ConnectURLWithOptions(
 			connectCtx,
 			server,
-			redisOpts,
+			redisURL,
 			redistransport.Options{SigningSecret: setup.ServerOptions.RedisSigningSecret},
 		)
 		if err != nil {

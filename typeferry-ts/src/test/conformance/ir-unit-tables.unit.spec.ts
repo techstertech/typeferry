@@ -19,6 +19,7 @@ import { getRoomName } from '../../server/methods'
 import {
   buildRedisEnvelope,
   formatRedisSigningInput,
+  normalizeRedisUrl,
   parseRedisEnvelope,
   signRedisEnvelope,
 } from '../../server/transports/redis-transport'
@@ -163,6 +164,14 @@ describe('TFTest IR v1 unit tables [ts]', () => {
 
                 expect(sig).toBe(testCase.expectedSig)
               }
+            })
+          }
+          break
+
+        case 'redis.normalize_url':
+          for (const testCase of document.cases) {
+            it(testCase.name, () => {
+              expect(normalizeRedisUrl(testCase.input)).toBe(testCase.expected)
             })
           }
           break

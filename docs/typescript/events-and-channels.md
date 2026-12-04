@@ -24,7 +24,7 @@ export function announceMessageChange(
 
 Use a shared constant for each event name. A private channel name should derive from authenticated server state, not untrusted request data. Configure `shouldSubscribe` or equivalent authorization so clients cannot join another user's channel.
 
-Event options can enforce authenticated use, control subscription, exclude the originator, and enable cluster propagation. Redis transport is appropriate when multiple server processes must fan out the same event.
+Event options can enforce authenticated use, control subscription, exclude the originator, and enable cluster propagation. Redis transport is appropriate when multiple server processes must fan out the same event; both Redis (`redis://`, `rediss://`) and Valkey (`valkey://`, `valkeys://`) connection URLs are accepted.
 
 ## Recheck access before delivery
 

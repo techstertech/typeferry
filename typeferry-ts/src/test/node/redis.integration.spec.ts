@@ -5,9 +5,15 @@ import { RedisTestUtility } from '../redis-test-utility'
 import { TestUtility } from '../test-utility'
 
 describe('Redis Pub/Sub', () => {
+  const rawRedisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379'
+  const valkeyRedisUrl = rawRedisUrl.replace(/^redis:\/\//i, 'valkey://')
+
   const redis = new RedisTestUtility()
   const test1 = new TestUtility({ globalInstance: false, redis: true })
-  const test2 = new TestUtility({ globalInstance: false, redis: true })
+  const test2 = new TestUtility({
+    globalInstance: false,
+    redis: { url: valkeyRedisUrl },
+  })
 
   afterEach(async () => {
     const keys = await redis.pub!.keys('typeferry:*')

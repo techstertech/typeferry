@@ -3,12 +3,12 @@ package redistransport
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/leonardoventurini/typeferry/typeferry-go/ejson"
 	"github.com/leonardoventurini/typeferry/typeferry-go/runtime"
-	"github.com/redis/go-redis/v9"
 )
 
 type channelSocket struct{ frames chan string }
@@ -54,7 +54,7 @@ func TestRedisCrossInstanceDelivery(t *testing.T) {
 	if url == "" {
 		t.Skip("set TYPEFERRY_TEST_REDIS_URL to a disposable Redis instance")
 	}
-	options, err := redis.ParseURL(url)
+	options, err := ParseURL(url)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,11 @@ func TestRedisCrossInstanceDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer firstRedis.Close()
-	secondRedis, err := Connect(ctx, second, options)
+	secondURL := url
+	if strings.HasPrefix(url, "redis://") {
+		secondURL = "valkey://" + strings.TrimPrefix(url, "redis://")
+	}
+	secondRedis, err := ConnectURL(ctx, second, secondURL)
 	if err != nil {
 		t.Fatal(err)
 	}

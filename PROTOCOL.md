@@ -53,8 +53,8 @@ server is a protocol regression.
 ## 2. Transports
 
 TypeFerry exposes two client-facing transports (HTTP and WebSocket) and
-one server-to-server transport (Redis pub/sub for multi-instance event
-propagation).
+one server-to-server transport (Redis / Valkey pub/sub for multi-instance
+event propagation).
 
 ### 2.1 HTTP transport
 
@@ -296,7 +296,20 @@ NOT reuse codes in the RFC reserved range for TypeFerry-specific signals.
 ### 2.3 Redis pub/sub transport (optional, multi-instance)
 
 Used exclusively for propagating events between TypeFerry server
-instances. Clients never see this transport directly.
+instances over Redis or Valkey (which implements the identical RESP wire
+commands). Clients never see this transport directly.
+
+**Connection URL schemes:**
+
+Any implementation or helper that accepts a connection URL for this transport
+MUST accept `redis://`, `rediss://` (TLS), `valkey://`, and `valkeys://` (TLS).
+Before passing a URL to a Redis client parser that recognizes only `redis://`
+and `rediss://`, the implementation MUST normalize an ASCII case-insensitive
+leading `valkey://` prefix to `redis://` and `valkeys://` to `rediss://` (per
+RFC 3986 §3.1), preserving credentials, host, port, database path, query
+parameters, and fragment byte-for-byte. Other schemes (`unix://`, unrecognized
+schemes, or malformed inputs) MUST remain unmodified so invalid URLs continue
+to fail closed.
 
 | Property            | Value                                                        |
 |---------------------|--------------------------------------------------------------|

@@ -25,6 +25,7 @@ import contextlib
 import hashlib
 import hmac
 import logging
+import re
 from typing import TYPE_CHECKING, Any, cast
 
 import redis.asyncio as aioredis
@@ -39,6 +40,30 @@ if TYPE_CHECKING:
 _log = logging.getLogger(__name__)
 
 _REDIS_URL_DEFAULT = "redis://localhost:6379"
+_REDIS_SCHEME_PREFIX = "redis://"
+_REDISS_SCHEME_PREFIX = "rediss://"
+_VALKEY_SCHEME_LEN = len("valkey://")
+_VALKEYS_SCHEME_LEN = len("valkeys://")
+_VALKEY_SCHEME_PATTERN = re.compile(r"^valkey://", re.IGNORECASE | re.ASCII)
+_VALKEYS_SCHEME_PATTERN = re.compile(r"^valkeys://", re.IGNORECASE | re.ASCII)
+
+
+def normalize_redis_url(url: str) -> str:
+    """Normalize ``valkey://`` and ``valkeys://`` URL schemes (PROTOCOL.md §2.3).
+
+    Matches only an ASCII case-insensitive prefix at index ``0`` and preserves
+    credentials, IPv6 host literals, ports, database paths, query parameters,
+    and fragments byte-for-byte. Leaves unrecognized or malformed inputs
+    unmodified so ``redis.asyncio.from_url`` still fails closed.
+    """
+
+    if _VALKEYS_SCHEME_PATTERN.match(url):
+        return f"{_REDISS_SCHEME_PREFIX}{url[_VALKEYS_SCHEME_LEN:]}"
+
+    if _VALKEY_SCHEME_PATTERN.match(url):
+        return f"{_REDIS_SCHEME_PREFIX}{url[_VALKEY_SCHEME_LEN:]}"
+
+    return url
 
 
 def format_redis_signing_input(
@@ -159,7 +184,7 @@ class RedisTransport:
         signing_secret: str | None = None,
     ) -> None:
         self.server = server
-        self.url = url or _REDIS_URL_DEFAULT
+        self.url = normalize_redis_url(url or _REDIS_URL_DEFAULT)
         self.signing_secret = signing_secret or None
         self._pub = None
         self._sub = None
@@ -173,10 +198,11 @@ class RedisTransport:
     async def connect(self) -> None:
         """Open publisher and subscriber connections; begin listening."""
 
-        self._pub = aioredis.from_url(self.url, decode_responses=True)
+        normalized_url = normalize_redis_url(self.url)
+        self._pub = aioredis.from_url(normalized_url, decode_responses=True)
         # Dedicated subscriber client — redis-py requires a separate
         # connection for pub/sub.
-        self._sub = aioredis.from_url(self.url, decode_responses=True)
+        self._sub = aioredis.from_url(normalized_url, decode_responses=True)
         await cast(Any, self._pub.ping())
 
         pubsub = self._sub.pubsub()
