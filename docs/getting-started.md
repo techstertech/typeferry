@@ -14,7 +14,7 @@ The template pins its runtime in `template/.mise.toml` and uses its own npm proj
 ## 1. Clone and install
 
 ```sh
-git clone https://github.com/leonardoventurini/typeferry.git
+git clone https://github.com/techstertech/typeferry.git
 cd typeferry/template
 mise install
 mise exec -- npm ci
@@ -60,11 +60,11 @@ the complete command contract and optional configuration.
 
 The example flow is:
 
-1. `client/app.tsx` calls `useMethod({ method: 'messages.list' })`.
+1. `client/app.tsx` calls `client.m.messages.list()` on mount and subscribes to `messages:changed` with `useRemoteEvent`.
 2. `server/methods/messages.ts` registers `MessagesMethods` under the `messages` namespace.
 3. TypeFerry dispatches `messages.list` with an authenticated `ClientNode`.
-4. The method returns EJSON-compatible data to the hook.
-5. Mutations emit `messages:changed`; the hook refreshes authoritative state.
+4. The method returns EJSON-compatible data to the component.
+5. Mutations emit `messages:changed` on the owner's channel; `useRemoteEvent` refetches authoritative state.
 
 Read [server and RPC](typescript/server-rpc.md) and [React integration](typescript/react.md) to build the same flow in your application.
 

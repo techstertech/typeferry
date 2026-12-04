@@ -3,7 +3,7 @@
 Use this page to choose the smallest guide that matches what you are building. [`PROTOCOL.md`](../PROTOCOL.md) is the normative source for wire behavior; these guides explain application development against the current implementations.
 
 > [!NOTE]
-> TypeScript is the only publicly published implementation, available on npm as `typeferry`. Begin with the [quickstart](getting-started.md) and consult [`RELEASING.md`](../RELEASING.md) for publication status.
+> TypeScript is the only publicly published implementation, distributed as verified `typeferry-<version>.tgz` tarballs via [GitHub Releases](https://github.com/techstertech/typeferry/releases). Begin with the [quickstart](getting-started.md) and consult [`RELEASING.md`](../RELEASING.md) for publication status and SLSA/SBOM verification.
 
 ## Start here
 
@@ -27,6 +27,8 @@ Use this page to choose the smallest guide that matches what you are building. [
 | Use typed MongoDB collections and live invalidation | [MongoDB](typescript/mongodb.md) |
 | Serialize extended values | [EJSON](typescript/ejson.md) |
 | Query and observe in-memory application data | [Local document collections](typescript/minimongo.md) |
+| Package and run an existing React client on iOS | [iOS applications](typescript/ios-applications.md) |
+| Authenticate native iOS sessions safely | [Native authentication](typescript/native-authentication.md) |
 | Build and deploy a Node.js application | [Deployment](typescript/deployment.md) |
 
 ## Python

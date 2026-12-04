@@ -14,106 +14,53 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/techstertech/typeferry/badge)](https://scorecard.dev/viewer/?uri=github.com/techstertech/typeferry)
 [![License](https://img.shields.io/github/license/techstertech/typeferry)](LICENSE)
 
-Build a full-stack TypeScript application from one server contract.
+**One server contract for typed RPC, real-time events, live data, and full-stack TypeScript delivery — with zero codegen.**
 
-Define a method on the server, validate its input at runtime, and call it from
-the client with its path, parameters, and result inferred by TypeScript. The
-same client handles HTTP, WebSockets, authenticated events, and live data;
-React hooks turn those operations into application state.
+Define a method on the server, validate its network input with Zod, and call it from the browser, React, Node.js, or Capacitor iOS with its path, arguments, and return type inferred directly by TypeScript. Rich values (`Date`, `Uint8Array`, `RegExp`, `ObjectId`, custom codecs) cross HTTP and WebSocket intact via EJSON, while private channels and authorized MongoDB live publications push updates over the same authenticated connection.
 
-TypeFerry also owns the development loop around that contract. One package
-runs the client and server, configures their proxy, splits tests by runtime,
-and builds both sides for production. There is no generated client to keep in
-sync and no separate Vite or Vitest setup to assemble.
+TypeFerry also owns the application toolchain around that contract. One CLI (`typeferry develop`, `typeferry test`, `typeferry build`, `typeferry native`) runs the Vite client and watched Node.js server, configures their RPC and WebSocket proxy, runs unit, database-integration, and Playwright browser tests, and bundles both sides for production — with no generated client artifacts and no Vite or Vitest config files to maintain.
 
 ```sh
 npm install https://github.com/techstertech/typeferry/releases/download/v0.18.2/typeferry-0.18.2.tgz
 ```
 
-## Where TypeFerry shines
+> **AI coding agents:** Start at [`llms.txt`](llms.txt) or the [AI agent application guide](docs/agents/application-development.md) for consumer apps, and [`docs/agents/README.md`](docs/agents/README.md) when working on TypeFerry itself.
 
-TypeFerry is designed for full-stack TypeScript teams that want to build a
-feature once and carry its contract all the way to the interface.
+---
 
-### Ship a feature without building the plumbing first
-
-A typical feature stays in one connected workflow:
+## Architecture at a glance
 
 ```text
-server method + Zod schema
-            |
-            v
-inferred client path, input, and result
-            |
-            v
-React loading, error, and result state
-            |
-            v
-event invalidation or a live publication
+  SERVER (Node.js — or polyglot Go / Python wire-compatible servers)
+  +-------------------------------------------------------------------------+
+  | @Namespace / @Method / @Schema(zod) / @Protected / @Cached / @Use       |
+  | WorkOS AuthKit BFF + RBAC  |  MongoDB change streams  |  Redis HMAC bus |
+  +------------------------------------+------------------------------------+
+                                       |
+                     Normative Wire Protocol (PROTOCOL.md)
+               HTTP RPC (/__h)  +  WebSocket (/typeferry-ws)  +  EJSON
+                                       |
+                                       v
+  CLIENT & UI (TypeScript — zero codegen, inferred from server types)
+  +-------------------------------------------------------------------------+
+  | Client<Api> (HTTP + WS, retries, admission, Web Locks token refresh)    |
+  |   +-- client.m.<namespace>.<method>(...)   typed RPC calls              |
+  |   +-- Minimongo & MongoLiveView            in-memory + live delta state |
+  |   +-- typeferry/react hooks                useMethod, useRemoteEvent,   |
+  |                                            useMongoLivePublication      |
+  +-----------------+------------------+-------------------+----------------+
+                    |                  |                   |
+                    v                  v                   v
+               Web Browser       Node.js / CLI       Capacitor iOS
 ```
 
-There is no schema compiler or generated client artifact between those steps.
-Rename a method, change its input, or change its result and TypeScript reports
-affected client calls during development.
+---
 
-### Add real-time behavior without adding a second application model
+## Progressive code walkthrough
 
-RPC and real-time updates use the same server, client context, authentication
-state, and serialization rules. A mutation can emit a private event after an
-acknowledged write; React can then refresh the authoritative query. When a
-screen needs finer-grained updates, an authorized MongoDB publication can send
-an initial snapshot and apply changes over the same WebSocket connection.
+### Step 1: Minimal typed RPC in 15 lines (example)
 
-That makes TypeFerry particularly useful for collaborative interfaces,
-dashboards, inboxes, operational tools, and mobile companions where ordinary
-request/response features gradually become live.
-
-### Keep the application workflow as cohesive as the runtime
-
-The package supplies the development server, client/server builds, proxying,
-and unit, integration, and browser test projects. A conventional application
-can start with three commands and no TypeFerry, Vite, or Vitest configuration:
-
-```sh
-typeferry develop
-typeferry test
-typeferry build
-```
-
-Configuration remains available when the defaults stop fitting. Production
-startup, infrastructure, secrets, authorization policy, and database access
-remain application-owned rather than hidden behind the framework.
-
-### Grow beyond a browser-only TypeScript service
-
-The framework-independent client works in browsers and Node.js, while React is
-an adapter over that client rather than a separate runtime. The same React
-application can also be packaged for iOS through the optional Capacitor tools.
-
-For services that cross language boundaries, Python and Go server
-implementations target the same documented wire protocol and shared
-conformance fixtures. TypeScript remains the reference and only currently
-published package.
-
-The [Go server candidate](typeferry-go/README.md) provides EJSON, typed RPC and
-events, HTTP/WebSocket attachment, Redis propagation and authentication helpers
-for an application-owned `net/http` host. It passes local shared-fixture,
-race and real TypeScript-client checks locally and in CI. Its public API is
-approved. [Go release tags remain uncreated](RELEASING.md#go-candidate-review).
-
-### When it is a good fit
-
-TypeFerry is strongest when your application has a Node.js and TypeScript
-center of gravity, uses React or a framework-independent TypeScript client,
-and benefits from typed RPC plus authenticated real-time updates. It is less
-opinionated about deployment and persistence: use the production platform you
-already trust, and use the optional MongoDB extension only when its
-native-driver-first model fits the service.
-
-## From a server method to a typed client call
-
-Define a namespace, validate its network input with Zod, and infer the client
-contract from the implementation:
+Export the inferred namespace type from the server and pass it to `Client<Api>`. There is no schema compiler or build step between them — rename a method or change a field and `tsc` reports every affected caller immediately:
 
 ```ts
 // server/greeting.ts
@@ -127,11 +74,7 @@ import {
 } from 'typeferry/server/decorators'
 import { z } from 'zod'
 
-const greetingSchema = z.object({
-  name: z.string().trim().min(1),
-})
-
-type GreetingInput = z.infer<typeof greetingSchema>
+const greetingSchema = z.object({ name: z.string().trim().min(1) })
 
 @Namespace('greeting')
 export class GreetingMethods {
@@ -139,7 +82,7 @@ export class GreetingMethods {
   @Schema(greetingSchema)
   async hello(
     _client: ClientNode,
-    input: GreetingInput,
+    input: z.infer<typeof greetingSchema>,
   ): Promise<string> {
     return `Hello, ${input.name}!`
   }
@@ -148,140 +91,211 @@ export class GreetingMethods {
 export type GreetingApi = InferNamespace<GreetingMethods, 'greeting'>
 
 const server = new Server({ host: '127.0.0.1', port: 8002 })
-
 registerNamespace(GreetingMethods)
 await server.isReady()
 ```
-
-Parameterize the client with that exported type. The method path, input, and
-result are now checked by TypeScript:
 
 ```ts
 // client/greeting.ts
 import { Client } from 'typeferry/client'
 import type { GreetingApi } from '../server/greeting'
 
-const client = new Client<GreetingApi>({
-  host: '127.0.0.1',
-  port: 8002,
-})
+const client = new Client<GreetingApi>({ host: '127.0.0.1', port: 8002 })
 
-const greeting = await client.m.greeting.hello({ name: 'Ada' })
+const message = await client.m.greeting.hello({ name: 'Ada' })
 //    ^? string
 ```
 
-Decorators can also attach middleware, authentication requirements, caching,
-and schemas to a namespace or method; application code retains authorization
-decisions. Read the [server and RPC guide](docs/typescript/server-rpc.md) and
-[client guide](docs/typescript/client.md) for the complete lifecycle.
+### Step 2: Authenticated real-time slice with EJSON and React (example)
 
-## One framework from transport to UI
+Real features rarely stop at request/response. Because RPC, authentication, events, and EJSON share one connection and context:
 
-```text
-Decorated Node.js methods
-          │
-          ├── HTTP RPC ───────────────┐
-          ├── WebSocket RPC           │
-          └── events and channels     │
-                                      ▼
-                         Typed TypeScript client
-                                      │
-                         ┌────────────┴────────────┐
-                         ▼                         ▼
-                 React state hooks       framework-agnostic code
-                         │
-                         ▼
-              browser or Capacitor iOS
+1. A `@Protected()` method writes to the database using the authenticated `client.userId`.
+2. After the write succeeds, the server emits an invalidation on that user's private channel.
+3. Native `Date` values travel across the wire intact via EJSON (no manual ISO string parsing).
+4. React's `useMethod` fetches the initial state and automatically refetches when the channel event arrives.
 
-MongoDB change streams ──► authorized live publications ──► React/client state
-```
+```ts
+// common/messages.ts
+export const MESSAGES_CHANGED = 'messages:changed'
 
-### Server and transport
-
-- Namespaced RPC methods with Zod validation, middleware, protection, caching,
-  rate limiting, and structured errors.
-- HTTP and persistent WebSocket transports backed by one Node.js server.
-- Server-to-client events, named channels, rooms, origin exclusion, and
-  optional Redis propagation across server processes.
-- EJSON serialization for dates, binary data, regular expressions,
-  non-finite numbers, and application-defined types.
-
-### Client and React
-
-- A framework-independent TypeScript client for browsers and Node.js.
-- Automatic connection lifecycle, retry and HTTP fallback controls, context,
-  authentication state, logging, and channel subscriptions.
-- React hooks for RPC state, lazy calls, debouncing, cache controls,
-  event-driven refresh, subscriptions, reconnection state, and token refresh.
-
-### Authentication and data
-
-- JWT, sessions, secure-cookie helpers, token refresh, cross-tab synchronization,
-  device metadata, and Google OAuth building blocks.
-- A native-driver-first MongoDB extension with typed collections, indexes,
-  Zod-to-BSON schema enforcement, timestamps, and change-stream events.
-- Authorized live MongoDB publications that deliver an initial snapshot and
-  apply added, changed, and removed operations over WebSocket, including
-  bounded ordered windows and automatic resynchronization.
-
-## Develop, test, and build an application
-
-Applications can use conventional root-level `client/`, `common/`, `server/`,
-and `test/` directories with no TypeFerry, Vite, or Vitest configuration:
-
-```json
-{
-  "scripts": {
-    "develop": "typeferry develop",
-    "build": "typeferry build",
-    "test": "typeferry test"
-  }
+export interface Message {
+  id: string
+  text: string
+  createdAt: Date // preserved as a real Date across HTTP and WebSocket via EJSON
 }
 ```
 
-- `typeferry develop` runs the Vite client and watched Node.js server with the
-  development proxy configured for RPC traffic.
-- `typeferry test unit`, `integration`, or `browser` selects the corresponding
-  Vitest project; browser tests run through Playwright.
-- `typeferry build` produces the Vite client and a bundled Node.js server for
-  deployment.
-- An optional typed `typeferry.config.ts` exposes supported ports, proxy routes,
-  test configuration, build extensions, server externals, and application
-  targets without handing ownership of the toolchain back to the application.
+```ts
+// server/methods/messages.ts
+import type { ClientNode } from 'typeferry/server'
+import {
+  type InferNamespace,
+  Method,
+  Namespace,
+  Protected,
+  registerNamespace,
+  Schema,
+} from 'typeferry/server/decorators'
+import { z } from 'zod'
+import { MESSAGES_CHANGED, type Message } from '@/common/messages'
+import { messagesCollection } from '@/server/db'
 
-See the [application framework guide](docs/typescript/application-framework.md)
-for conventions, configuration, migration, deployment boundaries, and
-troubleshooting.
+const createSchema = z.object({ text: z.string().trim().min(1).max(280) })
 
-## Take the same client to iOS
+@Namespace('messages')
+@Protected()
+export class MessagesMethods {
+  @Method()
+  async list(client: ClientNode): Promise<readonly Message[]> {
+    return messagesCollection.findByOwner(String(client.userId))
+  }
 
-The optional iOS target bundles an existing React client with Capacitor.
-Ordinary web applications do not import Capacitor or pay for the native path.
+  @Method()
+  @Schema(createSchema)
+  async create(
+    client: ClientNode,
+    input: z.infer<typeof createSchema>,
+  ): Promise<Message> {
+    const ownerId = String(client.userId)
+    const message = await messagesCollection.insert(ownerId, input.text)
 
-```sh
-npm exec -- typeferry build --target ios
-npm exec -- typeferry native add ios
-npm exec -- typeferry native doctor ios
-npm exec -- typeferry native run ios
+    // Emit only after the write resolves so subscribers read committed state.
+    client.server.channel(ownerId).emit(MESSAGES_CHANGED, { id: message.id })
+    return message
+  }
+}
+
+export type MessageApi = InferNamespace<MessagesMethods, 'messages'>
+registerNamespace(MessagesMethods)
 ```
 
-TypeFerry can generate and safely synchronize the conventional native bridge,
-inspect available simulators, diagnose the local toolchain, build and launch an
-app, stream its logs, and capture screenshots. Product identity, signing,
-entitlements, native assets, physical-device testing, and distribution remain
-application-owned. Read the [iOS application guide](docs/typescript/ios-applications.md)
-and [native authentication guide](docs/typescript/native-authentication.md).
+```tsx
+// client/messages-panel.tsx
+import { useAuth, useClient, useMethod } from 'typeferry/react'
+import { MESSAGES_CHANGED, type Message } from '@/common/messages'
+import type { MessageApi } from '@/server/methods/messages'
+
+export function MessagesPanel({ ownerId }: { ownerId: string }) {
+  const client = useClient<MessageApi>()
+  const { authenticated } = useAuth()
+
+  const messages = useMethod<undefined, readonly Message[]>({
+    method: 'messages.list',
+    event: MESSAGES_CHANGED,
+    channel: ownerId,
+    authenticated,
+    defaultValue: [],
+  })
+
+  async function send(text: string): Promise<void> {
+    if (!client) return
+    await client.m.messages.create({ text })
+  }
+
+  if (messages.loading) return <p>Loading…</p>
+
+  return (
+    <ul>
+      {messages.result.map(m => (
+        <li key={m.id}>
+          {m.text} ({m.createdAt.toLocaleTimeString()})
+        </li>
+      ))}
+    </ul>
+  )
+}
+```
+
+When a screen needs incremental deltas instead of full query refetch, `useMongoLivePublication` streams an initial snapshot followed by `added`, `changed`, and `removed` operations over the same WebSocket — including bounded sorted windows and automatic resynchronization.
+
+---
+
+## What ships in the box
+
+### RPC, validation, and transport (`typeferry/server`, `typeferry/ejson`)
+
+- **Namespaced RPC & decorators**: `@Namespace`, `@Method`, `@Schema` (Zod), `@Use` middleware, `@Protected` / `@Public`, and `@Cached` / `@NoCache`.
+- **Safe caching & admission**: Method result caching is restricted to anonymous calls so authenticated responses never cross principals; per-peer rate limiting groups connections behind proxies; route-specific HTTP body ceilings and opt-in `bodyMode: 'streaming'` reject oversized or unauthorized uploads before buffering.
+- **Dual transport on one server**: Hono-backed HTTP RPC (`/__h`) for isolated calls and persistent WebSockets (`/typeferry-ws`) for stateful sessions and subscriptions, with strict origin allowlists.
+- **Canonical EJSON**: Lossless wire encoding for `Date`, `Uint8Array` binary payloads, `RegExp`, `NaN` / `±Infinity`, MongoDB `ObjectId`, and custom application codecs.
+
+### Real-time events, Minimongo, and live MongoDB (`typeferry/mongodb`, `typeferry/minimongo`)
+
+- **Scoped pub/sub**: Private channels, rooms, origin exclusion, and opt-in **delivery-time authorization** (`revalidateOnDelivery: true`) that rechecks live permissions before each frame leaves a server instance.
+- **Authenticated cluster fan-out**: Optional Redis pub/sub and presence adapter with canonical length-prefixed UTF-8 **HMAC-SHA256 envelope signing**.
+- **Native-driver MongoDB extension**: Typed collections, index registration, Zod-to-BSON schema generation, automatic timestamps, and replica-set change-stream observers without hiding the official `mongodb` driver behind an ORM.
+- **Live publications & Minimongo**: Authorized live queries (`useMongoLivePublication`) with initial snapshots, ordered window maintenance, and resync, backed on the client by immutable, event-driven in-memory Mongo-style collections (`typeferry/minimongo`).
+
+### Authentication, WorkOS AuthKit BFF, and session resilience (`typeferry/auth`, `typeferry/workos/*`)
+
+- **Core auth building blocks**: JWT verification, session cookies, device User-Agent metadata, and Google OAuth helpers (`typeferry/auth/server/oauth`, `typeferry/auth/client/oauth`).
+- **Sleep/wake & multi-tab resilience**: Browser token refresh coordinates across tabs with a single origin-scoped Web Lock, rejects stale or post-logout updates, and recovers healthy WebSockets across laptop sleep or mobile backgrounding without false logouts.
+- **Enterprise WorkOS BFF (`typeferry/workos/*`)**:
+  - `typeferry/workos/server`: Sealed `HttpOnly` cookie sessions (`wos-session`) — **no JWT ever enters browser JavaScript, `localStorage`, or WebSocket query strings** — plus 3-layer authorization (`@RequireOrg`, `@RequirePermission`, and custom `@Use` resource guards), organization channel isolation, and signature-verified webhook revocation that evicts live sockets immediately.
+  - `typeferry/workos/react`: `<WorkOSProvider>`, `useWorkOSSession()`, and `useWorkOSPermissions()`.
+  - `typeferry/workos/testing`: `createFakeWorkOS()` deterministic in-process test double with zero `@workos-inc/node` runtime dependency.
+
+### Zero-config toolchain and native iOS (`typeferry`, `typeferry/config`, `typeferry/native`)
+
+```sh
+typeferry develop          # Vite client + watched Node server + RPC/WS/OAuth proxy
+typeferry test             # unit + integration + real Playwright Chromium browser suites
+typeferry build            # production client assets + bundled Node server
+typeferry native run ios   # optional Capacitor iOS bridge, doctor, simulator, and logs
+```
+
+- **No config sprawl**: Conventional `client/`, `common/`, `server/`, and `test/` directories work out of the box with `@/` root imports and Tailwind CSS v4. Add a typed `typeferry.config.ts` (`defineConfig`) only when overriding ports, proxy routes, build targets, or test timeouts.
+- **Optional Capacitor iOS target**: Bundle the same React client for iOS (`typeferry build --target ios`, `typeferry native add|doctor|run ios`) with native session handoff helpers, while ordinary web apps never load Capacitor.
+
+---
+
+## Built for humans and AI coding agents
+
+Most full-stack stacks force humans and AI agents to coordinate four moving parts per feature: route handlers, OpenAPI/GraphQL codegen, client fetchers/WebSocket glue, and bundler/test configs. TypeFerry collapses that surface into one compiler-checked loop:
+
+```text
+  common/ schema & types  --->  server/ @Method  --->  client/ & React hooks
+            ^                                                    |
+            +---- tsc + split unit / integration / browser ------+
+                  (no codegen step, no Vite/Vitest config drift)
+```
+
+- **Zero codegen drift**: Server TypeScript types flow directly into `Client<Api>`. Agents cannot forget to regenerate a client or hallucinate an endpoint path without failing `tsc --noEmit`.
+- **Strict public import map**: Every capability lives at a stable, documented subpath; internal `dist/` paths are unexported.
+- **Real-environment split testing**: `*.unit.spec.ts(x)` runs fast pure checks, `*.integration.spec.ts(x)` exercises real MongoDB replica sets and Redis, and `*.browser.spec.tsx` runs in real Chromium via Playwright rather than fragile DOM shims.
+- **Dedicated agent documentation**:
+  - Building an application with TypeFerry: [`llms.txt`](llms.txt) and [`docs/agents/application-development.md`](docs/agents/application-development.md).
+  - Modifying TypeFerry itself: [`docs/agents/README.md`](docs/agents/README.md) and scoped `AGENTS.md` files.
+
+| Subpath | Purpose |
+|---|---|
+| `typeferry/client` | Framework-independent browser and Node.js RPC/event client |
+| `typeferry/server` | Node.js HTTP and WebSocket server runtime |
+| `typeferry/server/decorators` | `@Namespace`, `@Method`, `@Schema`, `@Protected`, `@Cached`, `@Use`, `InferNamespace` |
+| `typeferry/server/transports` | Node Hono HTTP, WebSocket, and signed Redis cluster transports |
+| `typeferry/react` | `ClientProvider`, `useMethod`, `useRemoteEvent`, `useSubscribe`, `useMongoLivePublication`, `useConnectionState` |
+| `typeferry/auth` | JWT, session, cookie, and OAuth (`typeferry/auth/server/oauth`, `typeferry/auth/client/oauth`) helpers |
+| `typeferry/workos/server` | WorkOS AuthKit sealed-cookie BFF, `@RequireOrg`, `@RequirePermission`, webhook revocation |
+| `typeferry/workos/react` | `WorkOSProvider`, `useWorkOSSession`, `useWorkOSPermissions` |
+| `typeferry/workos/testing` | Deterministic `createFakeWorkOS` test double |
+| `typeferry/mongodb` | Native-driver typed collections, schemas, change streams, and live publications (`typeferry/mongodb/decorators`) |
+| `typeferry/minimongo` | Immutable, reactive in-memory Mongo-style document collections |
+| `typeferry/ejson` | Extended JSON serialization (`Date`, `Uint8Array`, `RegExp`, non-finite numbers, custom types) |
+| `typeferry/native` | Capacitor iOS runtime and native session helpers |
+| `typeferry/config` | Typed `defineConfig` for optional `typeferry.config.ts` overrides |
+| `typeferry/test` | Vitest-compatible test primitives for `unit`, `integration`, and `browser` suites |
+
+---
 
 ## Run the reference application
 
-The repository includes a React, Node.js, and MongoDB application that shows a
-protected mutation, an acknowledged database write, a private real-time event,
-and authoritative UI refresh.
+The [`template/`](template/) directory is a complete standalone React, Node.js, and MongoDB application demonstrating migrations, `@Protected()` methods, Zod validation, acknowledged writes, owner-scoped real-time invalidation, and split unit/integration/browser tests.
 
-Prerequisites are Git, [Mise](https://mise.jdx.dev/), and Docker with Compose:
+Prerequisites: Git, [Mise](https://mise.jdx.dev/), and Docker with Compose. Run from a local clone:
 
 ```sh
-git clone https://github.com/leonardoventurini/typeferry.git
+git clone https://github.com/techstertech/typeferry.git
 cd typeferry/template
 mise install
 mise exec -- npm ci
@@ -290,59 +304,62 @@ docker compose up -d mongodb
 mise exec -- npm run develop
 ```
 
-Follow the [quickstart](docs/getting-started.md) to trace the request from React
-through the typed server method, MongoDB, and the real-time invalidation path.
+Follow the [quickstart](docs/getting-started.md) to trace a call end to end and run the template's verification suite.
 
-## One protocol, multiple server runtimes
+---
 
-TypeScript is the reference and only currently published package.
-Python and Go implement the same normative wire protocol.
+## One wire protocol, polyglot servers, and declarative conformance
+
+When a backend service outgrows Node.js or integrates with existing Go or Python systems, TypeFerry's wire boundary is governed by a language-neutral specification ([`PROTOCOL.md`](PROTOCOL.md)) and verified by [`TFTest IR v1`](docs/conformance/README.md) — a schema-validated suite of declarative JSON unit tables and real-socket loopback HTTP, WebSocket, and Redis protocol scenarios executed identically against every server implementation.
 
 | Implementation | Server | Client | UI adapter | Status |
-|---|---:|---:|---|---|
-| [TypeScript](typeferry-ts/README.md) | Node.js | Browser and Node.js | React | Published via [GitHub Releases](https://github.com/techstertech/typeferry/releases) (`typeferry-<version>.tgz`) |
-| [Python](typeferry-py/README.md) | Yes | — | — | Publication disabled |
-| [Go](typeferry-go/README.md) | Yes | — | — | Approved API, no release tag |
+|---|---|---|---|---|
+| [TypeScript (`typeferry-ts/`)](typeferry-ts/README.md) | Node.js | Browser & Node.js | React (+ Capacitor iOS) | Published via [GitHub Releases](https://github.com/techstertech/typeferry/releases) (`v0.18.2`) |
+| [Go (`typeferry-go/`)](typeferry-go/README.md) | `net/http` | — | — | Approved public API; local & CI parity + TS-client interop passed; [no release tag](RELEASING.md#go-candidate-review) |
+| [Python (`typeferry-py/`)](typeferry-py/README.md) | ASGI / HTTP / WS | — | — | Server parity & conformance passed; publication disabled |
 
-All implementations share the normative [wire protocol](PROTOCOL.md),
-[conformance fixtures](docs/conformance/README.md), and interoperability tests.
-See [release status](RELEASING.md) for current publication details.
+---
+
+## Supply-chain integrity and release verification
+
+TypeFerry distributes versioned TypeScript packages exclusively as immutable GitHub Release tarballs (`typeferry-<version>.tgz`) rather than public npm uploads. Every release run executes StepSecurity Harden-Runner, install-script allowlisting, `npm audit`, full unit/integration/browser and consumer-tarball gates, and signs both **SLSA v1 build provenance** (including an offline `.intoto.jsonl` Sigstore bundle) and an **SPDX SBOM** attestation.
+
+Verify any downloaded release archive with the GitHub CLI:
+
+```sh
+gh attestation verify typeferry-0.18.2.tgz --repo techstertech/typeferry
+gh attestation verify typeferry-0.18.2.tgz \
+  --repo techstertech/typeferry \
+  --predicate-type https://spdx.dev/Document
+```
+
+See [`RELEASING.md`](RELEASING.md) for checksums, offline bundle verification, and release history.
+
+---
 
 ## Documentation
 
-- [Quickstart](docs/getting-started.md)
-- [TypeScript application framework](docs/typescript/application-framework.md)
-- [Server and RPC](docs/typescript/server-rpc.md)
-- [Client](docs/typescript/client.md)
-- [React integration](docs/typescript/react.md)
-- [Authentication](docs/typescript/authentication.md)
-- [Events and channels](docs/typescript/events-and-channels.md)
-- [MongoDB extension](docs/typescript/mongodb.md)
-- [EJSON](docs/typescript/ejson.md)
-- [Local document collections](docs/typescript/minimongo.md)
-- [iOS applications](docs/typescript/ios-applications.md)
-- [Native authentication](docs/typescript/native-authentication.md)
-- [Deployment](docs/typescript/deployment.md)
-- [Documentation home](docs/README.md)
-- [AI agent application guide](docs/agents/application-development.md)
-- [LLM documentation index](llms.txt)
+- **Getting started & workflow**: [Quickstart](docs/getting-started.md) · [Application framework](docs/typescript/application-framework.md) · [Deployment](docs/typescript/deployment.md) · [Documentation home](docs/README.md)
+- **Core runtime & UI**: [Server and RPC](docs/typescript/server-rpc.md) · [Client](docs/typescript/client.md) · [React integration](docs/typescript/react.md) · [Events and channels](docs/typescript/events-and-channels.md) · [EJSON](docs/typescript/ejson.md)
+- **Auth & data**: [Authentication](docs/typescript/authentication.md) · [WorkOS AuthKit & RBAC](docs/typescript/workos.md) · [MongoDB extension](docs/typescript/mongodb.md) · [Local document collections (Minimongo)](docs/typescript/minimongo.md)
+- **Mobile**: [iOS applications](docs/typescript/ios-applications.md) · [Native authentication](docs/typescript/native-authentication.md)
+- **Protocol & polyglot servers**: [Wire protocol (`PROTOCOL.md`)](PROTOCOL.md) · [Declarative conformance (`TFTest IR v1`)](docs/conformance/README.md) · [Go server](typeferry-go/README.md) · [Python server](typeferry-py/README.md)
+- **AI agents**: [Consumer application guide](docs/agents/application-development.md) · [`llms.txt`](llms.txt) · [Maintainer router](docs/agents/README.md)
 
 ## Repository layout
 
 ```text
-typeferry-ts/   TypeScript application framework, client, and Node.js server
-typeferry-py/   Python server implementation
-typeferry-go/   Go server module
-template/       React, Node.js, and MongoDB reference application
-docs/           User guides, architecture, protocol, and conformance docs
-PROTOCOL.md     Normative wire protocol
+typeferry-ts/      TypeScript application framework, client, React, WorkOS, MongoDB, and Node.js server
+typeferry-go/      Go server implementation (EJSON, runtime, net/http, WebSocket, Redis, auth)
+typeferry-py/      Python server implementation
+template/          Standalone React, Node.js, and MongoDB reference application
+docs/              Guides, architecture maps, operational runbooks, and TFTest IR v1 conformance specs
+PROTOCOL.md        Normative cross-language wire protocol
+RELEASING.md       Release history, SHA-256 digests, and SLSA/SBOM verification instructions
 ```
 
-## Contributing
+## Contributing and license
 
-Start with [the agent and contributor router](docs/agents/README.md), then read
-the nearest `AGENTS.md` for the package you are changing. Protocol-visible
-changes must update `PROTOCOL.md`, affected implementations, and shared fixtures
-together.
+Start with the [maintainer and agent task router](docs/agents/README.md), then read the nearest `AGENTS.md` in the directory you are modifying. Wire-visible changes must update [`PROTOCOL.md`](PROTOCOL.md), affected language implementations, and shared [`docs/conformance/`](docs/conformance/README.md) fixtures together.
 
 TypeFerry is licensed under the [MIT License](LICENSE).

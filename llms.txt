@@ -1,6 +1,6 @@
 # TypeFerry
 
-> TypeFerry is a type-safe, real-time RPC framework. This index routes AI agents building consumer applications to concise, authoritative Markdown documentation.
+> TypeFerry is a type-safe, real-time RPC and full-stack application framework with zero codegen. This index routes AI agents building consumer applications to concise, authoritative Markdown documentation.
 
 Use the TypeScript application guide first for consumer work. The wire protocol
 is normative only for protocol-visible behavior. Repository-maintainer agent
@@ -8,30 +8,35 @@ instructions are separate from application guidance.
 
 ## Application development
 
-- [Application framework](https://github.com/leonardoventurini/typeferry/blob/main/docs/typescript/application-framework.md): Canonical commands, conventions, configuration, migration, upgrades, and troubleshooting.
-- [AI agent application guide](https://github.com/leonardoventurini/typeferry/blob/main/docs/agents/application-development.md): Supported structure, public imports, commands, configuration, implementation workflow, safety boundaries, and completion checks.
-- [Getting started](https://github.com/leonardoventurini/typeferry/blob/main/docs/getting-started.md): Run the canonical React and MongoDB template.
-- [Application template](https://github.com/leonardoventurini/typeferry/blob/main/template/README.md): Executable consumer application and production workflow.
-- [TypeScript package](https://github.com/leonardoventurini/typeferry/blob/main/typeferry-ts/README.md): Published package entry points and API overview.
+- [Application framework](https://github.com/techstertech/typeferry/blob/main/docs/typescript/application-framework.md): Canonical commands (`develop`, `test`, `build`), conventions, configuration, migration, upgrades, and troubleshooting.
+- [AI agent application guide](https://github.com/techstertech/typeferry/blob/main/docs/agents/application-development.md): Supported structure, public imports, commands, configuration, implementation workflow, safety boundaries, and completion checks.
+- [Getting started](https://github.com/techstertech/typeferry/blob/main/docs/getting-started.md): Run the canonical React and MongoDB template.
+- [Application template](https://github.com/techstertech/typeferry/blob/main/template/README.md): Executable consumer application and production workflow.
+- [TypeScript package](https://github.com/techstertech/typeferry/blob/main/typeferry-ts/README.md): Published package entry points and API overview.
 
 ## TypeScript features
 
-- [Server and RPC](https://github.com/leonardoventurini/typeferry/blob/main/docs/typescript/server-rpc.md): Server lifecycle, namespaces, methods, validation, protection, and caching.
-- [Client](https://github.com/leonardoventurini/typeferry/blob/main/docs/typescript/client.md): Framework-agnostic HTTP and WebSocket client.
-- [React](https://github.com/leonardoventurini/typeferry/blob/main/docs/typescript/react.md): Provider, hooks, RPC state, and subscriptions.
-- [Authentication](https://github.com/leonardoventurini/typeferry/blob/main/docs/typescript/authentication.md): Context, sessions, cookies, OAuth, and security boundaries.
-- [Events and channels](https://github.com/leonardoventurini/typeferry/blob/main/docs/typescript/events-and-channels.md): Real-time publication and invalidation patterns.
-- [MongoDB](https://github.com/leonardoventurini/typeferry/blob/main/docs/typescript/mongodb.md): Typed collections, schemas, and live invalidation.
-- [EJSON](https://github.com/leonardoventurini/typeferry/blob/main/docs/typescript/ejson.md): Extended wire-safe value serialization.
-- [Local document collections](https://github.com/leonardoventurini/typeferry/blob/main/docs/typescript/minimongo.md): Immutable, event-driven in-memory Mongo-style collections.
-- [Deployment](https://github.com/leonardoventurini/typeferry/blob/main/docs/typescript/deployment.md): Production build and operational checklist.
+- [Server and RPC](https://github.com/techstertech/typeferry/blob/main/docs/typescript/server-rpc.md): Server lifecycle, namespaces, methods, Zod validation, protection, and caching.
+- [Client](https://github.com/techstertech/typeferry/blob/main/docs/typescript/client.md): Framework-agnostic HTTP and WebSocket client.
+- [React](https://github.com/techstertech/typeferry/blob/main/docs/typescript/react.md): Provider, hooks (`useMethod`, `useRemoteEvent`, `useSubscribe`, `useMongoLivePublication`), RPC state, and subscriptions.
+- [Authentication](https://github.com/techstertech/typeferry/blob/main/docs/typescript/authentication.md): Context, sessions, cookies, OAuth, Web Locks refresh, and security boundaries.
+- [WorkOS AuthKit and RBAC](https://github.com/techstertech/typeferry/blob/main/docs/typescript/workos.md): Sealed-cookie BFF (`typeferry/workos/server`), `@RequireOrg`, `@RequirePermission`, webhook revocation, React provider, and `createFakeWorkOS`.
+- [Events and channels](https://github.com/techstertech/typeferry/blob/main/docs/typescript/events-and-channels.md): Real-time publication, invalidation patterns, and `revalidateOnDelivery`.
+- [MongoDB](https://github.com/techstertech/typeferry/blob/main/docs/typescript/mongodb.md): Typed collections, schemas, change streams, and live publications.
+- [EJSON](https://github.com/techstertech/typeferry/blob/main/docs/typescript/ejson.md): Extended wire-safe value serialization (`Date`, `Uint8Array`, `RegExp`, `ObjectId`, custom codecs).
+- [Local document collections](https://github.com/techstertech/typeferry/blob/main/docs/typescript/minimongo.md): Immutable, event-driven in-memory Mongo-style collections.
+- [iOS applications](https://github.com/techstertech/typeferry/blob/main/docs/typescript/ios-applications.md): Optional Capacitor iOS build, native bridge sync, doctor, and simulator commands.
+- [Native authentication](https://github.com/techstertech/typeferry/blob/main/docs/typescript/native-authentication.md): Native session handoff and storage boundaries on iOS.
+- [Deployment](https://github.com/techstertech/typeferry/blob/main/docs/typescript/deployment.md): Production build and operational checklist.
 
-## Contracts
+## Contracts and release integrity
 
-- [Application framework conventions](https://github.com/leonardoventurini/typeferry/blob/main/docs/architecture/application-framework-toolchain.md): Framework-owned commands, defaults, configuration, and boundaries.
-- [Wire protocol](https://github.com/leonardoventurini/typeferry/blob/main/PROTOCOL.md): Normative cross-language protocol.
-- [Documentation home](https://github.com/leonardoventurini/typeferry/blob/main/docs/README.md): Complete documentation map, including Python and Go servers.
+- [Application framework conventions](https://github.com/techstertech/typeferry/blob/main/docs/architecture/application-framework-toolchain.md): Framework-owned commands, defaults, configuration, and boundaries.
+- [Wire protocol](https://github.com/techstertech/typeferry/blob/main/PROTOCOL.md): Normative cross-language protocol across TypeScript, Go, and Python.
+- [Declarative conformance (`TFTest IR v1`)](https://github.com/techstertech/typeferry/blob/main/docs/conformance/README.md): Schema-validated unit tables and real-wire protocol scenarios.
+- [Release status and verification](https://github.com/techstertech/typeferry/blob/main/RELEASING.md): GitHub Release tarballs, SHA-256 digests, and SLSA/SBOM attestation checks.
+- [Documentation home](https://github.com/techstertech/typeferry/blob/main/docs/README.md): Complete documentation map, including Python and Go servers.
 
 ## Optional maintainer context
 
-- [Repository agent router](https://github.com/leonardoventurini/typeferry/blob/main/docs/agents/README.md): Use only when changing TypeFerry itself, not a consumer application.
+- [Repository agent router](https://github.com/techstertech/typeferry/blob/main/docs/agents/README.md): Use only when changing TypeFerry itself, not a consumer application.
