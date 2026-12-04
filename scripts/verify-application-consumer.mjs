@@ -66,7 +66,7 @@ async function writeFixture(applicationRoot, packageFile) {
             build: 'typeferry build',
             test: 'typeferry test unit',
             'runtime-smoke':
-              'node -e "Promise.all([import(\'typeferry/client\'), import(\'typeferry/server\'), import(\'typeferry/ejson\'), import(\'typeferry/minimongo\')])"',
+              'node -e "Promise.all([import(\'typeferry/client\'), import(\'typeferry/server\'), import(\'typeferry/ejson\'), import(\'typeferry/minimongo\'), import(\'typeferry/sqlite\'), import(\'typeferry/sqlite/server\')])"',
           },
           dependencies: {
             [EXTERNAL_PACKAGE]: '^3.1.3',
