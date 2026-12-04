@@ -26,9 +26,10 @@ docker compose up -d mongodb
 npm run develop
 ```
 
-Open <http://localhost:8000>. TypeFerry serves the React client and proxies TypeFerry
-HTTP traffic to the backend on port 8002. WebSocket traffic connects directly
-to port 8002 during development.
+Open <http://localhost:8000>. TypeFerry serves the React client and proxies both
+TypeFerry HTTP routes and `/typeferry-ws` WebSocket upgrades to the backend on
+port 8002 during development, so the client uses `window.location.origin`
+without manual host, port, or protocol configuration.
 
 The Compose service initializes a single-node `rs0` replica set. The example
 connection uses `directConnection=true`, enabling change streams and
@@ -109,8 +110,8 @@ Server configuration is validated at startup:
 - `PORT`: TypeFerry HTTP/WebSocket port.
 - `SAMPLE_AUTH_TOKEN`: development authentication token, at least 16 characters.
 
-The client uses `VITE_SERVER_PORT` and `VITE_SAMPLE_AUTH_TOKEN` when provided;
-their development defaults match `.env.server.example`.
+The client uses `VITE_SAMPLE_AUTH_TOKEN` when provided; its development default
+matches `.env.server.example`.
 
 ## Production build
 
