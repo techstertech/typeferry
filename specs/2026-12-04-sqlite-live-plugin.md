@@ -17,6 +17,8 @@ implementation:
     - aaf46c4
     - c032654
     - 6f07d7d
+    - c4911af
+    - 1d510e4
   pull-request:
 ---
 
@@ -679,11 +681,11 @@ Summary of executed checks:
 
 - `npm run lint`: passed (0 errors, 0 warnings).
 - `npm run typecheck`: passed (`tsc --noEmit`, strict mode with `exactOptionalPropertyTypes` and `noUncheckedIndexedAccess`, 0 errors).
-- `npm run test:unit`: passed — 159/159 test files, 1,984/1,984 tests (including 17 new SQLite unit tests across `window.unit.spec.ts`, `sqlite-client.unit.spec.ts`, `sqlite.unit.spec.ts`, `engine.unit.spec.ts`, and `use-sqlite-live-publication.unit.spec.tsx`).
+- `npm run test:unit`: passed — 159/159 test files, 1,988/1,988 tests (including 21 SQLite unit tests across `window.unit.spec.ts`, `sqlite-client.unit.spec.ts`, `sqlite.unit.spec.ts`, `engine.unit.spec.ts`, and `use-sqlite-live-publication.unit.spec.tsx`).
 - `npm run test:browser`: passed — 5/5 Playwright Chromium files, 25/25 tests.
 - `npm run test:integration -- src/sqlite/ src/workos/ src/application/proxy.integration.spec.ts`: passed — 5/5 files, 8/8 tests (including `sqlite-live.integration.spec.ts` 2/2 and `sqlite-react.integration.spec.tsx` 1/1).
 - `npm run build`: passed; emitted `dist/sqlite/`, `dist/sqlite/server/`, and `dist/sqlite/react/` with 0 `node:` references in all 7 browser-safe compiled files.
-- `node ../scripts/verify-release-package.mjs`: passed (`667` allowed package files, `393,014` bytes packed).
+- `node ../scripts/verify-release-package.mjs`: passed (`667` allowed package files, `394,734` bytes packed).
 - `npm run verify:consumer`: passed on packed tarball in an isolated temporary consumer application (`typeferry build`, `typeferry test unit`, and `runtime-smoke` importing `typeferry/sqlite` and `typeferry/sqlite/server`).
 - `npm audit --audit-level=low`: passed (0 vulnerabilities).
 
