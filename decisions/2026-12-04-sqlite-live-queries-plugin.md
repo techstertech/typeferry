@@ -19,7 +19,7 @@ implementation:
     - 6f07d7d
     - c4911af
     - 1d510e4
-  pull-request:
+  pull-request: https://github.com/techstertech/typeferry/pull/35
 ---
 
 # Optional SQLite Live Queries Plugin (`typeferry/sqlite`)
