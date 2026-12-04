@@ -5,7 +5,7 @@ These instructions apply under `typeferry-py/` and extend the repository root in
 ## Scope and architecture
 
 - This package implements server-side parity with the TypeScript reference behavior; it does not implement the TypeScript browser clients or framework adapters.
-- `src/typeferry/ejson/` owns serialization, `protocol/` owns wire shapes and constants, `server/` owns runtime primitives, and `server/transports/` owns HTTP and WebSocket behavior.
+- `src/typeferry/ejson/` owns serialization, `protocol/` owns wire shapes and constants, `server/` owns runtime primitives, and `server/transports/` owns HTTP, WebSocket, and Redis/Valkey behavior.
 - `src/typeferry/auth/` owns JWT, sessions, cookies, device information, and OAuth integration.
 - `src/typeferry/decorators/` is an authoring layer over the runtime. Keep decorators thin and preserve direct runtime APIs.
 - Optional transports and integrations must remain behind the extras defined in `pyproject.toml`; do not make the core protocol/EJSON layer import them eagerly.
@@ -22,12 +22,12 @@ Read [docs/architecture/python-runtime.md](../docs/architecture/python-runtime.m
 ## Tests and verification
 
 - Unit tests live under `tests/unit/`; shared fixture tests live under `tests/conformance/`.
-- Run commands from `typeferry-py/`:
+- Run commands from `typeferry-py/` (prefer `python -m` over console-script wrappers so relocated `.venv` checkouts do not fail on stale `#!` paths):
 
 ```sh
 python -m pytest
-ruff check .
-mypy
+python -m ruff check .
+python -m mypy
 ```
 
 - For a focused change, run the affected test module first, then the full commands above.

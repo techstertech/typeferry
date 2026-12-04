@@ -25,8 +25,8 @@ generate-ir-schema:
 verify-shared-fixtures:
     cd {{ package_dir }} && mise exec -- node "$(mise which npm)" run test:unit -- src/test/conformance/ir-schema.unit.spec.ts src/test/conformance/wire-driver.self-test.unit.spec.ts src/test/conformance/ir-unit-tables.unit.spec.ts src/test/conformance/ir-tier2-tables.unit.spec.ts
     cd typeferry-py && .venv/bin/python -m pytest tests/conformance
-    cd typeferry-go && go test -count=1 ./ejson ./redistransport ./runtime ./auth
-    cd {{ package_dir }} && TYPEFERRY_CONFORMANCE_TARGET=all ../scripts/run-with-redis.sh mise exec -- node "$(mise which npm)" run test:integration -- src/test/conformance/ir-protocol.integration.spec.ts
+    cd typeferry-go && env -u GOROOT MISE_GO_SET_GOROOT=false go test -count=1 ./ejson ./redistransport ./runtime ./auth
+    cd {{ package_dir }} && env -u GOROOT MISE_GO_SET_GOROOT=false TYPEFERRY_CONFORMANCE_TARGET=all ../scripts/run-with-redis.sh mise exec -- node "$(mise which npm)" run test:integration -- src/test/conformance/ir-protocol.integration.spec.ts
 
 # Run the complete release verification and tarball package gate.
 verify-release: install-npm-toolchain
