@@ -11,6 +11,7 @@ import {
 
 const DEFAULT_BUSY_TIMEOUT_MS = 5_000
 const SAVEPOINT_PREFIX = '__tf_sp_'
+const SQLITE_READONLY_ERRCODE = 8
 
 const ALLOWED_SYNCHRONOUS_MODES = new Set<SqliteSynchronousMode>([
   SqliteSynchronousModes.OFF,
@@ -118,7 +119,11 @@ export class TypeFerrySqliteRuntime implements TypeFerrySqlite {
     } finally {
       this.transactionDepth -= 1
       if (committed) {
-        this.liveEngine?.flush()
+        try {
+          this.liveEngine?.flushCommitted()
+        } catch {
+          // Never mask a durably committed SQLite transaction with a post-commit flush error.
+        }
       }
     }
   }
@@ -226,10 +231,25 @@ function applySqlitePragmas(
 
   const fileLocation = db.location()
   if (enableWal && fileLocation !== null && fileLocation.length > 0) {
-    db.exec('PRAGMA journal_mode = WAL;')
+    executeWritablePragma(db, 'PRAGMA journal_mode = WAL;')
   }
 
-  db.exec(`PRAGMA synchronous = ${synchronous};`)
+  executeWritablePragma(db, `PRAGMA synchronous = ${synchronous};`)
+}
+
+function executeWritablePragma(db: DatabaseSync, sql: string): void {
+  try {
+    db.exec(sql)
+  } catch (error) {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      (error as { readonly errcode?: number }).errcode === SQLITE_READONLY_ERRCODE
+    ) {
+      return
+    }
+    throw error
+  }
 }
 
 function executeStartupSchema(

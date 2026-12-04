@@ -171,7 +171,11 @@ export class SqliteTableChangeSource {
       }
 
       if (matches) {
-        subscription.listener(dirtyTables)
+        try {
+          subscription.listener(dirtyTables)
+        } catch {
+          // Isolate listener errors so sibling observers still receive dirty table sets.
+        }
       }
     }
   }
@@ -247,6 +251,7 @@ export class SqliteTableChangeSource {
       this.asyncTxTimer = null
       this.flush()
     }, SQLITE_ASYNC_TX_DRAIN_MS)
+    this.asyncTxTimer.unref?.()
   }
 
   private clearAsyncTimer(): void {

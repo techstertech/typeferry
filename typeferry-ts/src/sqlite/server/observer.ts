@@ -240,8 +240,9 @@ export class SqliteLiveObserver {
         )
       }
 
-      // Normalize null-prototype `StatementSync` rows to standard frozen plain objects.
-      const plainRow = Object.freeze({ ...(rawRow as SqliteLiveRow) })
+      // Normalize null-prototype `StatementSync` rows and detach nested mutable values.
+      const detachedRow = EJSON.clone({ ...(rawRow as SqliteLiveRow) })
+      const plainRow = deepFreezeRow(detachedRow)
       const validId = assertSqliteLiveId(
         plainRow.id,
         `SQLite live publication "${this.options.publication.name}" row`,
@@ -286,4 +287,35 @@ export function runReadOnlySqliteQuery<TResult>(
       db.exec('PRAGMA query_only = OFF;')
     }
   }
+}
+
+function deepFreezeRow<TValue>(value: TValue): TValue {
+  if (
+    value === null ||
+    typeof value !== 'object' ||
+    value instanceof Date ||
+    value instanceof RegExp ||
+    ArrayBuffer.isView(value)
+  ) {
+    return value
+  }
+
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      deepFreezeRow(item)
+    }
+
+    return Object.freeze(value)
+  }
+
+  const prototype = Object.getPrototypeOf(value)
+  if (prototype === Object.prototype || prototype === null) {
+    for (const nested of Object.values(value as Record<string, unknown>)) {
+      deepFreezeRow(nested)
+    }
+
+    return Object.freeze(value)
+  }
+
+  return value
 }

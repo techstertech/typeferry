@@ -324,4 +324,55 @@ describe('SqliteLiveEngine registration, security, and backpressure', () => {
       reason: 'SQLite live resync required',
     })
   })
+
+  it('rejects resync calls after engine close', async () => {
+    const server = createServerInstance()
+    servers.push(server)
+
+    const publicPub = defineSqliteLivePublication(publicTodosDescriptor, {
+      tables: ['todos'],
+      args: z.object({}),
+      protected: false,
+      authorize: () => null,
+      query: db =>
+        db
+          .prepare('SELECT id, owner_id AS ownerId, title FROM todos')
+          .all() as unknown as readonly TodoRow[],
+    })
+
+    const sqlite = createTypeFerrySqlite({
+      path: ':memory:',
+      schema: 'CREATE TABLE todos (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, title TEXT NOT NULL) STRICT;',
+      server,
+      live: {
+        publications: [publicPub],
+      },
+    })
+    handles.push(sqlite)
+
+    const subscribeMethod = server.methods.get(SQLITE_LIVE_SUBSCRIBE_METHOD)!
+    const resyncMethod = server.methods.get(SQLITE_LIVE_RESYNC_METHOD)!
+    const node = new ClientNode(server, createTestSocket())
+
+    const snapshot = (await subscribeMethod.exec(
+      {
+        subscriptionId: 'sub-close-check',
+        publication: 'todos.public',
+        args: {},
+      },
+      node,
+    )) as { readonly generation: string }
+
+    await sqlite.close()
+
+    await expect(
+      resyncMethod.exec(
+        {
+          subscriptionId: 'sub-close-check',
+          staleGeneration: snapshot.generation,
+        },
+        node,
+      ),
+    ).rejects.toThrow('closed')
+  })
 })

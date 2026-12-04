@@ -171,6 +171,17 @@ export class SqliteLiveEngine {
   }
 
   /**
+   * Flushes committed dirty tables without re-querying `sqlite_master` triggers.
+   */
+  flushCommitted(): void {
+    if (this.closed) {
+      return
+    }
+
+    this.source.flush()
+  }
+
+  /**
    * Reconciles `TEMP` triggers and flushes committed dirty tables immediately.
    */
   flush(): void {
@@ -403,6 +414,9 @@ export class SqliteLiveEngine {
     request: SqliteLiveResyncRequest,
   ): Promise<SqliteLiveSnapshot> {
     this.assertWebSocket(node)
+    if (this.closed) {
+      throw new Error('SQLite live engine is closed.')
+    }
 
     const nodeSubscriptions = this.subscriptions.get(node)
     const previous = nodeSubscriptions?.get(request.subscriptionId)
@@ -433,6 +447,7 @@ export class SqliteLiveEngine {
     previous.observer.stop()
     if (previous.pressureTimer) {
       clearTimeout(previous.pressureTimer)
+      previous.pressureTimer = null
     }
 
     const replacement = this.createSubscription({
@@ -462,6 +477,9 @@ export class SqliteLiveEngine {
     } catch (error) {
       replacement.observer.stop()
       nodeSubscriptions?.delete(previous.id)
+      if (nodeSubscriptions?.size === 0) {
+        this.subscriptions.delete(node)
+      }
       throw error
     }
   }

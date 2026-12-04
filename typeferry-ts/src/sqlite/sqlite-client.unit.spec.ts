@@ -362,7 +362,7 @@ describe('SqliteLiveView', () => {
     // Before start(), INITIALIZED must not trigger an unrequested subscription.
     client.emit(ClientEvents.INITIALIZED)
     expect(client.call).not.toHaveBeenCalled()
-    expect(client.listeners(SQLITE_LIVE_EVENT)).toHaveLength(0)
+    expect(client._events[SQLITE_LIVE_EVENT]).toBeUndefined()
 
     // Simulate React StrictMode: start() -> stop() -> start() on the same view instance.
     await view.start()
@@ -380,7 +380,7 @@ describe('SqliteLiveView', () => {
     expect(view.getSnapshot().rows).toEqual([buildNote(2)])
 
     await view.stop()
-    expect(client.listeners(SQLITE_LIVE_EVENT)).toHaveLength(0)
+    expect(client._events[SQLITE_LIVE_EVENT]).toBeUndefined()
   })
 
   it('keeps prior rows intact when a multi-operation delta batch fails mid-way', async () => {

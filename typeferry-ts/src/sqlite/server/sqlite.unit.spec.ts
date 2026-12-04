@@ -371,4 +371,114 @@ describe('createTypeFerrySqlite, transactions, source, and observer', () => {
     orderedObserver.stop()
     source.close()
   })
+
+  it('isolates post-commit listener failures, detaches nested mutable row fields, and tolerates external readOnly DBs', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'tf-sqlite-ro-'))
+    tempDirs.push(dir)
+    const dbPath = path.join(dir, 'readonly-target.db')
+
+    const writer = createTypeFerrySqlite({
+      path: dbPath,
+      pragmas: { wal: false },
+      schema: SCHEMA_SQL,
+    })
+    handles.push(writer)
+
+    // 1. External readOnly DatabaseSync on a DELETE-mode file must tolerate WAL/synchronous pragmas.
+    const externalReadOnly = new DatabaseSync(dbPath, { readOnly: true })
+    const readerRuntime = createTypeFerrySqlite({
+      db: externalReadOnly,
+      closeExternalDb: true,
+    })
+    handles.push(readerRuntime)
+    expect(readerRuntime.db.isOpen).toBe(true)
+
+    // 2. A throwing change-source listener must neither abort committed transaction() nor starve sibling listeners.
+    const source = new SqliteTableChangeSource(writer.db, ['boards'])
+    const healthyNotifications: string[][] = []
+
+    source.subscribe(['boards'], () => {
+      throw new Error('boom inside first listener')
+    })
+    source.subscribe(['boards'], dirty => {
+      healthyNotifications.push([...dirty])
+    })
+
+    expect(() => source.flush()).not.toThrow()
+    writer.db.prepare('INSERT INTO boards (id, name) VALUES (?, ?)').run('b-iso', 'Isolated')
+    expect(() => source.flush()).not.toThrow()
+    expect(healthyNotifications).toEqual([['boards']])
+
+    // Also verify sqlite.transaction() returns its value cleanly even if a table was dropped inside DDL migration.
+    const migrationServer = createTypeFerrySqlite({
+      path: ':memory:',
+      schema: SCHEMA_SQL,
+    })
+    handles.push(migrationServer)
+    const result = migrationServer.transaction(db => {
+      db.exec('DROP TABLE cards;')
+      return 'migrated'
+    })
+    expect(result).toBe('migrated')
+
+    // 3. In-place mutation of cached nested arrays or Uint8Array fields must still emit `changed` deltas.
+    const mutableTags = ['v1']
+    const binaryPayload = new Uint8Array([1, 2, 3])
+    interface RichBoardRow extends BoardRow {
+      readonly tags: readonly string[]
+      readonly payload: Uint8Array
+    }
+
+    const richDescriptor = sqliteLivePublication<Record<string, never>, RichBoardRow>()(
+      'boards.rich',
+    )
+    const richPublication = defineSqliteLivePublication(richDescriptor, {
+      tables: ['boards'],
+      args: z.object({}),
+      protected: false,
+      authorize: () => null,
+      query: db => {
+        const rows = db.prepare('SELECT id, name FROM boards').all() as unknown as BoardRow[]
+        return rows.map(row => ({
+          id: row.id,
+          name: row.name,
+          tags: mutableTags,
+          payload: binaryPayload,
+        }))
+      },
+    })
+
+    const richDeltas: SqliteLiveDelta<RichBoardRow>[] = []
+    const richObserver = new SqliteLiveObserver({
+      subscriptionId: 'sub-rich',
+      generation: 'gen-rich',
+      db: writer.db,
+      publication: richPublication,
+      scope: null,
+      args: {},
+      source,
+      maxSnapshotRows: 100,
+      onDelta: delta => richDeltas.push(delta as SqliteLiveDelta<RichBoardRow>),
+      onStale: () => undefined,
+    })
+
+    richObserver.start()
+
+    // Mutate cached array in place before triggering a table update.
+    mutableTags.push('v2')
+    writer.db.prepare('UPDATE boards SET name = name WHERE id = ?').run('b-iso')
+    source.flush()
+
+    expect(richDeltas).toHaveLength(1)
+    expect(richDeltas[0]?.operations[0]).toMatchObject({
+      type: 'changed',
+      row: {
+        id: 'b-iso',
+        tags: ['v1', 'v2'],
+      },
+    })
+
+    richObserver.stop()
+    source.close()
+  })
 })
