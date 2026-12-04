@@ -2,6 +2,7 @@
 
 ## 2026-12-04
 
+- chore(release): prepare TypeScript 0.20.0 GitHub Release
 - feat(client,cli): default browser `Client` to `window.location.origin`, accept `ClientOptions.backend` string shorthand, proxy `/typeferry-ws` upgrades in `typeferry develop`, and add Render Blueprint support in `template/`
 - feat(redis): normalize `valkey://` and `valkeys://` URLs across TypeScript, Python, and Go transports and document Valkey compatibility in `PROTOCOL.md`
 - feat(sqlite): add optional `node:sqlite` server runtime, live SQL publications, client view, and React hook (`typeferry/sqlite`, `typeferry/sqlite/server`, `typeferry/sqlite/react`) (#35)
