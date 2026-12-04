@@ -6,7 +6,7 @@ The TypeScript implementation (`typeferry-ts/`) is marked `"private": true` to p
 
 | Implementation | Distribution identity | Version | Status |
 |---|---|---|---|
-| TypeScript | [`techstertech/typeferry` GitHub Releases](https://github.com/techstertech/typeferry/releases) (`typeferry-<version>.tgz`) | `0.18.2` | Published at [`v0.18.2`](https://github.com/techstertech/typeferry/releases/tag/v0.18.2); npm publication retired |
+| TypeScript | [`techstertech/typeferry` GitHub Releases](https://github.com/techstertech/typeferry/releases) (`typeferry-<version>.tgz`) | `0.19.0` | Published at [`v0.19.0`](https://github.com/techstertech/typeferry/releases/tag/v0.19.0); npm publication retired |
 | Python | `typeferry-py` | `0.2.0` | Temporary identity; publication disabled |
 | Go | `github.com/leonardoventurini/typeferry/typeferry-go` | Untagged | Approved API; local and remote parity passed; no release tag |
 
@@ -40,6 +40,17 @@ adapter dependencies. MongoDB live views, a Go client and extra OAuth providers
 are outside the accepted shared server scope.
 
 ## TypeScript release
+
+### `v0.19.0` GitHub Release
+
+`v0.19.0` adds the optional SQLite live-queries plugin (`typeferry/sqlite`, `typeferry/sqlite/server`, `typeferry/sqlite/react`) built on Node.js `node:sqlite` (`DatabaseSync`) alongside signed SLSA build provenance and SPDX SBOM attestations via [GitHub Release `v0.19.0`](https://github.com/techstertech/typeferry/releases/tag/v0.19.0) on tag commit `b9a4a7c` (workflow run `47383798887`).
+
+- Tarball URL: `https://github.com/techstertech/typeferry/releases/download/v0.19.0/typeferry-0.19.0.tgz`
+- Size: `394,731` bytes
+- SHA-256: `4fea5497f41e89e60fa8741130951a3a43eeabfa9fefe03544ca8b1e6bd7d83a`
+- Provenance bundle URL: `https://github.com/techstertech/typeferry/releases/download/v0.19.0/typeferry-0.19.0.tgz.intoto.jsonl`
+- SBOM URL: `https://github.com/techstertech/typeferry/releases/download/v0.19.0/typeferry-0.19.0.tgz.spdx.json`
+- Attestations: `gh attestation verify` passed for both `https://slsa.dev/provenance/v1` (online and offline `--bundle`) and `https://spdx.dev/Document`.
 
 ### `v0.18.2` GitHub Release
 
