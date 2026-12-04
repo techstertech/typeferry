@@ -9,7 +9,14 @@ superseded-by:
 related-specs:
   - specs/2026-12-04-sqlite-live-plugin.md
 implementation:
-  commits: []
+  commits:
+    - 31f0439
+    - 3946c6f
+    - 3bcb5cd
+    - 358642a
+    - aaf46c4
+    - c032654
+    - 6f07d7d
   pull-request:
 ---
 

@@ -1,5 +1,5 @@
 ---
-status: implementing
+status: shipped
 project: typeferry
 project-root: /Users/leonardo/Repositories/typeferry
 created: 2026-12-04
@@ -9,7 +9,14 @@ decision: decisions/2026-12-04-sqlite-live-queries-plugin.md
 supersedes:
 superseded-by:
 implementation:
-  commits: []
+  commits:
+    - 31f0439
+    - 3946c6f
+    - 3bcb5cd
+    - 358642a
+    - aaf46c4
+    - c032654
+    - 6f07d7d
   pull-request:
 ---
 
@@ -642,32 +649,57 @@ export declare function useSqliteLivePublication<
 
 ## Execution checklist
 
-- [ ] Add `./sqlite`, `./sqlite/server`, and `./sqlite/react` subpath exports in `typeferry-ts/package.json` and update package contract assertions.
-- [ ] Write unit tests first for shared descriptors, row ID canonicalization/validation, `window-splice` invariants, and `SqliteLiveView` state transitions (`src/sqlite/`).
-- [ ] Implement browser-safe `typeferry-ts/src/sqlite/` (`types.ts`, `publication.ts`, `window.ts`, `client.ts`, `index.ts`).
-- [ ] Write unit tests first for `createTypeFerrySqlite` pragmas/DDL, `sqlite.transaction()` nesting and rollbacks, `SqliteTableChangeSource` (`CASCADE`, `REPLACE`, async `BEGIN`/`ROLLBACK`), `PRAGMA query_only` enforcement, `SqliteLiveObserver`, and `SqliteLiveEngine` (`src/sqlite/server/`).
-- [ ] Implement `typeferry-ts/src/sqlite/server/` (`sqlite.ts`, `source.ts`, `publication.ts`, `observer.ts`, `engine.ts`, `index.ts`).
-- [ ] Write jsdom unit tests first, then implement `typeferry-ts/src/sqlite/react/` (`use-sqlite-live-publication.tsx`, `index.ts`).
-- [ ] Write real `Server` + `Client` + React WebSocket integration tests (`sqlite-live.integration.spec.ts`) covering file-backed WAL databases, `JOIN` publications, ordered windows, logout eviction, reconnect resync, and Vite browser bundle verification.
-- [ ] Write consumer documentation (`docs/typescript/sqlite.md`) and update `docs/README.md`, `docs/architecture/typescript-runtime.md`, and `typeferry-ts/AGENTS.md`.
-- [ ] Run full verification (`npm run lint`, `npm run typecheck`, `npm test`, `npm run build`, `npm pack --dry-run`, `npm run verify:consumer`) and update lifecycle status.
+- [x] Add `./sqlite`, `./sqlite/server`, and `./sqlite/react` subpath exports in `typeferry-ts/package.json` and update package contract assertions.
+- [x] Write unit tests first for shared descriptors, row ID canonicalization/validation, `window-splice` invariants, and `SqliteLiveView` state transitions (`src/sqlite/`).
+- [x] Implement browser-safe `typeferry-ts/src/sqlite/` (`types.ts`, `identity.ts`, `window.ts`, `client.ts`, `index.ts`).
+- [x] Write unit tests first for `createTypeFerrySqlite` pragmas/DDL, `sqlite.transaction()` nesting and rollbacks, `SqliteTableChangeSource` (`CASCADE`, `REPLACE`, async `BEGIN`/`ROLLBACK`), `PRAGMA query_only` enforcement, `SqliteLiveObserver`, and `SqliteLiveEngine` (`src/sqlite/server/`).
+- [x] Implement `typeferry-ts/src/sqlite/server/` (`sqlite.ts`, `source.ts`, `publication.ts`, `observer.ts`, `engine.ts`, `index.ts`).
+- [x] Write jsdom unit tests first, then implement `typeferry-ts/src/sqlite/react/` (`use-sqlite-live-publication.tsx`, `index.ts`).
+- [x] Write real `Server` + `Client` + React WebSocket integration tests (`sqlite-live.integration.spec.ts`, `sqlite-react.integration.spec.tsx`) covering file-backed WAL databases, `JOIN` publications, ordered windows, logout eviction, reconnect resync, and Vite browser bundle verification.
+- [x] Write consumer documentation (`docs/typescript/sqlite.md`) and update `docs/README.md`, `docs/agents/application-development.md`, `docs/architecture/typescript-runtime.md`, `llms.txt`, `typeferry-ts/README.md`, `typeferry-ts/AGENTS.md`, and `CHANGELOG.md`.
+- [x] Run full verification (`npm run lint`, `npm run typecheck`, `npm run test:unit`, `npm run test:browser`, `npm run test:integration`, `npm run build`, `node ../scripts/verify-release-package.mjs`, `npm run verify:consumer`, `npm audit --audit-level=low`) and update lifecycle status.
 
 ## Verification results
 
-Lifecycle status: `proposed` (awaiting user approval before implementation).
+Executed on Mac Studio with pinned Node.js `24.19.0` and npm `11.17.0` from `typeferry-ts/`:
 
-Pre-specification runtime probes executed on Mac Studio with Node.js `24.19.0`:
+```sh
+npm run lint
+npm run typecheck
+npm run test:unit
+npm run test:browser
+npm run test:integration -- src/sqlite/ src/workos/ src/application/proxy.integration.spec.ts
+npm run build
+node ../scripts/verify-release-package.mjs
+npm run verify:consumer
+npm audit --audit-level=low
+```
 
-- Verified `node:sqlite` exports (`DatabaseSync`, `StatementSync`, `Session`,
-  `backup`) and `DatabaseSync.prototype.isTransaction`.
-- Verified `TEMP TABLE __tf_dirty` + `TEMP TRIGGER ... WHEN NOT EXISTS` +
-  `DELETE FROM temp.__tf_dirty RETURNING tbl` across autocommit, `BEGIN`/`COMMIT`,
-  `BEGIN`/`ROLLBACK`, `INSERT OR REPLACE`, `FOREIGN KEY ... ON DELETE CASCADE`,
-  and `STRICT, WITHOUT ROWID` tables (`sqlite_master` remained empty; 10,000-row
-  bulk `UPDATE` completed in ~2.05 ms).
-- Verified `PRAGMA query_only = ON` rejects accidental writes with
-  `ERR_SQLITE_ERROR` (`attempt to write a readonly database`) and restores clean
-  write capability when reset to `OFF`.
+Summary of executed checks:
 
-All acceptance criteria `A1`–`A10` remain `skipped` pending approval to begin
-implementation.
+- `npm run lint`: passed (0 errors, 0 warnings).
+- `npm run typecheck`: passed (`tsc --noEmit`, strict mode with `exactOptionalPropertyTypes` and `noUncheckedIndexedAccess`, 0 errors).
+- `npm run test:unit`: passed — 159/159 test files, 1,984/1,984 tests (including 17 new SQLite unit tests across `window.unit.spec.ts`, `sqlite-client.unit.spec.ts`, `sqlite.unit.spec.ts`, `engine.unit.spec.ts`, and `use-sqlite-live-publication.unit.spec.tsx`).
+- `npm run test:browser`: passed — 5/5 Playwright Chromium files, 25/25 tests.
+- `npm run test:integration -- src/sqlite/ src/workos/ src/application/proxy.integration.spec.ts`: passed — 5/5 files, 8/8 tests (including `sqlite-live.integration.spec.ts` 2/2 and `sqlite-react.integration.spec.tsx` 1/1).
+- `npm run build`: passed; emitted `dist/sqlite/`, `dist/sqlite/server/`, and `dist/sqlite/react/` with 0 `node:` references in all 7 browser-safe compiled files.
+- `node ../scripts/verify-release-package.mjs`: passed (`667` allowed package files, `393,014` bytes packed).
+- `npm run verify:consumer`: passed on packed tarball in an isolated temporary consumer application (`typeferry build`, `typeferry test unit`, and `runtime-smoke` importing `typeferry/sqlite` and `typeferry/sqlite/server`).
+- `npm audit --audit-level=low`: passed (0 vulnerabilities).
+
+### Acceptance criteria sign-off
+
+| ID | Status | Evidence |
+| --- | --- | --- |
+| A1 | passed | `typecheck`, `build`, `verify-release-package.mjs`, `package-contract.unit.spec.ts`, and `npm run verify:consumer` (packed tarball smoke check). |
+| A2 | passed | Static source checks in `sqlite-client.unit.spec.ts` and `use-sqlite-live-publication.unit.spec.tsx`, compiled `dist/` check across 7 browser-safe files, and Vite ES browser bundle build in `sqlite-live.integration.spec.ts`. |
+| A3 | passed | `sqlite.unit.spec.ts` verifying WAL, `foreign_keys = 1`, `busy_timeout = 5000`, `synchronous = NORMAL`, startup failure cleanup, and empty `main.sqlite_master` (`__tf_*`). |
+| A4 | passed | `engine.unit.spec.ts` and `sqlite-live.integration.spec.ts` verifying WebSocket requirement, `protected: true` default, `protected: false` opt-in, Zod validation, `authorize` scope, and plain-object row normalization. |
+| A5 | passed | `sqlite.unit.spec.ts` and `sqlite-live.integration.spec.ts` verifying autocommit, `sqlite.transaction()`, `INSERT OR REPLACE`, `ON DELETE CASCADE`, multi-table `JOIN` updates, atomic batching, and `ordered: true` `window-splice`. |
+| A6 | passed | `sqlite.unit.spec.ts` and `sqlite-live.integration.spec.ts` verifying outer rollback, nested `SAVEPOINT` rollback, and manual async `BEGIN` / `ROLLBACK` emit zero deltas while preserving committed deltas. |
+| A7 | passed | `sqlite.unit.spec.ts` asserting `PRAGMA query_only = ON` throws on accidental writes inside `query()` and restores write capability afterward. |
+| A8 | passed | `sqlite-client.unit.spec.ts`, `engine.unit.spec.ts`, and `sqlite-live.integration.spec.ts` verifying sequence-gap coalesced resync, `resync-required`, `1013` slow-consumer closure, and WebSocket reconnect resnapshot. |
+| A9 | passed | `engine.unit.spec.ts` verifying `ServerEvents.DISCONNECTION`, `ServerEvents.LOGOUT` mid-`authorize` cancellation, `unsubscribe`, and `sqlite.close()` method/event cleanup. |
+| A10 | passed | `use-sqlite-live-publication.unit.spec.tsx` (3/3) and `sqlite-react.integration.spec.tsx` (1/1) over real WebSocket + SQLite. |
+
+Disclosed skipped external checks: MongoDB (`27017`) and Redis (`6379`) integration suites were not executed locally because local MongoDB and Redis daemons were not running; `src/mongodb/` and `redis` runtime files were untouched.
