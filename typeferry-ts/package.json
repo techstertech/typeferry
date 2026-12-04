@@ -61,6 +61,10 @@
       "types": "./dist/sqlite/server/index.d.ts",
       "import": "./dist/sqlite/server/index.js"
     },
+    "./sqlite/react": {
+      "types": "./dist/sqlite/react/index.d.ts",
+      "import": "./dist/sqlite/react/index.js"
+    },
     "./mongodb": {
       "types": "./dist/mongodb/index.d.ts",
       "import": "./dist/mongodb/index.js"
