@@ -3,6 +3,7 @@
 ## 2026-12-04
 
 - feat(sqlite): add optional `node:sqlite` server runtime, live SQL publications, client view, and React hook (`typeferry/sqlite`, `typeferry/sqlite/server`, `typeferry/sqlite/react`) (#35)
+- chore(release): prepare TypeScript 0.19.0 GitHub Release
 
 ## 2026-12-03
 

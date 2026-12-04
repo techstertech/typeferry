@@ -21,7 +21,7 @@ Define a method on the server, validate its network input with Zod, and call it 
 TypeFerry also owns the application toolchain around that contract. One CLI (`typeferry develop`, `typeferry test`, `typeferry build`, `typeferry native`) runs the Vite client and watched Node.js server, configures their RPC and WebSocket proxy, runs unit, database-integration, and Playwright browser tests, and bundles both sides for production — with no generated client artifacts and no Vite or Vitest config files to maintain.
 
 ```sh
-npm install https://github.com/techstertech/typeferry/releases/download/v0.18.2/typeferry-0.18.2.tgz
+npm install https://github.com/techstertech/typeferry/releases/download/v0.19.0/typeferry-0.19.0.tgz
 ```
 
 > **AI coding agents:** Start at [`llms.txt`](llms.txt) or the [AI agent application guide](docs/agents/application-development.md) for consumer apps, and [`docs/agents/README.md`](docs/agents/README.md) when working on TypeFerry itself.
@@ -314,7 +314,7 @@ When a backend service outgrows Node.js or integrates with existing Go or Python
 
 | Implementation | Server | Client | UI adapter | Status |
 |---|---|---|---|---|
-| [TypeScript (`typeferry-ts/`)](typeferry-ts/README.md) | Node.js | Browser & Node.js | React (+ Capacitor iOS) | Published via [GitHub Releases](https://github.com/techstertech/typeferry/releases) (`v0.18.2`) |
+| [TypeScript (`typeferry-ts/`)](typeferry-ts/README.md) | Node.js | Browser & Node.js | React (+ Capacitor iOS) | Published via [GitHub Releases](https://github.com/techstertech/typeferry/releases) (`v0.19.0`) |
 | [Go (`typeferry-go/`)](typeferry-go/README.md) | `net/http` | — | — | Approved public API; local & CI parity + TS-client interop passed; [no release tag](RELEASING.md#go-candidate-review) |
 | [Python (`typeferry-py/`)](typeferry-py/README.md) | ASGI / HTTP / WS | — | — | Server parity & conformance passed; publication disabled |
 
@@ -327,8 +327,8 @@ TypeFerry distributes versioned TypeScript packages exclusively as immutable Git
 Verify any downloaded release archive with the GitHub CLI:
 
 ```sh
-gh attestation verify typeferry-0.18.2.tgz --repo techstertech/typeferry
-gh attestation verify typeferry-0.18.2.tgz \
+gh attestation verify typeferry-0.19.0.tgz --repo techstertech/typeferry
+gh attestation verify typeferry-0.19.0.tgz \
   --repo techstertech/typeferry \
   --predicate-type https://spdx.dev/Document
 ```
@@ -341,7 +341,7 @@ See [`RELEASING.md`](RELEASING.md) for checksums, offline bundle verification, a
 
 - **Getting started & workflow**: [Quickstart](docs/getting-started.md) · [Application framework](docs/typescript/application-framework.md) · [Deployment](docs/typescript/deployment.md) · [Documentation home](docs/README.md)
 - **Core runtime & UI**: [Server and RPC](docs/typescript/server-rpc.md) · [Client](docs/typescript/client.md) · [React integration](docs/typescript/react.md) · [Events and channels](docs/typescript/events-and-channels.md) · [EJSON](docs/typescript/ejson.md)
-- **Auth & data**: [Authentication](docs/typescript/authentication.md) · [WorkOS AuthKit & RBAC](docs/typescript/workos.md) · [MongoDB extension](docs/typescript/mongodb.md) · [Local document collections (Minimongo)](docs/typescript/minimongo.md)
+- **Auth & data**: [Authentication](docs/typescript/authentication.md) · [WorkOS AuthKit & RBAC](docs/typescript/workos.md) · [MongoDB extension](docs/typescript/mongodb.md) · [SQLite live queries](docs/typescript/sqlite.md) · [Local document collections (Minimongo)](docs/typescript/minimongo.md)
 - **Mobile**: [iOS applications](docs/typescript/ios-applications.md) · [Native authentication](docs/typescript/native-authentication.md)
 - **Protocol & polyglot servers**: [Wire protocol (`PROTOCOL.md`)](PROTOCOL.md) · [Declarative conformance (`TFTest IR v1`)](docs/conformance/README.md) · [Go server](typeferry-go/README.md) · [Python server](typeferry-py/README.md)
 - **AI agents**: [Consumer application guide](docs/agents/application-development.md) · [`llms.txt`](llms.txt) · [Maintainer router](docs/agents/README.md)
