@@ -23,6 +23,7 @@ instructions are separate from application guidance.
 - [WorkOS AuthKit and RBAC](https://github.com/techstertech/typeferry/blob/main/docs/typescript/workos.md): Sealed-cookie BFF (`typeferry/workos/server`), `@RequireOrg`, `@RequirePermission`, webhook revocation, React provider, and `createFakeWorkOS`.
 - [Events and channels](https://github.com/techstertech/typeferry/blob/main/docs/typescript/events-and-channels.md): Real-time publication, invalidation patterns, and `revalidateOnDelivery`.
 - [MongoDB](https://github.com/techstertech/typeferry/blob/main/docs/typescript/mongodb.md): Typed collections, schemas, change streams, and live publications.
+- [SQLite](https://github.com/techstertech/typeferry/blob/main/docs/typescript/sqlite.md): Zero-daemon `node:sqlite` runtime, nestable transactions, and server-owned live SQL publications (`typeferry/sqlite`, `typeferry/sqlite/server`, `typeferry/sqlite/react`).
 - [EJSON](https://github.com/techstertech/typeferry/blob/main/docs/typescript/ejson.md): Extended wire-safe value serialization (`Date`, `Uint8Array`, `RegExp`, `ObjectId`, custom codecs).
 - [Local document collections](https://github.com/techstertech/typeferry/blob/main/docs/typescript/minimongo.md): Immutable, event-driven in-memory Mongo-style collections.
 - [iOS applications](https://github.com/techstertech/typeferry/blob/main/docs/typescript/ios-applications.md): Optional Capacitor iOS build, native bridge sync, doctor, and simulator commands.

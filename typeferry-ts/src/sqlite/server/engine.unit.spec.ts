@@ -1,0 +1,378 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { z } from 'zod'
+
+import { ClientNode, Server, type TypeFerrySocket } from '../../server'
+import { Presentation, ServerEvents } from '../../utils'
+import {
+  SQLITE_LIVE_EVENT,
+  SQLITE_LIVE_ORDERED_WINDOW_CAPABILITY,
+  SQLITE_LIVE_RESYNC_METHOD,
+  SQLITE_LIVE_SUBSCRIBE_METHOD,
+  SQLITE_LIVE_UNSUBSCRIBE_METHOD,
+  sqliteLivePublication,
+  type SqliteLiveRow,
+} from '../index'
+import { defineSqliteLivePublication } from './publication'
+import { createTypeFerrySqlite } from './sqlite'
+import type { TypeFerrySqlite } from './types'
+
+interface TodoRow extends SqliteLiveRow {
+  readonly id: string
+  readonly ownerId: string
+  readonly title: string
+}
+
+const todosPublicationDescriptor = sqliteLivePublication<
+  { readonly ownerId: string },
+  TodoRow
+>()('todos.mine')
+
+const orderedTodosDescriptor = sqliteLivePublication<
+  Record<string, never>,
+  TodoRow
+>()('todos.ordered')
+
+const publicTodosDescriptor = sqliteLivePublication<
+  Record<string, never>,
+  TodoRow
+>()('todos.public')
+
+function createServerInstance(): Server {
+  return new Server({
+    host: '127.0.0.1',
+    port: 0,
+    globalInstance: false,
+  })
+}
+
+function createTestSocket(options?: {
+  bufferedBytes?: () => number
+  onClose?: (code?: number, reason?: string) => void
+  onSend?: (payload: string) => void
+}): TypeFerrySocket {
+  return {
+    readyState: 1,
+    get bufferedAmount() {
+      return options?.bufferedBytes?.() ?? 0
+    },
+    send(payload: string) {
+      options?.onSend?.(payload)
+    },
+    close(code?: number, reason?: string) {
+      options?.onClose?.(code, reason)
+    },
+  }
+}
+
+describe('SqliteLiveEngine registration, security, and backpressure', () => {
+  const handles: TypeFerrySqlite[] = []
+  const servers: Server[] = []
+
+  afterEach(async () => {
+    while (handles.length > 0) {
+      const handle = handles.pop()
+      await handle?.close()
+    }
+
+    while (servers.length > 0) {
+      const server = servers.pop()
+      await server?.close()
+    }
+  })
+
+  it('enforces WebSocket transport, protected default, ordered capability, and clean close', async () => {
+    const server = createServerInstance()
+    servers.push(server)
+
+    const protectedPub = defineSqliteLivePublication(todosPublicationDescriptor, {
+      tables: ['todos'],
+      args: z.object({ ownerId: z.string() }),
+      authorize: ({ client }, args) => {
+        if (client.userId !== args.ownerId) {
+          throw new Error('forbidden owner')
+        }
+        return { ownerId: args.ownerId }
+      },
+      query: (db, scope) =>
+        db
+          .prepare('SELECT id, owner_id AS ownerId, title FROM todos WHERE owner_id = ?')
+          .all(scope.ownerId) as unknown as readonly TodoRow[],
+    })
+
+    const orderedPub = defineSqliteLivePublication(orderedTodosDescriptor, {
+      tables: ['todos'],
+      args: z.object({}),
+      protected: false,
+      ordered: true,
+      authorize: () => null,
+      query: db =>
+        db
+          .prepare('SELECT id, owner_id AS ownerId, title FROM todos ORDER BY id ASC')
+          .all() as unknown as readonly TodoRow[],
+    })
+
+    const publicPub = defineSqliteLivePublication(publicTodosDescriptor, {
+      tables: ['todos'],
+      args: z.object({}),
+      protected: false,
+      authorize: () => null,
+      query: db =>
+        db
+          .prepare('SELECT id, owner_id AS ownerId, title FROM todos')
+          .all() as unknown as readonly TodoRow[],
+    })
+
+    const sqlite = createTypeFerrySqlite({
+      path: ':memory:',
+      schema: 'CREATE TABLE todos (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, title TEXT NOT NULL) STRICT;',
+      server,
+      live: {
+        publications: [protectedPub, orderedPub, publicPub],
+      },
+    })
+    handles.push(sqlite)
+
+    const subscribeMethod = server.methods.get(SQLITE_LIVE_SUBSCRIBE_METHOD)
+    expect(subscribeMethod?.isSensitive).toBe(true)
+    expect(server.methods.get(SQLITE_LIVE_RESYNC_METHOD)?.isSensitive).toBe(true)
+    expect(server.methods.get(SQLITE_LIVE_UNSUBSCRIBE_METHOD)?.isSensitive).toBe(true)
+
+    // 1. Reject HTTP node without socket.
+    await expect(
+      subscribeMethod?.exec(
+        {
+          subscriptionId: 'sub-1',
+          publication: 'todos.public',
+          args: {},
+        },
+        new ClientNode(server),
+      ),
+    ).rejects.toThrow('active WebSocket')
+
+    // 2. Reject unauthenticated WebSocket peer on default protected publication.
+    const unauthNode = new ClientNode(server, createTestSocket())
+    await expect(
+      subscribeMethod?.exec(
+        {
+          subscriptionId: 'sub-2',
+          publication: 'todos.mine',
+          args: { ownerId: 'u-1' },
+        },
+        unauthNode,
+      ),
+    ).rejects.toThrow('forbidden')
+
+    // 3. Allow unauthenticated WebSocket peer on explicit `protected: false`.
+    const publicSnapshot = await subscribeMethod?.exec(
+      {
+        subscriptionId: 'sub-3',
+        publication: 'todos.public',
+        args: {},
+      },
+      unauthNode,
+    )
+    expect(publicSnapshot).toMatchObject({
+      subscriptionId: 'sub-3',
+      ordered: false,
+      rows: [],
+    })
+
+    // 4. Reject ordered publication when client omits ordered capability.
+    await expect(
+      subscribeMethod?.exec(
+        {
+          subscriptionId: 'sub-4',
+          publication: 'todos.ordered',
+          args: {},
+        },
+        unauthNode,
+      ),
+    ).rejects.toThrow('capability negotiation')
+
+    const orderedSnapshot = await subscribeMethod?.exec(
+      {
+        subscriptionId: 'sub-4',
+        publication: 'todos.ordered',
+        args: {},
+        capabilities: [SQLITE_LIVE_ORDERED_WINDOW_CAPABILITY],
+      },
+      unauthNode,
+    )
+    expect(orderedSnapshot).toMatchObject({
+      subscriptionId: 'sub-4',
+      ordered: true,
+    })
+
+    // 5. Cleanly unregister reserved server methods and event on close().
+    await sqlite.close()
+    expect(server.methods.has(SQLITE_LIVE_SUBSCRIBE_METHOD)).toBe(false)
+    expect(server.methods.has(SQLITE_LIVE_RESYNC_METHOD)).toBe(false)
+    expect(server.methods.has(SQLITE_LIVE_UNSUBSCRIBE_METHOD)).toBe(false)
+    expect(server.events.has(SQLITE_LIVE_EVENT)).toBe(false)
+  })
+
+  it('aborts pending authorization on logout and disconnects slow consumers with 1013', async () => {
+    const server = createServerInstance()
+    servers.push(server)
+
+    let releaseAuth: (() => void) | undefined
+    let observedAbort = false
+
+    const slowAuthPub = defineSqliteLivePublication(todosPublicationDescriptor, {
+      tables: ['todos'],
+      args: z.object({ ownerId: z.string() }),
+      authorize: async ({ signal }, args) => {
+        signal.addEventListener('abort', () => {
+          observedAbort = true
+        })
+        await new Promise<void>(resolve => {
+          releaseAuth = resolve
+        })
+        return { ownerId: args.ownerId }
+      },
+      query: () => [],
+    })
+
+    const publicPub = defineSqliteLivePublication(publicTodosDescriptor, {
+      tables: ['todos'],
+      args: z.object({}),
+      protected: false,
+      authorize: () => null,
+      query: db =>
+        db
+          .prepare('SELECT id, owner_id AS ownerId, title FROM todos')
+          .all() as unknown as readonly TodoRow[],
+    })
+
+    const sqlite = createTypeFerrySqlite({
+      path: ':memory:',
+      schema: 'CREATE TABLE todos (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, title TEXT NOT NULL) STRICT;',
+      server,
+      live: {
+        publications: [slowAuthPub, publicPub],
+        maxBufferedBytes: 64,
+        slowConsumerGraceMs: 25,
+      },
+    })
+    handles.push(sqlite)
+
+    const subscribeMethod = server.methods.get(SQLITE_LIVE_SUBSCRIBE_METHOD)
+    const authNode = new ClientNode(server, createTestSocket())
+    authNode.authenticated = true
+    authNode.setContext({ user: { _id: 'u-1' } })
+
+    const pendingSub = subscribeMethod?.exec(
+      {
+        subscriptionId: 'sub-logout',
+        publication: 'todos.mine',
+        args: { ownerId: 'u-1' },
+      },
+      authNode,
+    )
+
+    for (let attempt = 0; !releaseAuth && attempt < 20; attempt += 1) {
+      await Promise.resolve()
+    }
+    expect(releaseAuth).toBeDefined()
+
+    server.emit(ServerEvents.LOGOUT, authNode)
+    releaseAuth?.()
+
+    await expect(pendingSub).rejects.toThrow('cancelled')
+    expect(observedAbort).toBe(true)
+
+    // Slow-consumer backpressure: exceed maxBufferedBytes and verify 1013 socket closure.
+    let currentBufferedBytes = 0
+    let closedWith: { code?: number | undefined; reason?: string | undefined } | null = null
+    const sentFrames: Record<string, unknown>[] = []
+
+    const slowNode = new ClientNode(
+      server,
+      createTestSocket({
+        bufferedBytes: () => currentBufferedBytes,
+        onSend: raw => {
+          sentFrames.push(Presentation.decode<Record<string, unknown>>(raw))
+        },
+        onClose: (code, reason) => {
+          closedWith = { code, reason }
+        },
+      }),
+    )
+
+    await subscribeMethod?.exec(
+      {
+        subscriptionId: 'sub-slow',
+        publication: 'todos.public',
+        args: {},
+      },
+      slowNode,
+    )
+
+    currentBufferedBytes = 1024
+    sqlite.transaction(db => {
+      db.prepare('INSERT INTO todos (id, owner_id, title) VALUES (?, ?, ?)').run(
+        't-1',
+        'u-1',
+        'Backpressure',
+      )
+    })
+
+    await new Promise(resolve => setTimeout(resolve, 60))
+
+    expect(closedWith).toEqual({
+      code: 1013,
+      reason: 'SQLite live resync required',
+    })
+  })
+
+  it('rejects resync calls after engine close', async () => {
+    const server = createServerInstance()
+    servers.push(server)
+
+    const publicPub = defineSqliteLivePublication(publicTodosDescriptor, {
+      tables: ['todos'],
+      args: z.object({}),
+      protected: false,
+      authorize: () => null,
+      query: db =>
+        db
+          .prepare('SELECT id, owner_id AS ownerId, title FROM todos')
+          .all() as unknown as readonly TodoRow[],
+    })
+
+    const sqlite = createTypeFerrySqlite({
+      path: ':memory:',
+      schema: 'CREATE TABLE todos (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, title TEXT NOT NULL) STRICT;',
+      server,
+      live: {
+        publications: [publicPub],
+      },
+    })
+    handles.push(sqlite)
+
+    const subscribeMethod = server.methods.get(SQLITE_LIVE_SUBSCRIBE_METHOD)!
+    const resyncMethod = server.methods.get(SQLITE_LIVE_RESYNC_METHOD)!
+    const node = new ClientNode(server, createTestSocket())
+
+    const snapshot = (await subscribeMethod.exec(
+      {
+        subscriptionId: 'sub-close-check',
+        publication: 'todos.public',
+        args: {},
+      },
+      node,
+    )) as { readonly generation: string }
+
+    await sqlite.close()
+
+    await expect(
+      resyncMethod.exec(
+        {
+          subscriptionId: 'sub-close-check',
+          staleGeneration: snapshot.generation,
+        },
+        node,
+      ),
+    ).rejects.toThrow('closed')
+  })
+})

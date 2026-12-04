@@ -32,6 +32,9 @@ exports. Use only paths declared by the installed package:
 | Authentication             | `typeferry/auth`              |
 | EJSON                      | `typeferry/ejson`             |
 | MongoDB extension          | `typeferry/mongodb`           |
+| SQLite client & descriptors | `typeferry/sqlite`           |
+| SQLite server (`node:sqlite`) | `typeferry/sqlite/server`  |
+| SQLite React hook          | `typeferry/sqlite/react`      |
 | Application configuration  | `typeferry/config`            |
 | Vitest-compatible test API | `typeferry/test`              |
 

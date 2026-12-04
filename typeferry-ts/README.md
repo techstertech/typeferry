@@ -32,6 +32,9 @@ commands, optional configuration, safety boundaries, and completion checks.
 | `typeferry/minimongo` | Immutable, event-driven local document collections |
 | `typeferry/mongodb` | Native-driver MongoDB extension |
 | `typeferry/mongodb/decorators` | MongoDB collection decorators |
+| `typeferry/sqlite` | Browser-safe SQLite live publication descriptors and client view |
+| `typeferry/sqlite/server` | `node:sqlite` runtime, transactions, and live SQL publications |
+| `typeferry/sqlite/react` | React `useSqliteLivePublication` hook |
 | `typeferry/config` | Optional typed application configuration |
 | `typeferry/test` | Unstable mirror of the installed Vitest API |
 
