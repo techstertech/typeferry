@@ -101,7 +101,8 @@ defaults.
 
 Server configuration is validated at startup:
 
-- `CLIENT_ORIGIN`: allowed browser origin.
+- `CLIENT_ORIGIN`: allowed browser origin (falls back to `RENDER_EXTERNAL_URL`
+  on Render when unset; set explicitly when using a custom domain).
 - `DATABASE_URL`: MongoDB replica-set connection string.
 - `LOG_LEVEL`: `debug`, `info`, `warn`, or `error`.
 - `NODE_ENV`: `development`, `test`, or `production`.
@@ -151,3 +152,9 @@ checks the live MongoDB connection and drives the image health check.
 Start the Compose database before this command. The application container joins
 its existing network and uses the `mongodb` service name. The host port remains
 available only on loopback for applications running outside Docker.
+
+For Render, deploy directly from the included [`render.yaml`](render.yaml)
+Blueprint using the same Docker image. Render injects `PORT` and
+`RENDER_EXTERNAL_URL` automatically; configure `DATABASE_URL`,
+`SAMPLE_AUTH_TOKEN`, and (for a custom domain) `CLIENT_ORIGIN` in the Render
+dashboard.

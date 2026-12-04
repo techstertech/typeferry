@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: typeferry-app
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: info
+      # Render injects PORT and RENDER_EXTERNAL_URL automatically.
+      # Set CLIENT_ORIGIN explicitly only when serving from a custom domain.
+      - key: DATABASE_URL
+        sync: false
+      - key: SAMPLE_AUTH_TOKEN
+        sync: false
