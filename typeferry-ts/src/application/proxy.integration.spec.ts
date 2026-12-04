@@ -3,7 +3,10 @@ import type { Server as HttpServer } from 'node:http';
 
 import { createServer as createViteServer } from 'vite';
 import { expect, it } from 'vitest';
+import WebSocket from 'ws';
 
+import { Client } from '../client';
+import { Server } from '../server';
 import { resolveApplicationConfig } from './config';
 import { createTypeFerryDevProxy } from './proxy';
 
@@ -77,5 +80,165 @@ it('streams selected host requests and leaves other hostnames to the SPA', async
     await close(browser);
     await vite.close();
     await close(backend);
+  }
+});
+
+it('proxies TypeFerry WebSocket upgrades and HTTP RPC through Vite without intercepting other upgrades', async () => {
+  const { development } = resolveApplicationConfig('/workspace/application');
+  const backend = new Server({
+    globalInstance: false,
+    host: '127.0.0.1',
+    port: 0,
+  });
+
+  backend.addMethod('greeting.hello', (params: { name: string }) => ({
+    message: `Hello, ${params.name}`,
+  }));
+  backend.addEvent('updates:ping');
+  await backend.isReady();
+
+  const vite = await createViteServer({
+    configFile: false,
+    appType: 'custom',
+    server: {
+      host: '127.0.0.1',
+      port: 0,
+      hmr: { overlay: false },
+    },
+    plugins: [createTypeFerryDevProxy(backend.port, development.proxyRoutes)],
+  });
+
+  await vite.listen();
+
+  const viteAddress = vite.httpServer?.address();
+  if (!viteAddress || typeof viteAddress === 'string') {
+    throw new Error('Missing Vite listener address');
+  }
+
+  const viteOrigin = `http://127.0.0.1:${viteAddress.port}`;
+  let unrelatedUpgradePath: string | undefined;
+
+  vite.httpServer?.on('upgrade', (incoming, socket) => {
+    if (incoming.url === '/custom-hmr') {
+      unrelatedUpgradePath = incoming.url;
+      socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+    }
+  });
+
+  const client = new Client({
+    backend: viteOrigin,
+  });
+
+  try {
+    await client.initialize();
+
+    const wsResult = await client.call<{ name: string }, { message: string }>(
+      'greeting.hello',
+      { name: 'Render' },
+    );
+    expect(wsResult).toEqual({ message: 'Hello, Render' });
+
+    const httpResult = await client.call<{ name: string }, { message: string }>(
+      'greeting.hello',
+      { name: 'HTTP' },
+      { http: true },
+    );
+    expect(httpResult).toEqual({ message: 'Hello, HTTP' });
+
+    const receivedEvent = new Promise<unknown>(resolve => {
+      client.on('updates:ping', payload => resolve(payload));
+    });
+    await client.subscribe('updates:ping');
+    backend.defer('updates:ping', { ok: true });
+    expect(await receivedEvent).toEqual({ ok: true });
+
+    // Unrelated upgrade paths (such as Vite HMR) must bypass the proxy cleanly.
+    const unrelatedStatus = await new Promise<number>((resolve, reject) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${viteAddress.port}/custom-hmr`);
+      ws.once('unexpected-response', (_req, res) => {
+        resolve(res.statusCode ?? 0);
+      });
+      ws.once('error', () => undefined);
+      ws.once('open', () => {
+        ws.close();
+        reject(new Error('Expected unrelated upgrade path to return 404'));
+      });
+    });
+    expect(unrelatedStatus).toBe(404);
+    expect(unrelatedUpgradePath).toBe('/custom-hmr');
+  } finally {
+    await client.close();
+    await vite.close();
+    await backend.close();
+  }
+});
+
+it('relays backend WebSocket rejections and returns 502 when the backend is unavailable', async () => {
+  const { development } = resolveApplicationConfig('/workspace/application');
+  const restrictedBackend = new Server({
+    globalInstance: false,
+    host: '127.0.0.1',
+    port: 0,
+    origins: ['http://allowed.example.test'],
+  });
+  await restrictedBackend.isReady();
+
+  const vite = await createViteServer({
+    configFile: false,
+    appType: 'custom',
+    server: {
+      host: '127.0.0.1',
+      port: 0,
+      hmr: false,
+    },
+    plugins: [
+      createTypeFerryDevProxy(restrictedBackend.port, development.proxyRoutes),
+    ],
+  });
+  await vite.listen();
+
+  const viteAddress = vite.httpServer?.address();
+  if (!viteAddress || typeof viteAddress === 'string') {
+    throw new Error('Missing Vite listener address');
+  }
+
+  try {
+    const forbiddenStatus = await new Promise<number>((resolve, reject) => {
+      const ws = new WebSocket(
+        `ws://127.0.0.1:${viteAddress.port}/typeferry-ws`,
+        {
+          headers: { Origin: 'http://evil.example.test' },
+        },
+      );
+      ws.once('unexpected-response', (_req, res) => {
+        resolve(res.statusCode ?? 0);
+      });
+      ws.once('error', () => undefined);
+      ws.once('open', () => {
+        ws.close();
+        reject(new Error('Expected disallowed origin to be rejected'));
+      });
+    });
+    expect(forbiddenStatus).toBe(403);
+
+    await restrictedBackend.close();
+
+    const badGatewayStatus = await new Promise<number>((resolve, reject) => {
+      const ws = new WebSocket(
+        `ws://127.0.0.1:${viteAddress.port}/typeferry-ws`,
+      );
+      ws.once('unexpected-response', (_req, res) => {
+        resolve(res.statusCode ?? 0);
+      });
+      ws.once('error', () => undefined);
+      ws.once('open', () => {
+        ws.close();
+        reject(new Error('Expected stopped backend to return 502'));
+      });
+    });
+    expect(badGatewayStatus).toBe(502);
+  } finally {
+    await vite.close();
+    await restrictedBackend.close();
   }
 });

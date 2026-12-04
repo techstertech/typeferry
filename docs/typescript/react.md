@@ -10,20 +10,20 @@ import { ClientProvider } from 'typeferry/react'
 
 export function App(): React.JSX.Element {
   return (
-    <ClientProvider
-      clientOptions={{
-        host: window.location.hostname,
-        port: 8002,
-        initialContext: { token: 'development-only-token' },
-      }}
-    >
+    <ClientProvider>
       <Greeting />
     </ClientProvider>
   )
 }
 ```
 
-You can pass `clientInstance` instead when the application owns client construction. Do not create a new instance on every render.
+In a browser, omitting `backend`, `host`, `port`, and `secure` connects
+automatically to `window.location.origin` (both in `typeferry develop` via the
+built-in dev proxy and in production single-origin deployments such as Render).
+Pass `clientOptions={{ backend: 'https://api.example.com' }}` when the backend
+is hosted on a different origin. You can pass `clientInstance` instead when the
+application owns client construction. Do not create a new instance on every
+render.
 
 ## Fetch method state
 

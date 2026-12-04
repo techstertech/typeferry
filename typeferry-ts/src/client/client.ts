@@ -17,7 +17,11 @@ import {
 import { callMethodProxy } from './call-method-proxy'
 import { ClientChannel } from './client-channel'
 import { ClientHttp } from './client-http'
-import type { BackendOrigins, HttpFetch } from './backend-origin'
+import {
+  type BackendOption,
+  type HttpFetch,
+  resolveDefaultBrowserBackend,
+} from './backend-origin'
 import { ClientSocket } from './client-socket'
 import type { TypeFerryContext } from './context-manager'
 import { ContextManager } from './context-manager'
@@ -73,9 +77,15 @@ export type ClientOptions = {
   ) => DispatchAdmission | void | Promise<DispatchAdmission | void>
 
   /**
-   * Explicit backend origins take precedence over host, port, httpPort and secure.
+   * Explicit backend origin(s) taking precedence over `host`, `port`,
+   * `httpPort`, and `secure`.
+   *
+   * Pass an HTTP(S) origin string (such as `'https://api.example.com'`) or
+   * `{ httpOrigin, webSocketOrigin? }`; when `webSocketOrigin` is omitted, it
+   * is inferred from `httpOrigin`. When all connection options are omitted in
+   * a browser, TypeFerry defaults to `window.location.origin`.
    */
-  backend?: BackendOrigins
+  backend?: BackendOption | undefined
   /**
    * Optional HTTP transport for native cookie storage. Web clients use fetch.
    */
@@ -176,7 +186,23 @@ export class Client<
 
     this.setClient(this)
 
+    const hasExplicitConnectionOption =
+      options.backend !== undefined ||
+      options.host !== undefined ||
+      options.port !== undefined ||
+      'httpPort' in options ||
+      options.secure !== undefined
+
     this.options = merge(this.options, options)
+
+    if (!hasExplicitConnectionOption) {
+      const browserBackend = resolveDefaultBrowserBackend()
+
+      if (browserBackend) {
+        this.options.backend = browserBackend
+      }
+    }
+
     this.errorHandler = this.options.errorHandler
 
     const storage =

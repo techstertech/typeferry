@@ -61,7 +61,7 @@ npm run develop
 - serves the React client through Vite on port `8000` by default;
 - builds and watches the Node server;
 - starts the bundled server with Node's watch mode and `.env.server`;
-- proxies TypeFerry HTTP traffic from the client server to server port `8002`;
+- proxies TypeFerry HTTP routes and `/typeferry-ws` WebSocket upgrades from the client server to server port `8002`;
 - resolves React from the application to preserve a single runtime instance;
 - writes tagged process output to the terminal and `dev.log`; and
 - shuts down the client server, compiler, and backend process together.
@@ -75,10 +75,12 @@ typeferry develop -- --seed
 Arguments placed before `--` are rejected.
 
 The development server proxies TypeFerry's `/__h`, `/oauth`, `/mcp`, and
-`/.well-known` routes automatically. Matching uses complete path segments, so
-`/mcp` and `/mcp/...` reach the backend while `/mcp-tools` remains a client
-route. The browser-visible host is preserved for protocol and authorization
-metadata, and `/__h` cookies are normalized for the localhost origin.
+`/.well-known` HTTP routes as well as `/typeferry-ws` WebSocket upgrades
+automatically (without intercepting Vite's own HMR WebSocket). Matching uses
+complete path segments, so `/mcp` and `/mcp/...` reach the backend while
+`/mcp-tools` remains a client route. The browser-visible host is preserved for
+protocol and authorization metadata, and `/__h` cookies are normalized for the
+localhost origin.
 
 ## Build
 

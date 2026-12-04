@@ -45,4 +45,25 @@ that can drift from the graph used to verify the build.
 - Keep sticky sessions only if application state truly requires them; prefer shared external state.
 - Set request, body, idle, auth, and shutdown timeouts appropriate to the environment.
 
-The template's production build writes a Vite client and bundled Node server, serves them from one process, includes `/healthz`, and provides a multi-stage non-root container. Review its [production instructions](../../template/README.md#production-build) as an application example, not a universal deployment prescription.
+## Deploying to Render (and similar single-port platforms)
+
+Render, Railway, Fly.io, and similar platforms terminate TLS in front of one
+HTTP port (`PORT`) and forward both HTTP and WebSocket upgrades to the same
+process:
+
+1. **Client (`typeferry/client` / `typeferry/react`)**: Omit `backend`,
+   `host`, `port`, and `secure` when the browser loads your app from the same
+   origin as the TypeFerry server. `<ClientProvider>` and `new Client()`
+   automatically use `window.location.origin` (`https://` maps to `wss://`, and
+   `http://` maps to `ws://`). For split frontend/backend deployments, pass a
+   string origin (`backend: 'https://api.example.com'`); TypeFerry infers
+   `wss://api.example.com` automatically unless `webSocketOrigin` is needed for
+   a separate host.
+2. **Server (`typeferry/server`)**: Bind `host: '0.0.0.0'` on
+   `Number(process.env.PORT ?? 8002)`, serve `dist/client/` from the same Hono
+   app, and allow the public origin in `origins` (for example,
+   `process.env.CLIENT_ORIGIN || process.env.RENDER_EXTERNAL_URL`; set
+   `CLIENT_ORIGIN` explicitly when you attach a custom domain).
+3. **Health check**: Point Render's health check path at `/healthz`.
+
+The template's production build writes a Vite client and bundled Node server, serves them from one process, includes `/healthz`, provides a multi-stage non-root container, and includes a [`render.yaml`](../../template/render.yaml) Blueprint example. Review its [production instructions](../../template/README.md#production-build) as an application example, not a universal deployment prescription.

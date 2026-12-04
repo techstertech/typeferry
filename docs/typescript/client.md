@@ -6,16 +6,27 @@ The core client works independently of React and can use WebSocket or HTTP calls
 // client/typeferry.ts
 import { Client } from 'typeferry/client'
 
-export const client = new Client({
-  host: window.location.hostname,
-  port: 8002,
-  httpPort: 8002,
-  secure: window.location.protocol === 'https:',
-  initialContext: { token: 'development-only-token' },
+// In a browser served from the same origin (including `typeferry develop` and
+// single-service deployments like Render), omit host/port/backend to connect
+// automatically to `window.location.origin` (HTTPS -> WSS, HTTP -> WS).
+export const client = new Client()
+```
+
+For a separately hosted API origin, pass `backend` as an HTTP(S) origin string
+(TypeFerry infers the matching `ws://` or `wss://` origin automatically) or as
+`{ httpOrigin, webSocketOrigin? }` when HTTP and WebSocket live on different
+hosts:
+
+```ts
+export const crossOriginClient = new Client({
+  backend: 'https://api.example.com',
 })
 ```
 
-Only context keys allowed by the server are accepted. Never place long-lived credentials in source code or a WebSocket URL; the token above illustrates local development only.
+In Node.js or SSR where `window` is unavailable, pass `backend` or explicit
+`host`, `port`, and `secure` options. Only context keys allowed by the server
+are accepted. Never place long-lived credentials in source code or a WebSocket
+URL.
 
 ## Call a method
 

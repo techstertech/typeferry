@@ -4,14 +4,26 @@ import {
   request as createHttpRequest,
   type ServerResponse,
 } from "node:http";
+import { Socket } from "node:net";
+import type { Duplex } from "node:stream";
 
 import type { Plugin } from "vite";
 
+import { TYPEFERRY_WS_PATH } from "../utils/constants";
 import type { ResolvedDevelopmentProxyRoute } from "./config";
 
 const COOKIE_DOMAIN_ATTRIBUTE_PATTERN = /;\s*Domain=[^;]*/giu;
 const COOKIE_PATH_ATTRIBUTE_PATTERN = /;\s*Path=[^;]*/iu;
 const COOKIE_SECURE_ATTRIBUTE_PATTERN = /;\s*Secure/giu;
+const HEADER_CRLF_PATTERN = /[\r\n]/u;
+
+const LOOPBACK_BACKEND_HOST = "127.0.0.1";
+const WEBSOCKET_PROXY_BAD_GATEWAY_RESPONSE =
+  "HTTP/1.1 502 Bad Gateway\r\n" +
+  "Connection: close\r\n" +
+  "Content-Type: text/plain\r\n" +
+  "\r\n" +
+  "TypeFerry development WebSocket proxy error";
 
 /**
  * Matches complete path segments and, when configured, the browser-facing Host.
@@ -39,13 +51,31 @@ export function findDevelopmentProxyRoute(
 }
 
 /**
+ * Identifies TypeFerry WebSocket upgrade requests without intercepting Vite
+ * HMR or unrelated WebSocket paths.
+ */
+export function isTypeFerryWebSocketUpgradePath(
+  url: string | undefined,
+): boolean {
+  if (url === undefined) return false;
+
+  const pathname = url.split("?", 1)[0];
+
+  return pathname === TYPEFERRY_WS_PATH;
+}
+
+/**
  * Parses only an HTTP authority, rejecting paths and credentials rather than
  * allowing URL normalization to turn an invalid Host into a trusted hostname.
  */
-function parseDevelopmentHostname(hostHeader: string | undefined): string | null {
+function parseDevelopmentHostname(
+  hostHeader: string | undefined,
+): string | null {
   if (!hostHeader || /[\s/@?#\\]/u.test(hostHeader)) return null;
   try {
-    return new URL(`http://${hostHeader}`).hostname.toLowerCase().replace(/\.$/u, "");
+    return new URL(`http://${hostHeader}`).hostname
+      .toLowerCase()
+      .replace(/\.$/u, "");
   } catch {
     return null;
   }
@@ -71,11 +101,24 @@ export function createTypeFerryDevProxy(
 
         proxyRequest(request, response, backendPort, route);
       });
+
+      server.httpServer?.on(
+        "upgrade",
+        (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+          if (!isTypeFerryWebSocketUpgradePath(request.url)) {
+            return;
+          }
+
+          proxyWebSocketUpgrade(request, socket, head, backendPort);
+        },
+      );
     },
   };
 }
 
-/** Removes backend-only cookie domains without adding undefined headers. */
+/**
+ * Removes backend-only cookie domains without adding undefined headers.
+ */
 export function rewriteProxyHeaders(
   proxyHeaders: IncomingHttpHeaders,
 ): IncomingHttpHeaders {
@@ -100,6 +143,150 @@ export function rewriteProxyHeaders(
   return headers;
 }
 
+function formatRawHttpHead(
+  httpVersion: string,
+  statusCode: number,
+  statusMessage: string,
+  rawHeaders: readonly string[],
+): string {
+  const lines = [`HTTP/${httpVersion || "1.1"} ${statusCode} ${statusMessage}`];
+
+  for (let index = 0; index + 1 < rawHeaders.length; index += 2) {
+    const name = rawHeaders[index];
+    const value = rawHeaders[index + 1];
+
+    if (
+      name === undefined ||
+      value === undefined ||
+      HEADER_CRLF_PATTERN.test(name) ||
+      HEADER_CRLF_PATTERN.test(value)
+    ) {
+      continue;
+    }
+
+    lines.push(`${name}: ${value}`);
+  }
+
+  return `${lines.join("\r\n")}\r\n\r\n`;
+}
+
+function configureTunnelSocket(socket: Duplex): void {
+  if (socket instanceof Socket) {
+    socket.setTimeout(0);
+    socket.setNoDelay(true);
+    socket.setKeepAlive(true, 0);
+  }
+}
+
+function destroySocketQuietly(socket: Duplex): void {
+  if (!socket.destroyed) {
+    socket.destroy();
+  }
+}
+
+function proxyWebSocketUpgrade(
+  clientRequest: IncomingMessage,
+  clientSocket: Duplex,
+  head: Buffer,
+  backendPort: number,
+): void {
+  const upstreamRequest = createHttpRequest({
+    hostname: LOOPBACK_BACKEND_HOST,
+    port: backendPort,
+    method: clientRequest.method ?? "GET",
+    path: clientRequest.url ?? TYPEFERRY_WS_PATH,
+    headers: clientRequest.headers,
+  });
+
+  let upgraded = false;
+
+  clientSocket.on("error", () => {
+    if (!upgraded) {
+      upstreamRequest.destroy();
+    }
+  });
+
+  clientSocket.on("close", () => {
+    if (!upgraded) {
+      upstreamRequest.destroy();
+    }
+  });
+
+  upstreamRequest.on("upgrade", (proxyResponse, proxySocket, proxyHead) => {
+    upgraded = true;
+
+    if (clientSocket.destroyed) {
+      destroySocketQuietly(proxySocket);
+      return;
+    }
+
+    configureTunnelSocket(clientSocket);
+    configureTunnelSocket(proxySocket);
+
+    const statusLineAndHeaders = formatRawHttpHead(
+      proxyResponse.httpVersion,
+      proxyResponse.statusCode ?? 101,
+      proxyResponse.statusMessage || "Switching Protocols",
+      proxyResponse.rawHeaders,
+    );
+
+    clientSocket.write(statusLineAndHeaders);
+
+    if (proxyHead.length > 0) {
+      clientSocket.write(proxyHead);
+    }
+
+    if (head.length > 0) {
+      proxySocket.write(head);
+    }
+
+    const closeBoth = (): void => {
+      destroySocketQuietly(clientSocket);
+      destroySocketQuietly(proxySocket);
+    };
+
+    proxySocket.on("error", closeBoth);
+    clientSocket.on("error", closeBoth);
+    proxySocket.on("close", () => destroySocketQuietly(clientSocket));
+    clientSocket.on("close", () => destroySocketQuietly(proxySocket));
+
+    proxySocket.pipe(clientSocket);
+    clientSocket.pipe(proxySocket);
+  });
+
+  // Preserve non-101 rejection responses (for example, 403 origin denial)
+  // rather than dropping the TCP socket silently.
+  upstreamRequest.on("response", (proxyResponse) => {
+    upgraded = true;
+
+    if (clientSocket.destroyed) {
+      proxyResponse.resume();
+      return;
+    }
+
+    const statusLineAndHeaders = formatRawHttpHead(
+      proxyResponse.httpVersion,
+      proxyResponse.statusCode ?? 502,
+      proxyResponse.statusMessage || "Bad Gateway",
+      proxyResponse.rawHeaders,
+    );
+
+    clientSocket.write(statusLineAndHeaders);
+    proxyResponse.pipe(clientSocket);
+    clientSocket.on("close", () => {
+      proxyResponse.destroy();
+    });
+  });
+
+  upstreamRequest.on("error", () => {
+    if (!clientSocket.destroyed) {
+      clientSocket.end(WEBSOCKET_PROXY_BAD_GATEWAY_RESPONSE);
+    }
+  });
+
+  upstreamRequest.end();
+}
+
 function proxyRequest(
   clientRequest: IncomingMessage,
   clientResponse: ServerResponse,
@@ -108,7 +295,7 @@ function proxyRequest(
 ): void {
   const proxyRequest = createHttpRequest(
     {
-      hostname: "127.0.0.1",
+      hostname: LOOPBACK_BACKEND_HOST,
       port: backendPort,
       method: clientRequest.method,
       path: clientRequest.url,

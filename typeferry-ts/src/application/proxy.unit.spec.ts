@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { findDevelopmentProxyRoute, rewriteProxyHeaders } from "./proxy";
+import {
+  findDevelopmentProxyRoute,
+  isTypeFerryWebSocketUpgradePath,
+  rewriteProxyHeaders,
+} from "./proxy";
 import { resolveApplicationConfig } from "./config";
 
 describe("TypeFerry development proxy", () => {
@@ -86,5 +90,18 @@ describe("TypeFerry development proxy", () => {
     ).toEqual({
       "set-cookie": ["session=value; Path=/; HttpOnly"],
     });
+  });
+
+  it("matches only TypeFerry WebSocket upgrade paths and ignores Vite HMR", () => {
+    expect(isTypeFerryWebSocketUpgradePath("/typeferry-ws")).toBe(true);
+    expect(
+      isTypeFerryWebSocketUpgradePath("/typeferry-ws?uuid=client-1&token=abc"),
+    ).toBe(true);
+
+    expect(isTypeFerryWebSocketUpgradePath("/")).toBe(false);
+    expect(isTypeFerryWebSocketUpgradePath("/?token=vite-hmr")).toBe(false);
+    expect(isTypeFerryWebSocketUpgradePath("/typeferry-ws-extra")).toBe(false);
+    expect(isTypeFerryWebSocketUpgradePath("/typeferry-ws/nested")).toBe(false);
+    expect(isTypeFerryWebSocketUpgradePath(undefined)).toBe(false);
   });
 });
