@@ -65,7 +65,6 @@ export class SqliteLiveView<
     SqliteLiveRow
   >,
 > {
-  private readonly subscriptionId = Presentation.uuid()
   private readonly rowsByKey = new Map<
     string,
     SqliteLiveRowOf<TDescriptor>
@@ -75,6 +74,8 @@ export class SqliteLiveView<
     SqliteLiveRowOf<TDescriptor>
   >[] = []
 
+  private subscriptionId = Presentation.uuid()
+  private attached = false
   private generation: string | null = null
   private sequence = 0
   private stopped = false
@@ -90,16 +91,12 @@ export class SqliteLiveView<
   }
 
   /**
-   * Creates an idle live view handle; call `start()` to subscribe.
+   * Creates an idle live view handle without attaching client listeners;
+   * call `start()` to attach listeners and subscribe.
    */
   constructor(
     private readonly options: CreateSqliteLiveViewOptions<TDescriptor>,
-  ) {
-    this.options.client.on(SQLITE_LIVE_EVENT, this.handleEvent)
-    this.options.client.on(ClientEvents.INITIALIZED, this.handleInitialized)
-    this.options.client.on(ClientEvents.WEBSOCKET_CLOSED, this.handleClosed)
-    this.options.client.on(ClientEvents.LOGOUT, this.handleClosed)
-  }
+  ) {}
 
   /**
    * Returns the current immutable view state consumed by UI adapters.
@@ -120,12 +117,26 @@ export class SqliteLiveView<
   }
 
   /**
-   * Starts the WebSocket subscription if not already active or stopped.
+   * Attaches transport listeners and starts the WebSocket subscription.
+   *
+   * If the view was previously stopped (for example during `<React.StrictMode>`
+   * effect cleanup and remount), `start()` rotates `subscriptionId` so any
+   * in-flight `unsubscribe` RPC from the retired cycle cannot cancel the
+   * restarted subscription.
    */
   start(): Promise<void> {
     if (this.stopped) {
-      return Promise.resolve()
+      this.stopped = false
+      this.connectionEpoch += 1
+      this.subscriptionId = Presentation.uuid()
+      this.startPromise = null
+      this.resyncPromise = null
+      this.generation = null
+      this.sequence = 0
+      this.bufferedDeltas.length = 0
     }
+
+    this.attachListeners()
 
     if (!this.startPromise) {
       const epoch = this.connectionEpoch
@@ -156,12 +167,14 @@ export class SqliteLiveView<
     if (!this.resyncPromise) {
       this.updateSnapshot(SqliteLiveStatus.RESYNCING)
       const epoch = this.connectionEpoch
+      const targetSubscriptionId = this.subscriptionId
+      const staleGeneration = this.generation
       const promise = this.options.client
         .call<unknown, SqliteLiveSnapshot<SqliteLiveRowOf<TDescriptor>>>(
           SQLITE_LIVE_RESYNC_METHOD,
           {
-            subscriptionId: this.subscriptionId,
-            staleGeneration: this.generation,
+            subscriptionId: targetSubscriptionId,
+            staleGeneration,
           },
           LIVE_RPC_CALL_OPTIONS,
         )
@@ -195,28 +208,57 @@ export class SqliteLiveView<
       return
     }
 
+    const wasAttached = this.attached
+    const retiredSubscriptionId = this.subscriptionId
     this.stopped = true
-    this.options.client.off(SQLITE_LIVE_EVENT, this.handleEvent)
-    this.options.client.off(ClientEvents.INITIALIZED, this.handleInitialized)
-    this.options.client.off(ClientEvents.WEBSOCKET_CLOSED, this.handleClosed)
-    this.options.client.off(ClientEvents.LOGOUT, this.handleClosed)
+    this.connectionEpoch += 1
+    this.startPromise = null
+    this.resyncPromise = null
+    this.generation = null
+    this.sequence = 0
+    this.detachListeners()
     this.rowsByKey.clear()
     this.orderedRows = []
     this.bufferedDeltas.length = 0
     this.updateSnapshot(SqliteLiveStatus.STOPPED)
 
-    if (this.options.client.clientSocket.ready) {
+    if (wasAttached && this.options.client.clientSocket.ready) {
       await this.options.client
         .call(
           SQLITE_LIVE_UNSUBSCRIBE_METHOD,
-          { subscriptionId: this.subscriptionId },
+          { subscriptionId: retiredSubscriptionId },
           { ...LIVE_RPC_CALL_OPTIONS, ignoreInit: true },
         )
         .catch(() => undefined)
     }
   }
 
+  private attachListeners(): void {
+    if (this.attached) {
+      return
+    }
+
+    this.attached = true
+    this.options.client.on(SQLITE_LIVE_EVENT, this.handleEvent)
+    this.options.client.on(ClientEvents.INITIALIZED, this.handleInitialized)
+    this.options.client.on(ClientEvents.WEBSOCKET_CLOSED, this.handleClosed)
+    this.options.client.on(ClientEvents.LOGOUT, this.handleClosed)
+  }
+
+  private detachListeners(): void {
+    if (!this.attached) {
+      return
+    }
+
+    this.attached = false
+    this.options.client.off(SQLITE_LIVE_EVENT, this.handleEvent)
+    this.options.client.off(ClientEvents.INITIALIZED, this.handleInitialized)
+    this.options.client.off(ClientEvents.WEBSOCKET_CLOSED, this.handleClosed)
+    this.options.client.off(ClientEvents.LOGOUT, this.handleClosed)
+  }
+
   private async subscribeRemote(epoch: number): Promise<void> {
+    const targetSubscriptionId = this.subscriptionId
     this.updateSnapshot(SqliteLiveStatus.CONNECTING)
 
     try {
@@ -226,7 +268,7 @@ export class SqliteLiveView<
       >(
         SQLITE_LIVE_SUBSCRIBE_METHOD,
         {
-          subscriptionId: this.subscriptionId,
+          subscriptionId: targetSubscriptionId,
           publication: this.options.publication.name,
           args: this.options.args,
           capabilities: [SQLITE_LIVE_ORDERED_WINDOW_CAPABILITY],
@@ -251,13 +293,10 @@ export class SqliteLiveView<
       return
     }
 
-    this.rowsByKey.clear()
-    this.ordered = snapshot.ordered
-
-    if (this.ordered) {
+    if (snapshot.ordered) {
       const seen = new Set<string>()
       for (const row of snapshot.rows) {
-        if (!isValidSqliteLiveId(row.id)) {
+        if (!row || typeof row !== 'object' || !isValidSqliteLiveId(row.id)) {
           this.fail(new Error('SQLite live snapshot contained an invalid row id.'))
           return
         }
@@ -271,21 +310,30 @@ export class SqliteLiveView<
         seen.add(key)
       }
 
+      this.rowsByKey.clear()
+      this.ordered = true
       this.orderedRows = [...snapshot.rows]
     } else {
-      this.orderedRows = []
+      const nextMap = new Map<string, SqliteLiveRowOf<TDescriptor>>()
       for (const row of snapshot.rows) {
-        if (!isValidSqliteLiveId(row.id)) {
+        if (!row || typeof row !== 'object' || !isValidSqliteLiveId(row.id)) {
           this.fail(new Error('SQLite live snapshot contained an invalid row id.'))
           return
         }
 
         const key = canonicalSqliteLiveId(row.id)
-        if (this.rowsByKey.has(key)) {
+        if (nextMap.has(key)) {
           this.fail(new Error('SQLite live snapshot contained duplicate row ids.'))
           return
         }
 
+        nextMap.set(key, row)
+      }
+
+      this.orderedRows = []
+      this.ordered = false
+      this.rowsByKey.clear()
+      for (const [key, row] of nextMap) {
         this.rowsByKey.set(key, row)
       }
     }
@@ -314,7 +362,12 @@ export class SqliteLiveView<
   }
 
   private readonly handleEvent = (event: SqliteLiveEvent): void => {
-    if (this.stopped || event.subscriptionId !== this.subscriptionId) {
+    if (
+      this.stopped ||
+      !event ||
+      typeof event !== 'object' ||
+      event.subscriptionId !== this.subscriptionId
+    ) {
       return
     }
 
@@ -357,26 +410,36 @@ export class SqliteLiveView<
   private applyDelta(
     delta: SqliteLiveDelta<SqliteLiveRowOf<TDescriptor>>,
   ): boolean {
-    if (delta.sequence !== this.sequence + 1) {
+    if (
+      delta.sequence !== this.sequence + 1 ||
+      !Array.isArray(delta.operations)
+    ) {
       return false
     }
 
+    let stagedOrderedRows = this.orderedRows
+    const stagedRowsByKey = this.ordered ? null : new Map(this.rowsByKey)
+
     for (const operation of delta.operations) {
+      if (!operation || typeof operation !== 'object') {
+        return false
+      }
+
       if (operation.type === 'window-splice') {
-        if (!this.ordered) {
+        if (!this.ordered || !Array.isArray(operation.rows)) {
           return false
         }
 
-        const applied = applySqliteLiveWindowSplice(this.orderedRows, operation)
+        const applied = applySqliteLiveWindowSplice(stagedOrderedRows, operation)
         if (!applied) {
           return false
         }
 
-        this.orderedRows = applied
+        stagedOrderedRows = applied
         continue
       }
 
-      if (this.ordered) {
+      if (this.ordered || !stagedRowsByKey) {
         return false
       }
 
@@ -385,16 +448,31 @@ export class SqliteLiveView<
           return false
         }
 
-        this.rowsByKey.delete(canonicalSqliteLiveId(operation.id))
-      } else {
-        if (!isValidSqliteLiveId(operation.row.id)) {
+        stagedRowsByKey.delete(canonicalSqliteLiveId(operation.id))
+      } else if (operation.type === 'added' || operation.type === 'changed') {
+        if (
+          !operation.row ||
+          typeof operation.row !== 'object' ||
+          !isValidSqliteLiveId(operation.row.id)
+        ) {
           return false
         }
 
-        this.rowsByKey.set(
+        stagedRowsByKey.set(
           canonicalSqliteLiveId(operation.row.id),
           operation.row,
         )
+      } else {
+        return false
+      }
+    }
+
+    if (this.ordered) {
+      this.orderedRows = stagedOrderedRows
+    } else if (stagedRowsByKey) {
+      this.rowsByKey.clear()
+      for (const [key, row] of stagedRowsByKey) {
+        this.rowsByKey.set(key, row)
       }
     }
 

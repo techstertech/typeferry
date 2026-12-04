@@ -327,4 +327,120 @@ describe('SqliteLiveView', () => {
     expect(subscribeCount).toBe(2)
     await view.stop()
   })
+
+  it('attaches zero client listeners before start(), and restarts cleanly with a rotated subscriptionId after stop()', async () => {
+    const client = createMockClient()
+    const observedSubIds: string[] = []
+    const observedUnsubIds: string[] = []
+
+    client.call.mockImplementation((method: string, payload: { subscriptionId: string }) => {
+      if (method === SQLITE_LIVE_SUBSCRIBE_METHOD) {
+        observedSubIds.push(payload.subscriptionId)
+
+        return Promise.resolve({
+          subscriptionId: payload.subscriptionId,
+          generation: `gen-${observedSubIds.length}`,
+          sequence: 0,
+          ordered: false,
+          rows: [buildNote(observedSubIds.length)],
+        })
+      }
+
+      if (method === SQLITE_LIVE_UNSUBSCRIBE_METHOD) {
+        observedUnsubIds.push(payload.subscriptionId)
+      }
+
+      return Promise.resolve(true)
+    })
+
+    const view = createSqliteLiveView({
+      client: client as unknown as Client,
+      publication: notesByFolder,
+      args: { folderId: 'inbox' },
+    })
+
+    // Before start(), INITIALIZED must not trigger an unrequested subscription.
+    client.emit(ClientEvents.INITIALIZED)
+    expect(client.call).not.toHaveBeenCalled()
+    expect(client.listeners(SQLITE_LIVE_EVENT)).toHaveLength(0)
+
+    // Simulate React StrictMode: start() -> stop() -> start() on the same view instance.
+    await view.start()
+    expect(view.getSnapshot().status).toBe('ready')
+    expect(view.getSnapshot().rows).toEqual([buildNote(1)])
+
+    const stopping = view.stop()
+    const restarting = view.start()
+    await Promise.all([stopping, restarting])
+
+    expect(observedSubIds).toHaveLength(2)
+    expect(observedSubIds[0]).not.toBe(observedSubIds[1])
+    expect(observedUnsubIds).toEqual([observedSubIds[0]])
+    expect(view.getSnapshot().status).toBe('ready')
+    expect(view.getSnapshot().rows).toEqual([buildNote(2)])
+
+    await view.stop()
+    expect(client.listeners(SQLITE_LIVE_EVENT)).toHaveLength(0)
+  })
+
+  it('keeps prior rows intact when a multi-operation delta batch fails mid-way', async () => {
+    const client = createMockClient()
+    let resolveResync: ((snapshot: SqliteLiveSnapshot<NoteRow>) => void) | undefined
+
+    client.call.mockImplementation((method: string, payload: { subscriptionId: string }) => {
+      if (method === SQLITE_LIVE_SUBSCRIBE_METHOD) {
+        return Promise.resolve({
+          subscriptionId: payload.subscriptionId,
+          generation: 'gen-atomic-1',
+          sequence: 0,
+          ordered: false,
+          rows: [buildNote(1), buildNote(2)],
+        })
+      }
+
+      if (method === SQLITE_LIVE_RESYNC_METHOD) {
+        return new Promise<SqliteLiveSnapshot<NoteRow>>(resolve => {
+          resolveResync = resolve
+        })
+      }
+
+      return Promise.resolve(true)
+    })
+
+    const view = createSqliteLiveView({
+      client: client as unknown as Client,
+      publication: notesByFolder,
+      args: { folderId: 'inbox' },
+    })
+
+    await view.start()
+    const subscriptionId = readSubscriptionId(client)
+
+    // Operation 0 deletes note-1, Operation 1 has an invalid empty ID and must roll back Operation 0.
+    client.emit(SQLITE_LIVE_EVENT, {
+      type: 'delta',
+      subscriptionId,
+      generation: 'gen-atomic-1',
+      sequence: 1,
+      operations: [
+        { type: 'removed', id: 'note-1' },
+        { type: 'added', row: { id: '', folderId: 'inbox', body: 'Corrupt' } },
+      ],
+    })
+
+    expect(view.getSnapshot().status).toBe('resyncing')
+    expect(view.getSnapshot().rows).toEqual([buildNote(1), buildNote(2)])
+
+    resolveResync?.({
+      subscriptionId,
+      generation: 'gen-atomic-2',
+      sequence: 0,
+      ordered: false,
+      rows: [buildNote(3)],
+    })
+
+    await waitForCondition(() => view.getSnapshot().status === 'ready')
+    expect(view.getSnapshot().rows).toEqual([buildNote(3)])
+    await view.stop()
+  })
 })

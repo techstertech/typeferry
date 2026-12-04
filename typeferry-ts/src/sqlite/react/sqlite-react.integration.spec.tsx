@@ -116,7 +116,9 @@ describe('useSqliteLivePublication real-server integration', () => {
     clients.push(client)
 
     const wrapper = ({ children }: { readonly children: ReactNode }) => (
-      <ClientProvider clientInstance={client}>{children}</ClientProvider>
+      <ClientProvider clientInstance={client}>
+        <React.StrictMode>{children}</React.StrictMode>
+      </ClientProvider>
     )
 
     const { result, unmount } = renderHook(
