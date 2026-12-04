@@ -1,11 +1,11 @@
 ---
-status: proposed
+status: implementing
 project: typeferry
 project-root: /Users/leonardo/Repositories/typeferry
 created: 2026-12-04
 updated: 2026-12-04
 owner: typescript-runtime
-decision:
+decision: decisions/2026-12-04-sqlite-live-queries-plugin.md
 supersedes:
 superseded-by:
 implementation:
