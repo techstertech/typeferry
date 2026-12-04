@@ -53,6 +53,10 @@
       "types": "./dist/minimongo/index.d.ts",
       "import": "./dist/minimongo/index.js"
     },
+    "./sqlite": {
+      "types": "./dist/sqlite/index.d.ts",
+      "import": "./dist/sqlite/index.js"
+    },
     "./mongodb": {
       "types": "./dist/mongodb/index.d.ts",
       "import": "./dist/mongodb/index.js"
