@@ -6,7 +6,7 @@ The TypeScript implementation (`typeferry-ts/`) is marked `"private": true` to p
 
 | Implementation | Distribution identity | Version | Status |
 |---|---|---|---|
-| TypeScript | [`techstertech/typeferry` GitHub Releases](https://github.com/techstertech/typeferry/releases) (`typeferry-<version>.tgz`) | `0.20.0` | Published at [`v0.20.0`](https://github.com/techstertech/typeferry/releases/tag/v0.20.0); npm publication retired |
+| TypeScript | [`techstertech/typeferry` GitHub Releases](https://github.com/techstertech/typeferry/releases) (`typeferry-<version>.tgz`) | `0.21.0` | Published at [`v0.21.0`](https://github.com/techstertech/typeferry/releases/tag/v0.21.0); npm publication retired |
 | Python | `typeferry-py` | `0.2.0` | Temporary identity; publication disabled |
 | Go | `github.com/leonardoventurini/typeferry/typeferry-go` | Untagged | Approved API; local and remote parity passed; no release tag |
 
@@ -40,6 +40,17 @@ adapter dependencies. MongoDB live views, a Go client and extra OAuth providers
 are outside the accepted shared server scope.
 
 ## TypeScript release
+
+### `v0.21.0` GitHub Release
+
+`v0.21.0` adds WorkOS local principal resolution (`resolveLocalUser`, `localUserId`, immutable `workosUser` / `workosUserId`, and `workosUserId` node eviction), native iOS/Capacitor PKCE and single-use WebSocket handshake tickets (`/native/login`, `/native/exchange`, `/ws-ticket`, `resolveHandshakeQuery`, `<WorkOSProvider>` `native` / `basePrefix` support), built-in Redis revocation/ticket stores (`RedisWorkOSRevocationStore`, `RedisWorkOSWebSocketTicketStore`) and HMAC-signed `clusterRevocation` pub/sub fan-out, and public HTTP session helpers (`resolveRequestSession`, `isSessionRevoked`) alongside signed SLSA build provenance and SPDX SBOM attestations via [GitHub Release `v0.21.0`](https://github.com/techstertech/typeferry/releases/tag/v0.21.0) on tag commit `03dea45` (workflow run `47553462981`).
+
+- Tarball URL: `https://github.com/techstertech/typeferry/releases/download/v0.21.0/typeferry-0.21.0.tgz`
+- Size: `416,637` bytes
+- SHA-256: `38e57082f47f53b6d503a41a354e49a3d0fd1f16feadb81cbc656a2137fbdb02`
+- Provenance bundle URL: `https://github.com/techstertech/typeferry/releases/download/v0.21.0/typeferry-0.21.0.tgz.intoto.jsonl`
+- SBOM URL: `https://github.com/techstertech/typeferry/releases/download/v0.21.0/typeferry-0.21.0.tgz.spdx.json`
+- Attestations: `gh attestation verify` passed for both `https://slsa.dev/provenance/v1` (online and offline `--bundle`) and `https://spdx.dev/Document`.
 
 ### `v0.20.0` GitHub Release
 

@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: shipped
 project: typeferry
 project-root: /Users/leonardo/Repositories/typeferry
 created: 2026-12-05
@@ -11,7 +11,9 @@ decision:
 supersedes:
 superseded-by:
 implementation:
-  commits: []
+  commits:
+    - 8166c7e
+    - 03dea45
   pull-request:
 ---
 
@@ -384,14 +386,16 @@ Web Browser                                 iOS Capacitor (capacitor://localhost
 
 ## Execution checklist
 
-- [ ] Inspect `@workos-inc/node` v12 `.d.ts` for `getAuthorizationUrl` PKCE options and update `typeferry-ts/src/workos/server/types.ts` and `typeferry-ts/src/workos/shared/types.ts`.
-- [ ] Implement `resolveLocalUser`, immutable `workosUser` / `workosUserId`, `localUserId`, and internal `workosUserId -> Set<ClientNode>` eviction index in `plugin.ts` and `routes.ts`.
-- [ ] Implement `InMemoryWorkOSWebSocketTicketStore`, `/native/login`, `/native/exchange`, `/ws-ticket`, originless native `POST` guard, and ticket handshake auth in `routes.ts`, `plugin.ts`, and a new `ticket-store.ts`.
-- [ ] Add `WebSocketOptions.resolveHandshakeQuery` with `connectGeneration` race fencing in `client-socket.ts` and wire `httpOrigin` / `httpFetch` / `native` support into `<WorkOSProvider>`.
-- [ ] Implement `RedisWorkOSRevocationStore`, `RedisWorkOSWebSocketTicketStore`, and `clusterRevocation` pub/sub fan-out (with `valkey://` normalization and HMAC signing), and export them from `typeferry/workos/server`.
-- [ ] Expose `resolveRequestSession` and `isSessionRevoked` on `WorkOSPlugin`.
-- [ ] Extend `createFakeWorkOS()` in `typeferry/workos/testing` with PKCE `codeChallenge` / `codeVerifier` support, add Tier 1/2/3 tests covering all acceptance criteria, and update `docs/typescript/workos.md`.
+- [x] Inspect `@workos-inc/node` v12 `.d.ts` for `getAuthorizationUrl` PKCE options and update `typeferry-ts/src/workos/server/types.ts` and `typeferry-ts/src/workos/shared/types.ts`.
+- [x] Implement `resolveLocalUser`, immutable `workosUser` / `workosUserId`, `localUserId`, and internal `workosUserId -> Set<ClientNode>` eviction index in `plugin.ts` and `routes.ts`.
+- [x] Implement `InMemoryWorkOSWebSocketTicketStore`, `/native/login`, `/native/exchange`, `/ws-ticket`, originless native `POST` guard, and ticket handshake auth in `routes.ts`, `plugin.ts`, and a new `ticket-store.ts`.
+- [x] Add `WebSocketOptions.resolveHandshakeQuery` with `connectGeneration` race fencing in `client-socket.ts` and wire `basePrefix` / `httpFetch` / `native` support into `<WorkOSProvider>`.
+- [x] Implement `RedisWorkOSRevocationStore`, `RedisWorkOSWebSocketTicketStore`, and `clusterRevocation` pub/sub fan-out (with `valkey://` normalization and HMAC signing), and export them from `typeferry/workos/server`.
+- [x] Expose `resolveRequestSession` and `isSessionRevoked` on `WorkOSPlugin`.
+- [x] Extend `createFakeWorkOS()` in `typeferry/workos/testing` with PKCE `codeChallenge` / `codeVerifier` support, add Tier 1/2/3 tests covering all acceptance criteria, and update `docs/typescript/workos.md`.
 
 ## Verification results
 
-- Pending implementation (`status: proposed`). All checks (unit, `createFakeWorkOS` integration, local `RS256` SDK integration, React browser tests, `typecheck`, `lint`, and `build`) remain to be executed during implementation.
+- `just verify-release` on `0.21.0` (`typeferry-ts` release gate): passed (`lint`, `typecheck`, `test:unit` 162 files / 2024 tests, `test:integration` 17 files / 116 tests against MongoDB and Redis, `test:browser` 5 Chromium files / 25 tests, `build`, `verify:consumer`, and `verify-release-package.mjs` for `typeferry@0.21.0`, 676 files / 416,637 bytes).
+- `just audit-npm-dependencies`: passed with `0` vulnerabilities across `typeferry-ts` and `template`.
+- GitHub Release `v0.21.0` (commit `03dea45`, workflow run `47553462981`): published and verified with `gh attestation verify` for SLSA v1 provenance (online and offline `--bundle`) and SPDX SBOM (`SHA-256`: `38e57082f47f53b6d503a41a354e49a3d0fd1f16feadb81cbc656a2137fbdb02`).
