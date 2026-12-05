@@ -41,6 +41,13 @@ class MockClient extends EventEmitter2 {
   authenticated = false
   initialized = false
   context: Record<string, unknown> = {}
+  options?: { backend?: unknown; httpFetch?: unknown }
+  clientHttp?: { host: string }
+  clientSocket?: {
+    setHandshakeQueryResolver: (
+      resolver?: () => Promise<Record<string, string> | undefined>,
+    ) => void
+  }
   visibilityManager: { onBeforeReconnect: (() => Promise<void>) | null } = {
     onBeforeReconnect: null,
   }
@@ -357,5 +364,106 @@ describe('typeferry/workos/react', () => {
     expect(navigate).not.toHaveBeenCalled()
 
     peerChannel.close()
+  })
+
+  it('reuses backend.httpOrigin and httpFetch, runs native PKCE login, wires ws-ticket resolver, and clears native session on logout', async () => {
+    const client = new MockClient()
+    client.initialized = true
+    client.authenticated = false
+
+    let installedResolver:
+      | (() => Promise<Record<string, string> | undefined>)
+      | undefined
+    const setHandshakeQueryResolver = vi.fn(
+      (
+        resolver?: () => Promise<Record<string, string> | undefined>,
+      ) => {
+        installedResolver = resolver
+      },
+    )
+
+    const nativeSession = buildPublicSession({ localUserId: 'local_99' })
+    const httpFetchMock = vi.fn<typeof fetch>(async input => {
+      const url = String(input)
+      if (url === 'https://api.example.com/oauth/workos/session') {
+        return jsonResponse({ authenticated: false, session: null })
+      }
+      if (url === 'https://api.example.com/oauth/workos/native/exchange') {
+        return jsonResponse({ authenticated: true, session: nativeSession })
+      }
+      if (url === 'https://api.example.com/oauth/workos/ws-ticket') {
+        return jsonResponse({ ticket: 'ws_ticket_1', expiresAt: Date.now() + 30_000 })
+      }
+      if (url === 'https://api.example.com/oauth/workos/logout') {
+        return jsonResponse({ logoutUrl: 'https://api.workos.com/logout' })
+      }
+      return jsonResponse({}, 404)
+    })
+
+    client.options = {
+      backend: 'https://api.example.com',
+      httpFetch: httpFetchMock,
+    }
+    client.clientHttp = { host: 'https://api.example.com' }
+    client.clientSocket = { setHandshakeQueryResolver }
+
+    const authenticateMock = vi.fn(async ({ url, callbackScheme }: {
+      readonly url: string
+      readonly callbackScheme: string
+    }) => {
+      expect(callbackScheme).toBe('com.example.app')
+      const parsed = new URL(url)
+      expect(parsed.origin).toBe('https://api.example.com')
+      expect(parsed.pathname).toBe('/oauth/workos/native/login')
+      expect(parsed.searchParams.get('codeChallengeMethod')).toBe('S256')
+      expect(parsed.searchParams.get('codeChallenge')).toMatch(
+        /^[A-Za-z0-9_-]{43}$/,
+      )
+      const state = parsed.searchParams.get('state')
+      return {
+        url: `com.example.app://auth/callback?code=workos_code_1&state=${encodeURIComponent(state!)}`,
+      }
+    })
+    const clearNativeSessionMock = vi.fn(async () => undefined)
+    const navigate = vi.fn()
+
+    const wrapper = ({ children }: { readonly children: React.ReactNode }) => (
+      <ClientProvider clientInstance={client as never}>
+        <WorkOSProvider
+          navigate={navigate}
+          native={{
+            redirectUri: 'com.example.app://auth/callback',
+            authenticate: authenticateMock,
+            clearNativeSession: clearNativeSessionMock,
+          }}
+        >
+          {children}
+        </WorkOSProvider>
+      </ClientProvider>
+    )
+
+    const { result, unmount } = renderHook(() => useWorkOSSession(), { wrapper })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(setHandshakeQueryResolver).toHaveBeenCalledTimes(1)
+    expect(await installedResolver?.()).toBeUndefined()
+
+    await act(async () => {
+      await result.current.login({ screenHint: 'sign-up' })
+    })
+
+    expect(result.current.authenticated).toBe(true)
+    expect(result.current.session?.localUserId).toBe('local_99')
+    expect(client.setContextAndReInit).toHaveBeenCalledWith({})
+    expect(await installedResolver?.()).toEqual({ ticket: 'ws_ticket_1' })
+
+    await act(async () => {
+      await result.current.logout()
+    })
+    expect(clearNativeSessionMock).toHaveBeenCalledTimes(1)
+    expect(navigate).not.toHaveBeenCalled()
+    expect(result.current.authenticated).toBe(false)
+
+    unmount()
+    expect(installedResolver).toBeUndefined()
   })
 })

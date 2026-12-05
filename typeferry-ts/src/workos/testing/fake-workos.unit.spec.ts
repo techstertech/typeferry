@@ -1,4 +1,5 @@
 import { WorkOS } from '@workos-inc/node'
+import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 
 import type { WorkOSClientLike } from '../server/types'
@@ -262,5 +263,50 @@ describe('createFakeWorkOS', () => {
         secret: 'wrong_secret',
       }),
     ).rejects.toThrow()
+  })
+
+  it('includes PKCE challenge params on getAuthorizationUrl and enforces S256 codeVerifier', async () => {
+    const fake = createFakeWorkOS({ nowMs: 1_700_000_000_000 })
+    fake.seedUser({ id: 'user_pkce', email: 'pkce@acme.example' })
+
+    const verifier = 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG'
+    const challenge = createHash('sha256')
+      .update(verifier, 'utf8')
+      .digest('base64url')
+
+    const authUrl = new URL(
+      fake.workos.userManagement.getAuthorizationUrl({
+        clientId: TEST_CLIENT_ID,
+        redirectUri: 'com.example.app://auth/callback',
+        provider: 'authkit',
+        state: 'state_1',
+        codeChallenge: challenge,
+        codeChallengeMethod: 'S256',
+      }),
+    )
+    expect(authUrl.searchParams.get('code_challenge')).toBe(challenge)
+    expect(authUrl.searchParams.get('code_challenge_method')).toBe('S256')
+
+    const code = fake.issueAuthCode({
+      userId: 'user_pkce',
+      codeChallenge: challenge,
+    })
+
+    await expect(
+      fake.workos.userManagement.authenticateWithCode({
+        clientId: TEST_CLIENT_ID,
+        code,
+        codeVerifier: 'wrong-verifier-value-that-does-not-match-challenge',
+      }),
+    ).rejects.toThrow(/codeVerifier/i)
+
+    const result = await fake.workos.userManagement.authenticateWithCode({
+      clientId: TEST_CLIENT_ID,
+      code,
+      codeVerifier: verifier,
+      session: { sealSession: true, cookiePassword: TEST_COOKIE_PASSWORD },
+    })
+    expect(result.user.id).toBe('user_pkce')
+    expect(result.sealedSession).toBeTruthy()
   })
 })

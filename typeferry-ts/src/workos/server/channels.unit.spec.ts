@@ -15,17 +15,21 @@ import type { WorkOSAuthContext } from './types'
 function buildContext(
   overrides: Partial<WorkOSAuthContext> = {},
 ): WorkOSAuthContext {
+  const defaultWorkosUser = {
+    _id: 'user_1',
+    id: 'user_1',
+    email: 'pm@acme.example',
+    emailVerified: true,
+    firstName: 'Pat',
+    lastName: 'Manager',
+    profilePictureUrl: null,
+  }
+
   return {
     provider: WORKOS_AUTH_PROVIDER,
-    user: {
-      _id: 'user_1',
-      id: 'user_1',
-      email: 'pm@acme.example',
-      emailVerified: true,
-      firstName: 'Pat',
-      lastName: 'Manager',
-      profilePictureUrl: null,
-    },
+    user: defaultWorkosUser,
+    workosUser: defaultWorkosUser,
+    workosUserId: defaultWorkosUser.id,
     sessionId: 'sess_1',
     organizationId: 'org_acme',
     role: 'property_manager',

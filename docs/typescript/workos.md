@@ -71,8 +71,71 @@ By default, `workos.attach(server)` mounts routes under `/oauth/workos`, which `
 | `/oauth/workos/switch-organization` | `POST` | Origin-checked organization switch (`{ organizationId }`); emits rotated `Set-Cookie`. |
 | `/oauth/workos/logout` | `POST` | Origin-checked logout; revokes session, evicts local WebSockets, clears `wos-session`, returns `{ logoutUrl }`. |
 | `/oauth/workos/webhook` | `POST` | Signature-verified (`workos-signature`) webhook endpoint when `webhooks` is configured (no browser `Origin` required). |
+| `/oauth/workos/native/login` | `GET` | PKCE (`S256`) authorization redirect for allowlisted native app schemes when `native` is configured. |
+| `/oauth/workos/native/exchange` | `POST` | Originless-safe PKCE + API-key code exchange setting `wos-session` and returning `WorkOSSessionEnvelope`. |
+| `/oauth/workos/ws-ticket` | `POST` | Issues a 30-second, single-use WebSocket handshake ticket bound to the `wos-session` cookie. |
 
-WebSocket upgrades run `session.authenticate()` only and never call `session.refresh()` so single-use refresh tokens cannot be lost during upgrades.
+WebSocket upgrades run `session.authenticate()` (or single-use `?ticket=` validation) only and never call `session.refresh()` so single-use refresh tokens cannot be lost during upgrades.
+
+## Local principal resolution (`resolveLocalUser`)
+
+Applications that key database collections by their own internal user ID (such as MongoDB `ObjectId`s) can map the WorkOS user onto `ClientNode.userId` via `resolveLocalUser`:
+
+```ts
+const workos = createWorkOSPlugin({
+  // ...
+  async resolveLocalUser(ctx) {
+    const user = await findLocalUserByWorkOSId(ctx.workosUserId)
+    return user ? { _id: String(user._id), plan: user.plan } : false
+  },
+})
+```
+
+- `client.userId` and `client.context.user` hold the resolved local principal, while `ctx.workosUser` and `ctx.workosUserId` stay immutable for RBAC decorators and webhook eviction.
+- `WorkOSPublicSession` exposes only `localUserId` alongside `user` (`WorkOSUser`) so server-only fields are never leaked to browser JavaScript.
+
+## Native Capacitor / iOS BFF authentication
+
+Enable `native` on `createWorkOSPlugin(...)` and `<WorkOSProvider>`:
+
+```ts
+const workos = createWorkOSPlugin({
+  // ...
+  native: {
+    redirectUris: ['com.example.app://auth/callback'],
+    wsTicketTtlMs: 30_000,
+    wsTicketStore: new RedisWorkOSWebSocketTicketStore(redisClient),
+  },
+})
+```
+
+```tsx
+<WorkOSProvider
+  native={{
+    redirectUri: 'com.example.app://auth/callback',
+    authenticate: opts => TypeFerryNative.authenticate(opts),
+    clearNativeSession: () => TypeFerryNative.clearSession(),
+  }}
+>
+  {children}
+</WorkOSProvider>
+```
+
+`<WorkOSProvider>` automatically reuses `ClientOptions.backend.httpOrigin` and `ClientOptions.httpFetch`, drives `ASWebAuthenticationSession` via PKCE S256, and fetches a fresh single-use `?ticket=` before opening or reconnecting WebSockets.
+
+## HTTP route helpers (`resolveRequestSession`, `isSessionRevoked`)
+
+Custom non-RPC Hono endpoints can resolve `wos-session` cookies and check revocation status through the plugin handle:
+
+```ts
+const resolved = await workos.resolveRequestSession(c.req.raw, resWriter, {
+  allowRefresh: true,
+})
+if (!resolved.authenticated || !resolved.context) {
+  return c.text('Unauthorized', 401)
+}
+const revoked = await workos.isSessionRevoked(resolved.context.sessionId)
+```
 
 ## Three-layer enterprise authorization
 
@@ -114,7 +177,7 @@ export class LeaseMethods {
 - Pass `orgChannelAuthorization: true` (or configure `createOrgChannelAuthorizer(...)`) to enforce `org:<organizationId>` channel isolation.
 - Guard sensitive realtime events with `requireEventOrg()`, `requireEventRole(...)`, or `requireEventPermission(...)`, and enable `revalidateOnDelivery: true` on sensitive events.
 - When `session.revoked`, `organization_membership.deleted`, or `organization_membership.updated` arrives at `/oauth/workos/webhook`, the plugin updates `WorkOSRevocationStore` **before** closing active WebSockets so `ClientSocket`'s automatic reconnect cannot reuse an unexpired JWT.
-- For multi-instance deployments, provide a shared Redis-backed `revocationStore` and publish `webhooks.onRevocation` messages so peer instances call `workos.evictSession(...)` or `workos.evictOrganizationMember(...)`.
+- For multi-instance deployments, pass `RedisWorkOSRevocationStore`, `RedisWorkOSWebSocketTicketStore` (both compatible with `normalizeWorkOSRedisUrl` for `valkey://`/`valkeys://`), and `clusterRevocation: { pub, sub, signingSecret }` so webhook and logout evictions propagate across all Node instances over Redis pub/sub automatically.
 
 ## React integration
 

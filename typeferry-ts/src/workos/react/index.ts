@@ -6,6 +6,7 @@ export {
   type WorkOSPublicSession,
   type WorkOSSessionEnvelope,
   type WorkOSUser,
+  type WorkOSWebSocketTicketEnvelope,
 } from '../shared/types'
 
 export {
@@ -17,5 +18,6 @@ export {
   useWorkOSSession,
   WorkOSProvider,
   type UseWorkOSSessionResult,
+  type WorkOSProviderNativeConfig,
   type WorkOSProviderProps,
 } from './workos-provider'

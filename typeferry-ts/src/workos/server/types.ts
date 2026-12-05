@@ -37,9 +37,32 @@ export interface WorkOSRawImpersonator {
 }
 
 /**
+ * Application-local user principal returned by `resolveLocalUser`.
+ * Its `_id` populates `ClientNode.userId` while `workosUser` preserves
+ * the immutable WorkOS identity.
+ */
+export type WorkOSLocalUser = Record<string, unknown> & {
+  readonly _id: string
+}
+
+/**
+ * PKCE fields accepted by `workos.userManagement.getAuthorizationUrl`.
+ * Mirrors `@workos-inc/node` v12's discriminated union.
+ */
+export type WorkOSPKCEFields =
+  | {
+      readonly codeChallenge?: never
+      readonly codeChallengeMethod?: never
+    }
+  | {
+      readonly codeChallenge: string
+      readonly codeChallengeMethod: 'S256'
+    }
+
+/**
  * Authorization URL options passed to `workos.userManagement.getAuthorizationUrl`.
  */
-export interface WorkOSAuthorizationUrlOptions {
+export type WorkOSAuthorizationUrlOptions = {
   readonly clientId?: string
   readonly redirectUri: string
   readonly provider?: string
@@ -47,7 +70,7 @@ export interface WorkOSAuthorizationUrlOptions {
   readonly organizationId?: string
   readonly connectionId?: string
   readonly screenHint?: 'sign-in' | 'sign-up'
-}
+} & WorkOSPKCEFields
 
 /**
  * Code-exchange options passed to `workos.userManagement.authenticateWithCode`.
@@ -55,6 +78,7 @@ export interface WorkOSAuthorizationUrlOptions {
 export interface WorkOSAuthenticateWithCodeOptions {
   readonly clientId?: string
   readonly code: string
+  readonly codeVerifier?: string
   readonly ipAddress?: string
   readonly userAgent?: string
   readonly session?: {
@@ -171,7 +195,12 @@ export interface WorkOSClientLike {
  */
 export interface WorkOSAuthContext extends ClientNodeContext {
   readonly provider: 'workos'
-  readonly user: WorkOSUser
+  /** Resolved local principal when `resolveLocalUser` is configured, otherwise `workosUser`. */
+  readonly user: WorkOSUser | WorkOSLocalUser
+  /** Immutable normalized WorkOS user profile. */
+  readonly workosUser: WorkOSUser
+  /** Immutable WorkOS user ID (`user_...`) used for webhook eviction and org checks. */
+  readonly workosUserId: string
   readonly sessionId: string
   readonly organizationId: string | null
   readonly role: string | null
@@ -230,10 +259,110 @@ export interface WorkOSRevocationEvent {
     | 'organization_membership.deleted'
     | 'organization_membership.updated'
     | 'logout'
+    | 'user.evicted'
   readonly eventId?: string
   readonly userId?: string
   readonly sessionId?: string
   readonly organizationId?: string
+}
+
+/**
+ * Non-secret session claims stored server-side for single-use WebSocket handshake tickets.
+ * Never holds access tokens, refresh tokens, or sealed session payloads.
+ */
+export interface WorkOSWebSocketTicketRecord {
+  readonly workosUser: WorkOSUser
+  readonly sessionId: string
+  readonly organizationId: string | null
+  readonly role: string | null
+  readonly roles: readonly string[]
+  readonly permissions: readonly string[]
+  readonly impersonator?: WorkOSImpersonator
+  readonly issuedAtMs: number
+}
+
+/**
+ * Single-use store backing `POST <routePrefix>/ws-ticket` and WebSocket `?ticket=` handshakes.
+ */
+export interface WorkOSWebSocketTicketStore {
+  issue(
+    ticketHash: string,
+    record: WorkOSWebSocketTicketRecord,
+    ttlMs: number,
+  ): void | Promise<void>
+  consume(
+    ticketHash: string,
+  ):
+    | WorkOSWebSocketTicketRecord
+    | null
+    | Promise<WorkOSWebSocketTicketRecord | null>
+}
+
+/**
+ * Native application (Capacitor / ASWebAuthenticationSession) BFF options.
+ */
+export interface WorkOSNativeOptions {
+  /** Exact allowlist of custom-scheme or app callback URIs (non-empty). */
+  readonly redirectUris: readonly string[]
+  /** Single-use WebSocket ticket lifetime in ms. Default: `30_000`. Valid range: `1_000..120_000`. */
+  readonly wsTicketTtlMs?: number
+  /** Single-use ticket store. Defaults to bounded `InMemoryWorkOSWebSocketTicketStore`. */
+  readonly wsTicketStore?: WorkOSWebSocketTicketStore
+}
+
+/**
+ * Minimal structural subset of `node-redis` v4+ clients accepted by WorkOS Redis helpers.
+ */
+export interface WorkOSRedisLike {
+  get(key: string): Promise<string | null>
+  set(
+    key: string,
+    value: string,
+    options?: { readonly PX?: number },
+  ): Promise<unknown>
+  getDel?(key: string): Promise<string | null>
+  del?(key: string | string[]): Promise<number>
+  eval?(
+    script: string,
+    options: { readonly keys: string[]; readonly arguments: string[] },
+  ): Promise<unknown>
+  publish?(channel: string, message: string): Promise<number>
+  subscribe?(
+    channel: string,
+    listener: (message: string, channel: string) => void,
+  ): Promise<unknown>
+  unsubscribe?(channel?: string): Promise<unknown>
+}
+
+/**
+ * Multi-instance Redis pub/sub synchronization options for WorkOS eviction.
+ */
+export interface WorkOSClusterRevocationOptions {
+  readonly pub: WorkOSRedisLike
+  readonly sub: WorkOSRedisLike
+  /** Redis pub/sub channel. Default: `'typeferry:workos:revocation'`. */
+  readonly channel?: string
+  /** Optional HMAC-SHA256 shared secret for signing cluster revocation messages. */
+  readonly signingSecret?: string
+}
+
+/**
+ * Options for `WorkOSPlugin.resolveRequestSession`.
+ */
+export interface WorkOSRequestSessionOptions {
+  /** Allow single-flight refresh when the sealed cookie JWT expired. Default: `false`. */
+  readonly allowRefresh?: boolean
+}
+
+/**
+ * Result returned by `WorkOSPlugin.resolveRequestSession`.
+ */
+export interface WorkOSResolvedRequestSession {
+  readonly authenticated: boolean
+  readonly context: WorkOSAuthContext | null
+  readonly publicSession: WorkOSPublicSession | null
+  /** Rotated or cleared `Set-Cookie` header string when applicable. */
+  readonly setCookieHeader?: string
 }
 
 /**
@@ -322,10 +451,26 @@ export interface WorkOSPluginOptions {
   readonly onLogin?: (
     context: WorkOSAuthContext,
   ) => void | false | Promise<void | false>
+  /**
+   * Optional hook to map the WorkOS identity to an application-local principal.
+   * Returned `_id` becomes `ClientNode.userId`, while `workosUser` / `workosUserId`
+   * remain immutable on `WorkOSAuthContext`. Returning `false` or `null` fails closed.
+   */
+  readonly resolveLocalUser?: (
+    context: WorkOSAuthContext,
+  ) =>
+    | WorkOSLocalUser
+    | false
+    | null
+    | Promise<WorkOSLocalUser | false | null>
   /** Optional hook to enrich `ClientNode.context` on every authenticated request/handshake. */
   readonly enrichContext?: (
     context: WorkOSAuthContext,
   ) => Record<string, unknown> | false | Promise<Record<string, unknown> | false>
+  /** Optional native application PKCE + single-use WebSocket ticket configuration. */
+  readonly native?: WorkOSNativeOptions
+  /** Optional Redis pub/sub cluster eviction fan-out configuration. */
+  readonly clusterRevocation?: WorkOSClusterRevocationOptions
   /** Optional policy controlling query parameters forwarded to `getAuthorizationUrl`. */
   readonly resolveLoginOptions?: (
     request: {
@@ -354,6 +499,14 @@ export interface WorkOSPlugin {
   >
   /** Registers `server.setAuth`, Hono auth routes, optional org channel auth, and optional webhook route. */
   attach(server: Server): void
+  /** Resolves an HTTP request's `wos-session` cookie for non-RPC Hono routes. */
+  resolveRequestSession(
+    req: { readonly headers: { readonly cookie?: string | readonly string[] } },
+    res?: { setHeader(name: string, value: string): void },
+    options?: WorkOSRequestSessionOptions,
+  ): Promise<WorkOSResolvedRequestSession>
+  /** Checks whether `sessionId` is recorded in the revocation store (fails closed on store error). */
+  isSessionRevoked(sessionId: string): Promise<boolean>
   /** Local WebSocket eviction helpers (safe to invoke from Redis cluster listeners). */
   evictSession(sessionId: string, userId?: string): number
   evictUser(userId: string): number

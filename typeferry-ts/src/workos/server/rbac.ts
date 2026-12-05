@@ -21,14 +21,21 @@ function isWorkOSAuthContext(value: unknown): value is WorkOSAuthContext {
   }
 
   const record = value as Record<string, unknown>
+  const user = record.user
+  const workosUser = record.workosUser
 
   return (
     record.provider === WORKOS_AUTH_PROVIDER &&
     typeof record.sessionId === 'string' &&
     record.sessionId.length > 0 &&
-    typeof record.user === 'object' &&
-    record.user !== null &&
-    typeof (record.user as Record<string, unknown>).id === 'string' &&
+    typeof record.workosUserId === 'string' &&
+    record.workosUserId.length > 0 &&
+    typeof workosUser === 'object' &&
+    workosUser !== null &&
+    typeof (workosUser as Record<string, unknown>).id === 'string' &&
+    typeof user === 'object' &&
+    user !== null &&
+    typeof (user as Record<string, unknown>)._id === 'string' &&
     Array.isArray(record.roles) &&
     Array.isArray(record.permissions)
   )

@@ -25,6 +25,12 @@ export const WORKOS_DEFAULT_STATE_COOKIE = 'wos-auth-state' as const
 export const WORKOS_DEFAULT_ORG_CHANNEL_PREFIX = 'org:' as const
 
 /**
+ * Default Redis pub/sub channel for WorkOS cluster revocation fan-out.
+ */
+export const WORKOS_DEFAULT_CLUSTER_REVOCATION_CHANNEL =
+  'typeferry:workos:revocation' as const
+
+/**
  * Provider discriminator stored on authenticated WorkOS contexts.
  */
 export const WORKOS_AUTH_PROVIDER = 'workos' as const
@@ -64,12 +70,22 @@ export interface WorkOSImpersonator {
  */
 export interface WorkOSPublicSession {
   readonly user: WorkOSUser
+  /** Optional application-local user `_id` resolved by `resolveLocalUser`. */
+  readonly localUserId?: string
   readonly sessionId: string
   readonly organizationId: string | null
   readonly role: string | null
   readonly roles: readonly string[]
   readonly permissions: readonly string[]
   readonly impersonator?: WorkOSImpersonator
+}
+
+/**
+ * JSON envelope returned by `POST <prefix>/ws-ticket`.
+ */
+export interface WorkOSWebSocketTicketEnvelope {
+  readonly ticket: string
+  readonly expiresAt: number
 }
 
 /**

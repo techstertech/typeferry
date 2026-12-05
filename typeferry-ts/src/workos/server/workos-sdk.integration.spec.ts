@@ -1,4 +1,4 @@
-import { createHmac, createSign, generateKeyPairSync } from 'node:crypto'
+import { createHash, createHmac, createSign, generateKeyPairSync } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server as HttpServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { WorkOS } from '@workos-inc/node'
@@ -166,7 +166,13 @@ describe('WorkOS BFF plugin Tier 3 integration (real @workos-inc/node v12 SDK + 
           metadata: {},
         }
 
-        if (body.grant_type === 'authorization_code' && body.code === 'real_auth_code_1') {
+        if (
+          body.grant_type === 'authorization_code' &&
+          (body.code === 'real_auth_code_1' ||
+            (body.code === 'real_pkce_code_1' &&
+              typeof body.code_verifier === 'string' &&
+              body.code_verifier.length >= 43))
+        ) {
           const refreshToken = 'rt_real_1'
           activeRefreshTokens.add(refreshToken)
           const accessToken = signRs256Jwt(
@@ -413,5 +419,174 @@ describe('WorkOS BFF plugin Tier 3 integration (real @workos-inc/node v12 SDK + 
       readonly logoutUrl: string | null
     }
     expect(logoutBody.logoutUrl).toContain(`session_id=${sessionId}`)
+  })
+
+  it('exercises real @workos-inc/node v12 PKCE URL generation, codeVerifier exchange, resolveLocalUser, and ws-ticket handshake', async () => {
+    const { publicKey, privateKey } = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+    })
+    const publicJwk = {
+      ...publicKey.export({ format: 'jwk' }),
+      kid: TEST_KID,
+      use: 'sig',
+      alg: 'RS256',
+    }
+    const privateKeyPem = privateKey
+      .export({ type: 'pkcs8', format: 'pem' })
+      .toString()
+
+    let observedCodeVerifier: unknown
+    mockWorkosHttp = createServer(async (req, res) => {
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+
+      if (req.method === 'GET' && url.pathname === `/sso/jwks/${TEST_CLIENT_ID}`) {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ keys: [publicJwk] }))
+        return
+      }
+
+      if (req.method === 'POST' && url.pathname === '/user_management/authenticate') {
+        const body = JSON.parse(await readBody(req)) as Record<string, unknown>
+        observedCodeVerifier = body.code_verifier
+        const nowSec = Math.floor(Date.now() / 1000)
+        const accessToken = signRs256Jwt(
+          {
+            sub: 'user_real_pkce_01',
+            sid: 'session_real_pkce_01',
+            iss: `http://127.0.0.1:${(mockWorkosHttp!.address() as AddressInfo).port}`,
+            iat: nowSec,
+            exp: nowSec + 300,
+          },
+          privateKeyPem,
+        )
+
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(
+          JSON.stringify({
+            user: {
+              object: 'user',
+              id: 'user_real_pkce_01',
+              email: 'ios@acme.example',
+              email_verified: true,
+              first_name: null,
+              last_name: null,
+              profile_picture_url: null,
+              last_sign_in_at: null,
+              locale: null,
+              created_at: new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+              external_id: null,
+              metadata: {},
+            },
+            access_token: accessToken,
+            refresh_token: 'rt_real_pkce_1',
+            authentication_method: 'SSO',
+          }),
+        )
+        return
+      }
+
+      res.writeHead(404)
+      res.end('not found')
+    })
+
+    await new Promise<void>(resolve =>
+      mockWorkosHttp!.listen(0, '127.0.0.1', () => resolve()),
+    )
+    const mockPort = (mockWorkosHttp.address() as AddressInfo).port
+
+    const workosSdk = new WorkOS('sk_test_real_sdk_pkce', {
+      apiHostname: '127.0.0.1',
+      port: mockPort,
+      https: false,
+      clientId: TEST_CLIENT_ID,
+    })
+
+    const pluginRef: { current?: ReturnType<typeof createWorkOSPlugin> } = {}
+    server = new Server({
+      host: '127.0.0.1',
+      port: 0,
+      ws: {
+        allowQueryToken: false,
+        handshakeAuthenticator: (node, handshake) =>
+          pluginRef.current!.wsOptions.handshakeAuthenticator!(node, handshake),
+      },
+    })
+    await server.isReady()
+
+    const origin = `http://127.0.0.1:${server.port}`
+    const plugin = createWorkOSPlugin({
+      workos: workosSdk,
+      clientId: TEST_CLIENT_ID,
+      redirectUri: `${origin}/oauth/workos/callback`,
+      cookiePassword: TEST_COOKIE_PASSWORD,
+      allowedOrigins: [origin],
+      cookie: { secure: false },
+      native: { redirectUris: ['com.example.app://auth/callback'] },
+      resolveLocalUser: ctx => ({ _id: `app_${ctx.workosUserId}` }),
+    })
+    pluginRef.current = plugin
+    plugin.attach(server)
+
+    const verifier = 'real-sdk-pkce-verifier-with-43-plus-characters'
+    const challenge = createHash('sha256')
+      .update(verifier, 'utf8')
+      .digest('base64url')
+
+    const loginRes = await fetch(
+      `${origin}/oauth/workos/native/login?redirectUri=${encodeURIComponent('com.example.app://auth/callback')}&codeChallenge=${challenge}&codeChallengeMethod=S256&state=sdk_st_1`,
+      { redirect: 'manual' },
+    )
+    expect(loginRes.status).toBe(302)
+    const authUrl = new URL(loginRes.headers.get('location')!)
+    expect(authUrl.searchParams.get('code_challenge')).toBe(challenge)
+    expect(authUrl.searchParams.get('code_challenge_method')).toBe('S256')
+
+    const exchangeRes = await fetch(`${origin}/oauth/workos/native/exchange`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code: 'real_pkce_code_1',
+        codeVerifier: verifier,
+        redirectUri: 'com.example.app://auth/callback',
+      }),
+    })
+    expect(exchangeRes.status).toBe(200)
+    expect(observedCodeVerifier).toBe(verifier)
+    const exchangeJson = (await exchangeRes.json()) as {
+      readonly session: { readonly localUserId?: string }
+    }
+    expect(exchangeJson.session.localUserId).toBe('app_user_real_pkce_01')
+
+    const sealedCookie = extractCookiePair(
+      exchangeRes.headers.getSetCookie(),
+      'wos-session',
+    )!
+    const ticketRes = await fetch(`${origin}/oauth/workos/ws-ticket`, {
+      method: 'POST',
+      headers: { Cookie: sealedCookie },
+    })
+    expect(ticketRes.status).toBe(200)
+    const { ticket } = (await ticketRes.json()) as { readonly ticket: string }
+
+    const ws = await new Promise<{ readonly authenticated: boolean; readonly ws: WebSocket }>(
+      (resolve, reject) => {
+        const sock = new WebSocket(
+          `ws://127.0.0.1:${server!.port}/typeferry-ws?ticket=${encodeURIComponent(ticket)}`,
+          { headers: { Origin: origin } },
+        )
+        sock.on('error', reject)
+        sock.on('message', raw => {
+          const decoded = Presentation.decode<Record<string, unknown>>(
+            typeof raw === 'string' ? raw : raw.toString('utf8'),
+          )
+          if (decoded.t === MessageType.AUTH) {
+            resolve({ ws: sock, authenticated: decoded.authenticated === true })
+          }
+        })
+      },
+    )
+    openSockets.push(ws.ws)
+    expect(ws.authenticated).toBe(true)
   })
 })

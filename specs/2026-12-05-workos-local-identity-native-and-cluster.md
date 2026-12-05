@@ -217,13 +217,13 @@ When `options.native` is configured:
     readonly redirectUri: string
     readonly authenticate: (options: {
       readonly url: string
-      readonly callbackURLScheme: string
+      readonly callbackScheme: string
     }) => Promise<{ readonly url: string }>
     readonly clearNativeSession?: () => Promise<void>
   }
   ```
 - When `native` is supplied to `<WorkOSProvider>`:
-  - `login(opts)` generates an RFC 7636 PKCE verifier + S256 challenge + CSPRNG `state` via Web Crypto (`crypto.subtle` / `crypto.getRandomValues`), opens `${baseUrl}${routePrefix}/native/login?...` via `native.authenticate(...)`, validates returned `state` and extracts `code`, posts `{ code, codeVerifier, redirectUri }` to `${baseUrl}${routePrefix}/native/exchange` via `fetchImpl`, commits the returned `WorkOSPublicSession`, and calls `client.setContextAndReInit({})`.
+  - `login(opts)` generates an RFC 7636 PKCE verifier + S256 challenge + CSPRNG `state` via Web Crypto (`crypto.subtle` / `crypto.getRandomValues`), opens `${baseUrl}${routePrefix}/native/login?...` via `native.authenticate({ url, callbackScheme })`, validates returned `state` and extracts `code`, posts `{ code, codeVerifier, redirectUri }` to `${baseUrl}${routePrefix}/native/exchange` via `fetchImpl`, commits the returned `WorkOSPublicSession`, and calls `client.setContextAndReInit({})`.
   - Installs `resolveHandshakeQuery` on `client.clientSocket` to `POST ${baseUrl}${routePrefix}/ws-ticket` before WebSocket connects/reconnects when authenticated, returning `{ ticket }` (clearing on unmount or logout).
   - `logout(opts)` calls `POST ${baseUrl}${routePrefix}/logout`, clears local session state, invokes `native.clearNativeSession?.()` if provided, and re-initializes the client without navigating the WebView to a hosted logout URL unless a safe native handler is requested.
 

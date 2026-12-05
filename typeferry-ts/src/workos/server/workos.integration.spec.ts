@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { createClient } from 'redis'
 import WebSocket from 'ws'
 import { afterEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
@@ -18,11 +20,14 @@ import { Server } from '../../server/server'
 import { Errors, MessageType, Presentation, PublicError } from '../../utils'
 import { createFakeWorkOS } from '../testing'
 import {
+  RedisWorkOSRevocationStore,
+  RedisWorkOSWebSocketTicketStore,
   RequireOrg,
   RequirePermission,
   createOrgChannelAuthorizer,
   createWorkOSPlugin,
   getCurrentWorkOSContext,
+  normalizeWorkOSRedisUrl,
   requireEventPermission,
   type WorkOSRevocationEvent,
 } from './index'
@@ -744,4 +749,520 @@ describe('WorkOS BFF plugin Tier 2 integration (real Server + Hono + WS)', () =>
     expect(callbackResponse.status).toBe(403)
     expect(sessionCookie).toBe('')
   })
+
+  it('resolves local principals, preserves immutable workosUserId, exposes HTTP session helpers, and evicts sockets by workosUserId', async () => {
+    const fake = createFakeWorkOS({
+      nowMs: 1_700_000_000_000,
+      accessTokenTtlMs: 60_000,
+    })
+    fake.seedUser({ id: 'user_wos_1', email: 'local@acme.example' })
+    fake.setMembership({
+      userId: 'user_wos_1',
+      organizationId: 'org_acme',
+      role: 'admin',
+      permissions: ['leases:write'],
+    })
+
+    let localUserAllowed = true
+    const pluginRef: { current?: ReturnType<typeof createWorkOSPlugin> } = {}
+    server = new Server({
+      host: '127.0.0.1',
+      port: 0,
+      ws: {
+        allowQueryToken: false,
+        handshakeAuthenticator: (node, handshake) =>
+          pluginRef.current!.wsOptions.handshakeAuthenticator!(node, handshake),
+      },
+    })
+    await server.isReady()
+
+    const origin = `http://127.0.0.1:${server.port}`
+    const plugin = createWorkOSPlugin({
+      workos: fake.workos,
+      clientId: CLIENT_ID,
+      redirectUri: `${origin}/oauth/workos/callback`,
+      cookiePassword: COOKIE_PASSWORD,
+      allowedOrigins: [origin],
+      cookie: { secure: false },
+      webhooks: { secret: WEBHOOK_SECRET },
+      now: () => fake.getNow(),
+      resolveLocalUser: () =>
+        localUserAllowed
+          ? {
+              _id: 'local_65f000000000000000000001',
+              plan: 'enterprise',
+              internalSecretFlag: 'server-only',
+            }
+          : false,
+    })
+    pluginRef.current = plugin
+    plugin.attach(server)
+
+    @Namespace('localPrincipal')
+    class LocalPrincipalMethods {
+      @MethodDecorator()
+      @RequireOrg()
+      @RequirePermission('leases:write')
+      whoami(client: ClientNode) {
+        const ctx = getCurrentWorkOSContext()
+        return {
+          clientUserId: client.userId,
+          workosUserId: ctx?.workosUserId,
+          plan: (client.context?.user as { plan?: string } | undefined)?.plan,
+        }
+      }
+    }
+    registerNamespace(LocalPrincipalMethods)
+
+    const { sessionCookie } = await completeLogin(
+      origin,
+      fake.issueAuthCode({ userId: 'user_wos_1', organizationId: 'org_acme' }),
+    )
+
+    // GET /session returns localUserId without leaking arbitrary local user fields.
+    const sessionRes = await fetch(`${origin}/oauth/workos/session`, {
+      headers: { Cookie: sessionCookie },
+    })
+    const sessionJson = (await sessionRes.json()) as {
+      readonly authenticated: boolean
+      readonly session: {
+        readonly user: { readonly id: string }
+        readonly localUserId?: string
+        readonly sessionId: string
+        readonly internalSecretFlag?: string
+      }
+    }
+    expect(sessionJson.authenticated).toBe(true)
+    expect(sessionJson.session.user.id).toBe('user_wos_1')
+    expect(sessionJson.session.localUserId).toBe(
+      'local_65f000000000000000000001',
+    )
+    expect(sessionJson.session.internalSecretFlag).toBeUndefined()
+
+    // RPC uses local userId while RBAC retains workosUserId.
+    const rpcRes = await httpRpc(origin, sessionCookie, 'localPrincipal.whoami')
+    expect(rpcRes.status).toBe(200)
+    expect(rpcRes.envelope.result).toEqual({
+      clientUserId: 'local_65f000000000000000000001',
+      workosUserId: 'user_wos_1',
+      plan: 'enterprise',
+    })
+
+    // Public resolveRequestSession helper refreshes expired JWT and writes Set-Cookie.
+    fake.advanceTime(61_000)
+    const writtenHeaders: Record<string, string> = {}
+    const resolved = await plugin.resolveRequestSession(
+      { headers: { cookie: sessionCookie } },
+      {
+        setHeader: (name, value) => {
+          writtenHeaders[name] = value
+        },
+      },
+      { allowRefresh: true },
+    )
+    expect(resolved.authenticated).toBe(true)
+    expect(resolved.context?.workosUserId).toBe('user_wos_1')
+    expect(resolved.context?.user._id).toBe('local_65f000000000000000000001')
+    expect(writtenHeaders['Set-Cookie']).toContain('wos-session=')
+    const rotatedCookie = extractCookiePair(
+      [writtenHeaders['Set-Cookie']!],
+      'wos-session',
+    )!
+
+    // WebSocket connects with local userId, and webhook targeting workosUserId evicts it.
+    const wsConn = await connectCookieWebSocket(server.port, {
+      origin,
+      cookie: rotatedCookie,
+    })
+    openSockets.push(wsConn.ws)
+    expect(wsConn.authenticated).toBe(true)
+    expect(
+      server.getClientsByUserId('local_65f000000000000000000001').size,
+    ).toBe(1)
+
+    expect(await plugin.isSessionRevoked(sessionJson.session.sessionId)).toBe(
+      false,
+    )
+
+    fake.revokeSession(sessionJson.session.sessionId)
+    const webhook = fake.signWebhookPayload(
+      {
+        id: 'evt_local_evict',
+        event: 'session.revoked',
+        data: { id: sessionJson.session.sessionId, userId: 'user_wos_1' },
+      },
+      WEBHOOK_SECRET,
+    )
+    const whRes = await fetch(`${origin}/oauth/workos/webhook`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'WorkOS-Signature': webhook.signature,
+      },
+      body: webhook.body,
+    })
+    expect(whRes.status).toBe(200)
+    await wsConn.closed
+    expect(await plugin.isSessionRevoked(sessionJson.session.sessionId)).toBe(
+      true,
+    )
+
+    // Returning false from resolveLocalUser fails closed.
+    localUserAllowed = false
+    const { sessionCookie: cookie2 } = await completeLogin(
+      origin,
+      fake.issueAuthCode({ userId: 'user_wos_1', organizationId: 'org_acme' }),
+    )
+    const rejectedRpc = await httpRpc(
+      origin,
+      cookie2,
+      'localPrincipal.whoami',
+    )
+    expect(rejectedRpc.envelope.type).toBe('error')
+    expect(rejectedRpc.envelope.message).toBe(Errors.METHOD_FORBIDDEN)
+  })
+
+  it('supports native PKCE exchange, originless POST policy, and single-use WebSocket handshake tickets', async () => {
+    const fake = createFakeWorkOS({ nowMs: 1_700_000_000_000 })
+    fake.seedUser({ id: 'user_ios', email: 'ios@acme.example' })
+
+    const pluginRef: { current?: ReturnType<typeof createWorkOSPlugin> } = {}
+    server = new Server({
+      host: '127.0.0.1',
+      port: 0,
+      ws: {
+        allowQueryToken: false,
+        allowOriginless: true,
+        handshakeAuthenticator: (node, handshake) =>
+          pluginRef.current!.wsOptions.handshakeAuthenticator!(node, handshake),
+      },
+    })
+    await server.isReady()
+
+    const origin = `http://127.0.0.1:${server.port}`
+    const nativeRedirect = 'com.example.app://auth/callback'
+    const plugin = createWorkOSPlugin({
+      workos: fake.workos,
+      clientId: CLIENT_ID,
+      redirectUri: `${origin}/oauth/workos/callback`,
+      cookiePassword: COOKIE_PASSWORD,
+      allowedOrigins: [origin],
+      cookie: { secure: false },
+      webhooks: { secret: WEBHOOK_SECRET },
+      native: {
+        redirectUris: [nativeRedirect],
+        wsTicketTtlMs: 30_000,
+      },
+      resolveLocalUser: ctx => ({ _id: `local_${ctx.workosUserId}` }),
+      now: () => fake.getNow(),
+    })
+    pluginRef.current = plugin
+    plugin.attach(server)
+
+    const verifier = 'native-pkce-verifier-with-minimum-43-characters-001'
+    const challenge = createHash('sha256')
+      .update(verifier, 'utf8')
+      .digest('base64url')
+
+    // Reject unallowlisted native redirectUri.
+    const badLogin = await fetch(
+      `${origin}/oauth/workos/native/login?redirectUri=${encodeURIComponent('com.evil.app://cb')}&codeChallenge=${challenge}&codeChallengeMethod=S256&state=st_1`,
+      { redirect: 'manual' },
+    )
+    expect(badLogin.status).toBe(400)
+
+    const goodLogin = await fetch(
+      `${origin}/oauth/workos/native/login?redirectUri=${encodeURIComponent(nativeRedirect)}&codeChallenge=${challenge}&codeChallengeMethod=S256&state=st_1`,
+      { redirect: 'manual' },
+    )
+    expect(goodLogin.status).toBe(302)
+    const authRedirect = new URL(goodLogin.headers.get('location')!)
+    expect(authRedirect.searchParams.get('code_challenge')).toBe(challenge)
+    expect(authRedirect.searchParams.get('code_challenge_method')).toBe('S256')
+
+    const code = fake.issueAuthCode({
+      userId: 'user_ios',
+      codeChallenge: challenge,
+    })
+
+    // Originless native POST rejected when Sec-Fetch-Site is cross-site.
+    const crossSiteRes = await fetch(`${origin}/oauth/workos/native/exchange`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Sec-Fetch-Site': 'cross-site',
+      },
+      body: JSON.stringify({
+        code,
+        codeVerifier: verifier,
+        redirectUri: nativeRedirect,
+      }),
+    })
+    expect(crossSiteRes.status).toBe(403)
+
+    // Present untrusted Origin header is still rejected even when native is enabled.
+    const evilOriginRes = await fetch(`${origin}/oauth/workos/native/exchange`, {
+      method: 'POST',
+      headers: {
+        Origin: 'https://evil.example',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        code,
+        codeVerifier: verifier,
+        redirectUri: nativeRedirect,
+      }),
+    })
+    expect(evilOriginRes.status).toBe(403)
+
+    // Originless native exchange succeeds and sets wos-session cookie.
+    const exchangeRes = await fetch(`${origin}/oauth/workos/native/exchange`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code,
+        codeVerifier: verifier,
+        redirectUri: nativeRedirect,
+      }),
+    })
+    expect(exchangeRes.status).toBe(200)
+    const exchangeJson = (await exchangeRes.json()) as {
+      readonly authenticated: boolean
+      readonly session: {
+        readonly localUserId?: string
+        readonly sessionId: string
+      }
+    }
+    expect(exchangeJson.authenticated).toBe(true)
+    expect(exchangeJson.session.localUserId).toBe('local_user_ios')
+    const nativeCookie = extractCookiePair(
+      exchangeRes.headers.getSetCookie(),
+      'wos-session',
+    )!
+    expect(nativeCookie).toBeTruthy()
+
+    // Mint single-use WS ticket over originless native POST.
+    const ticketRes = await fetch(`${origin}/oauth/workos/ws-ticket`, {
+      method: 'POST',
+      headers: { Cookie: nativeCookie },
+    })
+    expect(ticketRes.status).toBe(200)
+    const ticketBody = (await ticketRes.json()) as {
+      readonly ticket: string
+      readonly expiresAt: number
+    }
+    expect(ticketBody.ticket).toBeTruthy()
+
+    // Conflicting cookie + ticket on WS upgrade is rejected.
+    const conflictWs = await connectCookieWebSocket(server.port, {
+      origin,
+      cookie: nativeCookie,
+      query: `ticket=${encodeURIComponent(ticketBody.ticket)}`,
+    })
+    openSockets.push(conflictWs.ws)
+    expect(conflictWs.authenticated).toBe(false)
+
+    // Ticket-only WS upgrade succeeds once.
+    const ticketWs = await connectCookieWebSocket(server.port, {
+      origin,
+      query: `ticket=${encodeURIComponent(ticketBody.ticket)}`,
+    })
+    openSockets.push(ticketWs.ws)
+    expect(ticketWs.authenticated).toBe(true)
+
+    // Replaying the consumed ticket fails closed.
+    const replayWs = await connectCookieWebSocket(server.port, {
+      origin,
+      query: `ticket=${encodeURIComponent(ticketBody.ticket)}`,
+    })
+    openSockets.push(replayWs.ws)
+    expect(replayWs.authenticated).toBe(false)
+
+    // Session revocation webhook evicts the active ticket-authenticated socket.
+    fake.revokeSession(exchangeJson.session.sessionId)
+    const webhook = fake.signWebhookPayload(
+      {
+        id: 'evt_native_revoke',
+        event: 'session.revoked',
+        data: { id: exchangeJson.session.sessionId, userId: 'user_ios' },
+      },
+      WEBHOOK_SECRET,
+    )
+    await fetch(`${origin}/oauth/workos/webhook`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'WorkOS-Signature': webhook.signature,
+      },
+      body: webhook.body,
+    })
+    await ticketWs.closed
+  })
+
+  it.skipIf(!process.env.REDIS_URL)(
+    'shares revocation, atomic WS tickets, and cluster socket eviction across servers via Redis',
+    async () => {
+      const redisUrl = normalizeWorkOSRedisUrl(process.env.REDIS_URL!)
+      const pubA = createClient({ url: redisUrl })
+      const subA = pubA.duplicate()
+      const pubB = createClient({ url: redisUrl })
+      const subB = pubB.duplicate()
+      await Promise.all([
+        pubA.connect(),
+        subA.connect(),
+        pubB.connect(),
+        subB.connect(),
+      ])
+
+      const keyPrefix = `typeferry:workos:test:${Date.now()}:`
+      const channel = `${keyPrefix}revocation`
+      let serverA: Server | undefined
+      let serverB: Server | undefined
+
+      try {
+        const fake = createFakeWorkOS({ nowMs: 1_700_000_000_000 })
+        fake.seedUser({ id: 'user_cluster', email: 'cluster@acme.example' })
+
+        const pluginARef: { current?: ReturnType<typeof createWorkOSPlugin> } = {}
+        const pluginBRef: { current?: ReturnType<typeof createWorkOSPlugin> } = {}
+
+        serverA = new Server({
+          host: '127.0.0.1',
+          port: 0,
+          globalInstance: false,
+          ws: {
+            allowQueryToken: false,
+            handshakeAuthenticator: (node, handshake) =>
+              pluginARef.current!.wsOptions.handshakeAuthenticator!(node, handshake),
+          },
+        })
+        serverB = new Server({
+          host: '127.0.0.1',
+          port: 0,
+          globalInstance: false,
+          ws: {
+            allowQueryToken: false,
+            handshakeAuthenticator: (node, handshake) =>
+              pluginBRef.current!.wsOptions.handshakeAuthenticator!(node, handshake),
+          },
+        })
+        await Promise.all([serverA.isReady(), serverB.isReady()])
+
+        const originA = `http://127.0.0.1:${serverA.port}`
+        const originB = `http://127.0.0.1:${serverB.port}`
+
+        const pluginA = createWorkOSPlugin({
+          workos: fake.workos,
+          clientId: CLIENT_ID,
+          redirectUri: `${originA}/oauth/workos/callback`,
+          cookiePassword: COOKIE_PASSWORD,
+          allowedOrigins: [originA, originB],
+          cookie: { secure: false },
+          webhooks: { secret: WEBHOOK_SECRET },
+          revocationStore: new RedisWorkOSRevocationStore(pubA, { keyPrefix }),
+          native: {
+            redirectUris: ['com.example.app://auth/callback'],
+            wsTicketStore: new RedisWorkOSWebSocketTicketStore(pubA, { keyPrefix }),
+          },
+          clusterRevocation: {
+            pub: pubA,
+            sub: subA,
+            channel,
+            signingSecret: 'redis-cluster-hmac-secret',
+          },
+          resolveLocalUser: ctx => ({ _id: `local_${ctx.workosUserId}` }),
+          now: () => fake.getNow(),
+        })
+        const pluginB = createWorkOSPlugin({
+          workos: fake.workos,
+          clientId: CLIENT_ID,
+          redirectUri: `${originB}/oauth/workos/callback`,
+          cookiePassword: COOKIE_PASSWORD,
+          allowedOrigins: [originA, originB],
+          cookie: { secure: false },
+          webhooks: { secret: WEBHOOK_SECRET },
+          revocationStore: new RedisWorkOSRevocationStore(pubB, { keyPrefix }),
+          native: {
+            redirectUris: ['com.example.app://auth/callback'],
+            wsTicketStore: new RedisWorkOSWebSocketTicketStore(pubB, { keyPrefix }),
+          },
+          clusterRevocation: {
+            pub: pubB,
+            sub: subB,
+            channel,
+            signingSecret: 'redis-cluster-hmac-secret',
+          },
+          resolveLocalUser: ctx => ({ _id: `local_${ctx.workosUserId}` }),
+          now: () => fake.getNow(),
+        })
+        pluginARef.current = pluginA
+        pluginBRef.current = pluginB
+        pluginA.attach(serverA)
+        pluginB.attach(serverB)
+
+        const { sessionCookie } = await completeLogin(
+          originA,
+          fake.issueAuthCode({ userId: 'user_cluster' }),
+        )
+
+        // Ticket issued by Server A authenticates once on Server B.
+        const ticketRes = await fetch(`${originA}/oauth/workos/ws-ticket`, {
+          method: 'POST',
+          headers: { Origin: originA, Cookie: sessionCookie },
+        })
+        const { ticket } = (await ticketRes.json()) as { readonly ticket: string }
+
+        const wsOnB = await connectCookieWebSocket(serverB.port, {
+          origin: originB,
+          query: `ticket=${encodeURIComponent(ticket)}`,
+        })
+        openSockets.push(wsOnB.ws)
+        expect(wsOnB.authenticated).toBe(true)
+
+        const sessionRes = await fetch(`${originA}/oauth/workos/session`, {
+          headers: { Cookie: sessionCookie },
+        })
+        const { session } = (await sessionRes.json()) as {
+          readonly session: { readonly sessionId: string }
+        }
+
+        // Webhook sent to Server A evicts active socket on Server B via Redis pub/sub.
+        const webhook = fake.signWebhookPayload(
+          {
+            id: 'evt_cluster_revoke',
+            event: 'session.revoked',
+            data: { id: session.sessionId, userId: 'user_cluster' },
+          },
+          WEBHOOK_SECRET,
+        )
+        const whRes = await fetch(`${originA}/oauth/workos/webhook`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'WorkOS-Signature': webhook.signature,
+          },
+          body: webhook.body,
+        })
+        expect(whRes.status).toBe(200)
+        await wsOnB.closed
+
+        // Server B also rejects cookie reconnect via shared RedisWorkOSRevocationStore.
+        const blockedOnB = await connectCookieWebSocket(serverB.port, {
+          origin: originB,
+          cookie: sessionCookie,
+        })
+        openSockets.push(blockedOnB.ws)
+        expect(blockedOnB.authenticated).toBe(false)
+      } finally {
+        await serverA?.close()
+        await serverB?.close()
+        await Promise.all([
+          pubA.quit(),
+          subA.quit(),
+          pubB.quit(),
+          subB.quit(),
+        ])
+      }
+    },
+  )
 })

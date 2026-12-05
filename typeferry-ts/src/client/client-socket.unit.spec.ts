@@ -34,6 +34,7 @@ class MockWebSocket {
   static OPEN = 1
   static CLOSED = 3
   static created = 0
+  static urls: string[] = []
 
   readyState = MockWebSocket.OPEN
   onopen: (() => void) | null = null
@@ -41,9 +42,11 @@ class MockWebSocket {
   onclose: (() => void) | null = null
   onerror: (() => void) | null = null
   sent: string[] = []
+  private readonly closeListeners = new Set<() => void>()
 
-  constructor() {
+  constructor(url = '') {
     MockWebSocket.created += 1
+    MockWebSocket.urls.push(url)
   }
 
   send(data: string) {
@@ -53,10 +56,17 @@ class MockWebSocket {
   close() {
     this.readyState = MockWebSocket.CLOSED
     if (this.onclose) this.onclose()
+    for (const listener of [...this.closeListeners]) {
+      listener()
+    }
   }
 
-  addEventListener = vi.fn()
-  removeEventListener = vi.fn()
+  addEventListener = vi.fn((event: string, listener: () => void) => {
+    if (event === 'close') this.closeListeners.add(listener)
+  })
+  removeEventListener = vi.fn((event: string, listener: () => void) => {
+    if (event === 'close') this.closeListeners.delete(listener)
+  })
 }
 
 describe('ClientSocket', () => {
@@ -74,6 +84,7 @@ describe('ClientSocket', () => {
     mockClient = createMockClient()
     socket = new ClientSocket(mockClient as any)
     MockWebSocket.created = 0
+    MockWebSocket.urls = []
   })
 
   afterEach(() => {
@@ -261,6 +272,90 @@ describe('ClientSocket', () => {
         expect.any(Number),
         'Socket not ready, cannot send',
         expect.objectContaining({ ready: false }),
+      )
+    })
+  })
+
+  describe('resolveHandshakeQuery & connectGeneration fencing', () => {
+    it('appends non-reserved async query params and strips reserved keys', async () => {
+      socket.setHandshakeQueryResolver(async () => ({
+        ticket: 'ticket_abc123',
+        token: 'attacker-token',
+        uuid: 'attacker-uuid',
+        meta: 'attacker-meta',
+      }))
+
+      socket.connect()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(MockWebSocket.created).toBe(1)
+
+      const openedUrl = new URL(MockWebSocket.urls[0]!)
+      expect(openedUrl.searchParams.get('ticket')).toBe('ticket_abc123')
+      expect(openedUrl.searchParams.get('token')).toBe('test-token')
+      expect(openedUrl.searchParams.get('uuid')).toBe('test-uuid')
+      expect(openedUrl.searchParams.has('meta')).toBe(false)
+    })
+
+    it('drops superseded async handshake attempts when close() or connect() advances generation', async () => {
+      let resolveFirst!: (q: Record<string, string>) => void
+      let callIndex = 0
+      socket.setHandshakeQueryResolver(() => {
+        callIndex += 1
+        if (callIndex === 1) {
+          return new Promise(res => {
+            resolveFirst = res
+          })
+        }
+        return Promise.resolve({ ticket: 'second_ticket' })
+      })
+
+      socket.connect()
+      socket.connect()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(MockWebSocket.created).toBe(1)
+
+      resolveFirst({ ticket: 'stale_first_ticket' })
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(MockWebSocket.created).toBe(1)
+      expect(new URL(MockWebSocket.urls[0]!).searchParams.get('ticket')).toBe(
+        'second_ticket',
+      )
+
+      // Closing while a resolver is pending prevents opening when it resolves.
+      await socket.close()
+      let resolveThird!: (q: Record<string, string>) => void
+      socket.setHandshakeQueryResolver(
+        () =>
+          new Promise(res => {
+            resolveThird = res
+          }),
+      )
+      socket.connect()
+      await socket.close()
+      resolveThird({ ticket: 'after_close' })
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(MockWebSocket.created).toBe(1)
+    })
+
+    it('emits socket error and schedules reconnect when handshake resolver rejects', async () => {
+      socket.setHandshakeQueryResolver(async () => {
+        throw new Error('ticket endpoint down')
+      })
+
+      socket.connect()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(mockClient.emit).toHaveBeenCalledWith(
+        ClientEvents.ERROR,
+        expect.objectContaining({ message: 'ticket endpoint down' }),
+      )
+
+      socket.setHandshakeQueryResolver(async () => ({ ticket: 'recovered' }))
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(MockWebSocket.created).toBe(1)
+      expect(new URL(MockWebSocket.urls[0]!).searchParams.get('ticket')).toBe(
+        'recovered',
       )
     })
   })

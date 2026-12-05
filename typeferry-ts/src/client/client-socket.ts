@@ -24,6 +24,7 @@ const MAX_RECONNECT_ATTEMPTS = 10
 const BASE_RECONNECT_DELAY = 500
 const MAX_RECONNECT_DELAY = 10000
 const JITTER_FACTOR = 0.5
+const RESERVED_HANDSHAKE_QUERY_KEYS = new Set(['token', 'uuid', 'meta'])
 
 /**
  * Native WebSocket transport for the TypeFerry client.
@@ -54,6 +55,8 @@ export class ClientSocket extends EventEmitter2 {
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined
   /** Prevents infinite loop between scheduleReconnect and VisibilityManager. */
   private exhaustedReconnect = false
+  private connectGeneration = 0
+  private handshakeQueryResolver: WebSocketOptions['resolveHandshakeQuery']
 
   get ready(): boolean {
     return this.socket?.readyState === WebSocket.OPEN
@@ -64,6 +67,7 @@ export class ClientSocket extends EventEmitter2 {
 
     this.client = client
     Object.assign(this.options, options ?? {})
+    this.handshakeQueryResolver = this.options.resolveHandshakeQuery
 
     const wsProtocol = this.client.options.secure ? 'wss://' : 'ws://'
     this.protocol = this.client.options.secure ? 'https://' : 'http://'
@@ -79,10 +83,21 @@ export class ClientSocket extends EventEmitter2 {
   }
 
   /**
+   * Installs or clears the dynamic query-parameter resolver invoked before opening
+   * each WebSocket upgrade.
+   */
+  setHandshakeQueryResolver(
+    resolver?: WebSocketOptions['resolveHandshakeQuery'],
+  ): void {
+    this.handshakeQueryResolver = resolver
+  }
+
+  /**
    * Opens a socket immediately and supersedes any scheduled backoff attempt.
    */
   connect(): void {
-    // An explicit connection supersedes exponential backoff for the old socket.
+    // An explicit connection supersedes exponential backoff and pending async handshakes.
+    this.connectGeneration += 1
     this.clearReconnectTimer()
 
     if (this.ready) {
@@ -95,16 +110,59 @@ export class ClientSocket extends EventEmitter2 {
     this.reconnectAttempt = 0
     this.client.emit(ClientEvents.CONNECTING)
 
-    this.createSocket()
+    this.createSocket(this.connectGeneration)
   }
 
   /**
-   * Builds the WebSocket URL with auth data as query parameters and opens
-   * a new connection. Query params mirror the old `socket.handshake.auth`.
+   * Resolves any configured async handshake query before opening the WebSocket,
+   * dropping stale attempts when `close()`, `retireConnection()`, or a newer
+   * `connect()` advances `connectGeneration`.
    */
-  private createSocket(): void {
+  private createSocket(generation = this.connectGeneration): void {
+    const resolver = this.handshakeQueryResolver
+    if (!resolver) {
+      this.openWebSocket()
+      return
+    }
+
+    let queryPromise: Promise<Record<string, string> | undefined>
+    try {
+      queryPromise = Promise.resolve(resolver())
+    } catch (error) {
+      queryPromise = Promise.reject(error)
+    }
+
+    void queryPromise.then(
+      extraQuery => {
+        if (this.stopped || this.connectGeneration !== generation) return
+        this.openWebSocket(extraQuery)
+      },
+      error => {
+        if (this.stopped || this.connectGeneration !== generation) return
+        const normalized =
+          error instanceof Error ? error : new Error(String(error))
+        this.handleSocketError(normalized)
+        this.scheduleReconnect()
+      },
+    )
+  }
+
+  private openWebSocket(extraQuery?: Record<string, string>): void {
     const { token } = this.client.context ?? {}
     const params = new URLSearchParams()
+
+    if (extraQuery) {
+      for (const [key, value] of Object.entries(extraQuery)) {
+        if (
+          RESERVED_HANDSHAKE_QUERY_KEYS.has(key) ||
+          typeof value !== 'string' ||
+          value.length === 0
+        ) {
+          continue
+        }
+        params.set(key, value)
+      }
+    }
 
     if (token) params.set('token', String(token))
     params.set('uuid', this.client.uuid)
@@ -145,6 +203,7 @@ export class ClientSocket extends EventEmitter2 {
   }
 
   async close(): Promise<void> {
+    this.connectGeneration += 1
     this.stopped = true
     this.connecting = false
     this.clearReconnectTimer()
@@ -193,6 +252,7 @@ export class ClientSocket extends EventEmitter2 {
    * consumers that use it to invalidate connection-owned work.
    */
   retireConnection(): void {
+    this.connectGeneration += 1
     this.stopped = true
     this.connecting = false
     this.clearReconnectTimer()
@@ -405,11 +465,13 @@ export class ClientSocket extends EventEmitter2 {
     const jitter = base * JITTER_FACTOR * Math.random()
     const delay = base + jitter
 
+    const scheduledGeneration = ++this.connectGeneration
     this.connecting = true
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = undefined
+      if (this.stopped || this.connectGeneration !== scheduledGeneration) return
       this.socket = undefined
-      this.createSocket()
+      this.createSocket(scheduledGeneration)
     }, delay)
   }
 

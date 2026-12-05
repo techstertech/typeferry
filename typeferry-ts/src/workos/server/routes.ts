@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 
@@ -5,6 +6,7 @@ import type {
   WorkOSLogoutEnvelope,
   WorkOSPublicSession,
   WorkOSSessionEnvelope,
+  WorkOSWebSocketTicketEnvelope,
 } from '../shared/types'
 import {
   clearSessionCookieHeader,
@@ -24,12 +26,17 @@ import type {
   WorkOSPluginOptions,
   WorkOSRevocationEvent,
   WorkOSRevocationStore,
+  WorkOSWebSocketTicketRecord,
+  WorkOSWebSocketTicketStore,
 } from './types'
 import { createWebhookRouteHandler, type WorkOSWebhookRouteDeps } from './webhooks'
 
 const NO_STORE_CACHE_CONTROL = 'no-store'
 const NO_CACHE_PRAGMA = 'no-cache'
 const DEFAULT_AUTHKIT_PROVIDER = 'authkit'
+const CODE_CHALLENGE_PATTERN = /^[A-Za-z0-9_-]{43,128}$/
+const CODE_VERIFIER_PATTERN = /^[A-Za-z0-9._~-]{43,128}$/
+const WS_TICKET_BYTES = 32
 
 const SwitchOrganizationSchema = z.object({
   organizationId: z.string().min(1),
@@ -38,6 +45,14 @@ const SwitchOrganizationSchema = z.object({
 const LogoutBodySchema = z.object({
   returnTo: z.string().optional(),
 })
+
+const NativeExchangeBodySchema = z
+  .object({
+    code: z.string().min(1),
+    codeVerifier: z.string().regex(CODE_VERIFIER_PATTERN),
+    redirectUri: z.string().min(1),
+  })
+  .strict()
 
 /**
  * Result of resolving or refreshing a sealed WorkOS session inside HTTP routes.
@@ -69,6 +84,10 @@ export interface WorkOSRouteDeps {
   readonly onLogin?: WorkOSPluginOptions['onLogin']
   readonly resolveLoginOptions?: WorkOSPluginOptions['resolveLoginOptions']
   readonly webhooks?: WorkOSPluginOptions['webhooks']
+  readonly nativeRedirectUris?: ReadonlySet<string>
+  readonly wsTicketStore?: WorkOSWebSocketTicketStore
+  readonly wsTicketTtlMs?: number
+  readonly onRevocation?: (event: WorkOSRevocationEvent) => void | Promise<void>
   readonly recordMintedCookie: (sealedSession: string) => void
   readonly resolveHttpSession: (
     sealedSession: string | undefined,
@@ -82,6 +101,10 @@ export interface WorkOSRouteDeps {
     exchange: Awaited<ReturnType<WorkOSClientLike['userManagement']['authenticateWithCode']>>,
     sealedSession: string,
   ) => Promise<WorkOSAuthContext | null>
+  readonly finalizeAuthContext: (
+    baseContext: WorkOSAuthContext,
+  ) => Promise<WorkOSAuthContext | null>
+  readonly toPublicSession: (context: WorkOSAuthContext) => WorkOSPublicSession
   readonly evictSession: (sessionId: string, userId?: string) => number
   readonly evictUser: (userId: string) => number
   readonly evictOrganizationMember: (
@@ -99,15 +122,31 @@ function appendSetCookie(c: Context, value: string): void {
   c.header('Set-Cookie', value, { append: true })
 }
 
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+  return false
+}
+
+function sha256Hex(value: string): string {
+  return createHash('sha256').update(value, 'utf8').digest('hex')
+}
+
 function hasAllowedOrigin(
   c: Context,
   allowedOrigins: ReadonlySet<string>,
+  allowOriginlessNative: boolean,
 ): boolean {
-  // Reject duplicate or missing Origin headers on state-changing POST endpoints.
   const rawOrigin = c.req.header('origin')
-  if (!rawOrigin || rawOrigin.includes(',')) return false
+  if (rawOrigin !== undefined) {
+    if (!rawOrigin || rawOrigin.includes(',')) return false
+    return allowedOrigins.has(rawOrigin)
+  }
 
-  return allowedOrigins.has(rawOrigin)
+  if (!allowOriginlessNative) return false
+  return c.req.header('sec-fetch-site') !== 'cross-site'
 }
 
 function normalizeScreenHint(
@@ -122,6 +161,30 @@ function normalizeScreenHint(
  */
 export function mountWorkOSRoutes(app: Hono, deps: WorkOSRouteDeps): void {
   const prefix = deps.routePrefix
+  const allowOriginlessNative = Boolean(
+    deps.nativeRedirectUris && deps.nativeRedirectUris.size > 0,
+  )
+
+  const resolveLoginParams = (c: Context) => {
+    const requestedOrgId = c.req.query('organizationId')
+    const requestedScreenHint = normalizeScreenHint(c.req.query('screenHint'))
+
+    const resolvedLogin = deps.resolveLoginOptions
+      ? deps.resolveLoginOptions({
+          ...(requestedOrgId ? { organizationId: requestedOrgId } : {}),
+          ...(requestedScreenHint ? { screenHint: requestedScreenHint } : {}),
+        })
+      : {
+          ...(requestedOrgId ? { organizationId: requestedOrgId } : {}),
+          ...(requestedScreenHint ? { screenHint: requestedScreenHint } : {}),
+        }
+
+    const provider =
+      resolvedLogin.provider ??
+      (resolvedLogin.connectionId ? undefined : DEFAULT_AUTHKIT_PROVIDER)
+
+    return { resolvedLogin, provider }
+  }
 
   app.get(`${prefix}/login`, c => {
     applyNoStoreHeaders(c)
@@ -141,22 +204,7 @@ export function mountWorkOSRoutes(app: Hono, deps: WorkOSRouteDeps): void {
       serializeStateCookieHeader(cookieValue, deps.cookieConfig, prefix),
     )
 
-    const requestedOrgId = c.req.query('organizationId')
-    const requestedScreenHint = normalizeScreenHint(c.req.query('screenHint'))
-
-    const resolvedLogin = deps.resolveLoginOptions
-      ? deps.resolveLoginOptions({
-          ...(requestedOrgId ? { organizationId: requestedOrgId } : {}),
-          ...(requestedScreenHint ? { screenHint: requestedScreenHint } : {}),
-        })
-      : {
-          ...(requestedOrgId ? { organizationId: requestedOrgId } : {}),
-          ...(requestedScreenHint ? { screenHint: requestedScreenHint } : {}),
-        }
-
-    const provider =
-      resolvedLogin.provider ??
-      (resolvedLogin.connectionId ? undefined : DEFAULT_AUTHKIT_PROVIDER)
+    const { resolvedLogin, provider } = resolveLoginParams(c)
 
     const authUrl = deps.workos.userManagement.getAuthorizationUrl({
       clientId: deps.clientId,
@@ -289,7 +337,7 @@ export function mountWorkOSRoutes(app: Hono, deps: WorkOSRouteDeps): void {
   app.post(`${prefix}/refresh`, async c => {
     applyNoStoreHeaders(c)
 
-    if (!hasAllowedOrigin(c, deps.allowedOrigins)) {
+    if (!hasAllowedOrigin(c, deps.allowedOrigins, allowOriginlessNative)) {
       return c.json({ error: 'Forbidden origin' }, 403)
     }
 
@@ -342,7 +390,7 @@ export function mountWorkOSRoutes(app: Hono, deps: WorkOSRouteDeps): void {
   app.post(`${prefix}/switch-organization`, async c => {
     applyNoStoreHeaders(c)
 
-    if (!hasAllowedOrigin(c, deps.allowedOrigins)) {
+    if (!hasAllowedOrigin(c, deps.allowedOrigins, allowOriginlessNative)) {
       return c.json({ error: 'Forbidden origin' }, 403)
     }
 
@@ -410,7 +458,7 @@ export function mountWorkOSRoutes(app: Hono, deps: WorkOSRouteDeps): void {
   app.post(`${prefix}/logout`, async c => {
     applyNoStoreHeaders(c)
 
-    if (!hasAllowedOrigin(c, deps.allowedOrigins)) {
+    if (!hasAllowedOrigin(c, deps.allowedOrigins, allowOriginlessNative)) {
       return c.json({ error: 'Forbidden origin' }, 403)
     }
 
@@ -455,7 +503,7 @@ export function mountWorkOSRoutes(app: Hono, deps: WorkOSRouteDeps): void {
 
       if (resolved.context) {
         sessionId = resolved.context.sessionId
-        userId = resolved.context.user.id
+        userId = resolved.context.workosUserId
         organizationId = resolved.context.organizationId ?? undefined
       }
 
@@ -483,14 +531,14 @@ export function mountWorkOSRoutes(app: Hono, deps: WorkOSRouteDeps): void {
         )
         deps.evictSession(sessionId, userId)
 
-        if (deps.webhooks?.onRevocation) {
+        if (deps.onRevocation) {
           const event: WorkOSRevocationEvent = {
             type: 'logout',
             sessionId,
             ...(userId === undefined ? {} : { userId }),
             ...(organizationId === undefined ? {} : { organizationId }),
           }
-          await deps.webhooks.onRevocation(event)
+          await deps.onRevocation(event)
         }
       }
     }
@@ -501,10 +549,220 @@ export function mountWorkOSRoutes(app: Hono, deps: WorkOSRouteDeps): void {
     return c.json(body, 200)
   })
 
+  if (
+    deps.nativeRedirectUris &&
+    deps.nativeRedirectUris.size > 0 &&
+    deps.wsTicketStore &&
+    deps.wsTicketTtlMs !== undefined
+  ) {
+    const nativeRedirects = deps.nativeRedirectUris
+    const wsTicketStore = deps.wsTicketStore
+    const wsTicketTtlMs = deps.wsTicketTtlMs
+
+    app.get(`${prefix}/native/login`, c => {
+      applyNoStoreHeaders(c)
+
+      const redirectUri = c.req.query('redirectUri')
+      const codeChallenge = c.req.query('codeChallenge')
+      const codeChallengeMethod = c.req.query('codeChallengeMethod')
+      const state = c.req.query('state')
+
+      if (!redirectUri || !nativeRedirects.has(redirectUri)) {
+        return c.json({ error: 'Invalid redirectUri' }, 400)
+      }
+      if (
+        !codeChallenge ||
+        !CODE_CHALLENGE_PATTERN.test(codeChallenge) ||
+        codeChallengeMethod !== 'S256'
+      ) {
+        return c.json({ error: 'Invalid PKCE code challenge' }, 400)
+      }
+      if (
+        !state ||
+        state.length > 512 ||
+        hasControlChar(state)
+      ) {
+        return c.json({ error: 'Invalid state' }, 400)
+      }
+
+      const { resolvedLogin, provider } = resolveLoginParams(c)
+
+      const authUrl = deps.workos.userManagement.getAuthorizationUrl({
+        clientId: deps.clientId,
+        redirectUri,
+        state,
+        codeChallenge,
+        codeChallengeMethod: 'S256',
+        ...(provider === undefined ? {} : { provider }),
+        ...(resolvedLogin.organizationId === undefined
+          ? {}
+          : { organizationId: resolvedLogin.organizationId }),
+        ...(resolvedLogin.connectionId === undefined
+          ? {}
+          : { connectionId: resolvedLogin.connectionId }),
+        ...(resolvedLogin.screenHint === undefined
+          ? {}
+          : { screenHint: resolvedLogin.screenHint }),
+      })
+
+      return c.redirect(authUrl, 302)
+    })
+
+    app.post(`${prefix}/native/exchange`, async c => {
+      applyNoStoreHeaders(c)
+
+      if (!hasAllowedOrigin(c, deps.allowedOrigins, true)) {
+        return c.json({ error: 'Forbidden origin' }, 403)
+      }
+
+      let rawJson: unknown
+      try {
+        rawJson = await c.req.json()
+      } catch {
+        return c.json({ error: 'Invalid JSON body' }, 400)
+      }
+
+      const parsed = NativeExchangeBodySchema.safeParse(rawJson)
+      if (
+        !parsed.success ||
+        !nativeRedirects.has(parsed.data.redirectUri)
+      ) {
+        return c.json({ error: 'Invalid native exchange request' }, 400)
+      }
+
+      let exchange: Awaited<
+        ReturnType<WorkOSClientLike['userManagement']['authenticateWithCode']>
+      >
+      try {
+        const userAgent = c.req.header('user-agent')
+        exchange = await deps.workos.userManagement.authenticateWithCode({
+          clientId: deps.clientId,
+          code: parsed.data.code,
+          codeVerifier: parsed.data.codeVerifier,
+          ...(userAgent ? { userAgent } : {}),
+          session: {
+            sealSession: true,
+            cookiePassword: deps.cookiePassword,
+          },
+        })
+      } catch {
+        return c.json({ error: 'Authentication failed' }, 401)
+      }
+
+      if (!exchange.sealedSession) {
+        return c.json({ error: 'Authentication failed' }, 500)
+      }
+
+      const baseContext = await deps.buildContextFromCodeExchange(
+        exchange,
+        exchange.sealedSession,
+      )
+      if (!baseContext) {
+        return c.json({ error: 'Authentication failed' }, 401)
+      }
+
+      if (deps.onLogin) {
+        try {
+          const loginOutcome = await deps.onLogin(baseContext)
+          if (loginOutcome === false) {
+            return c.json({ error: 'Login forbidden' }, 403)
+          }
+        } catch {
+          return c.json({ error: 'Login forbidden' }, 403)
+        }
+      }
+
+      const finalContext = await deps.finalizeAuthContext(baseContext)
+      if (!finalContext) {
+        return c.json({ error: 'Login forbidden' }, 403)
+      }
+
+      deps.recordMintedCookie(exchange.sealedSession)
+      appendSetCookie(
+        c,
+        serializeSessionCookieHeader(exchange.sealedSession, deps.cookieConfig),
+      )
+
+      const body: WorkOSSessionEnvelope = {
+        authenticated: true,
+        session: deps.toPublicSession(finalContext),
+      }
+      return c.json(body, 200)
+    })
+
+    app.post(`${prefix}/ws-ticket`, async c => {
+      applyNoStoreHeaders(c)
+
+      if (!hasAllowedOrigin(c, deps.allowedOrigins, true)) {
+        return c.json({ error: 'Forbidden origin' }, 403)
+      }
+
+      const sealedCookie = parseCookieValue(
+        c.req.header('cookie'),
+        deps.cookieConfig.name,
+      )
+      const resolved = await deps.resolveHttpSession(sealedCookie, {
+        allowRefresh: true,
+      })
+
+      if (resolved.rotatedSealedSession) {
+        appendSetCookie(
+          c,
+          serializeSessionCookieHeader(
+            resolved.rotatedSealedSession,
+            deps.cookieConfig,
+          ),
+        )
+      } else if (resolved.shouldClearCookie && sealedCookie) {
+        appendSetCookie(c, clearSessionCookieHeader(deps.cookieConfig))
+      }
+
+      if (resolved.retryableFailure) {
+        return c.json({ error: 'Temporary authentication refresh failure' }, 503)
+      }
+
+      if (!resolved.authenticated || !resolved.context) {
+        return c.json({ error: 'Unauthenticated' }, 401)
+      }
+
+      const ticket = randomBytes(WS_TICKET_BYTES).toString('base64url')
+      const nowMs = deps.now()
+      const record: WorkOSWebSocketTicketRecord = {
+        workosUser: resolved.context.workosUser,
+        sessionId: resolved.context.sessionId,
+        organizationId: resolved.context.organizationId,
+        role: resolved.context.role,
+        roles: resolved.context.roles,
+        permissions: resolved.context.permissions,
+        ...(resolved.context.impersonator === undefined
+          ? {}
+          : { impersonator: resolved.context.impersonator }),
+        issuedAtMs: nowMs,
+      }
+
+      try {
+        await wsTicketStore.issue(sha256Hex(ticket), record, wsTicketTtlMs)
+      } catch {
+        return c.json({ error: 'Ticket issuance unavailable' }, 503)
+      }
+
+      const body: WorkOSWebSocketTicketEnvelope = {
+        ticket,
+        expiresAt: nowMs + wsTicketTtlMs,
+      }
+      return c.json(body, 200)
+    })
+  }
+
   if (deps.webhooks) {
     const webhookDeps: WorkOSWebhookRouteDeps = {
       workos: deps.workos,
-      webhooks: deps.webhooks,
+      webhooks: deps.onRevocation
+        ? {
+            ...deps.webhooks,
+            onRevocation: deps.onRevocation,
+          }
+        : deps.webhooks,
       revocationStore: deps.revocationStore,
       revocationTtlMs: deps.revocationTtlMs,
       now: deps.now,

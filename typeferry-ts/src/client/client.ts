@@ -42,6 +42,15 @@ export type WebSocketOptions = {
    * Workaround for Safari not reconnecting after the app is brought back to the foreground.
    */
   disconnectOnPageHide?: boolean
+
+  /**
+   * Optional async hook providing additional non-reserved query parameters for
+   * each WebSocket upgrade (for example, short-lived single-use handshake tickets).
+   */
+  resolveHandshakeQuery?: () =>
+    | Record<string, string>
+    | undefined
+    | Promise<Record<string, string> | undefined>
 }
 
 export type WebSocketRequestParams = {

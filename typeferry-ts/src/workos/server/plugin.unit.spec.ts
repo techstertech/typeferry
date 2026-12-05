@@ -62,6 +62,27 @@ describe('createWorkOSPlugin unit invariants', () => {
     expect(() =>
       createWorkOSPlugin({ ...base, webhooks: { secret: '' } }),
     ).toThrow(/webhook/i)
+
+    expect(() =>
+      createWorkOSPlugin({ ...base, native: { redirectUris: [] } }),
+    ).toThrow(/native\.redirectUris/i)
+
+    expect(() =>
+      createWorkOSPlugin({
+        ...base,
+        native: { redirectUris: ['not a uri'] },
+      }),
+    ).toThrow(/native redirectUri/i)
+
+    expect(() =>
+      createWorkOSPlugin({
+        ...base,
+        native: {
+          redirectUris: ['com.example.app://auth/callback'],
+          wsTicketTtlMs: 500,
+        },
+      }),
+    ).toThrow(/wsTicketTtlMs/i)
   })
 
   it('enforces wsOptions.allowQueryToken === false and rejects double attach', async () => {

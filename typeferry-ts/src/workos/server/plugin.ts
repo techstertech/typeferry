@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 
 import type { ClientNode } from '../../server/client-node'
 import type { Server } from '../../server/server'
-import { PublicError } from '../../utils'
+import { PublicError, ServerEvents } from '../../utils'
 import {
   WORKOS_AUTH_PROVIDER,
   WORKOS_DEFAULT_ROUTE_PREFIX,
@@ -12,6 +12,10 @@ import {
 } from '../shared/types'
 import { createOrgChannelAuthorizer } from './channels'
 import {
+  createWorkOSClusterRevocation,
+  type WorkOSClusterRevocationHandle,
+} from './cluster-revocation'
+import {
   clearSessionCookieHeader,
   isSafeRelativeReturnTo,
   parseCookieValue,
@@ -20,19 +24,29 @@ import {
 } from './cookies'
 import { InMemoryWorkOSRevocationStore } from './revocation-store'
 import { mountWorkOSRoutes, type SessionResolutionResult } from './routes'
+import { InMemoryWorkOSWebSocketTicketStore } from './ticket-store'
 import type {
   WorkOSAuthContext,
   WorkOSAuthenticationResult,
+  WorkOSLocalUser,
   WorkOSPlugin,
   WorkOSPluginOptions,
   WorkOSRawImpersonator,
   WorkOSRawUser,
+  WorkOSRequestSessionOptions,
+  WorkOSResolvedRequestSession,
+  WorkOSRevocationEvent,
+  WorkOSWebSocketTicketStore,
 } from './types'
 
 const MIN_COOKIE_PASSWORD_LENGTH = 32
 const DEFAULT_REVOCATION_TTL_MS = 15 * 60 * 1000
+const DEFAULT_WS_TICKET_TTL_MS = 30 * 1000
+const MIN_WS_TICKET_TTL_MS = 1_000
+const MAX_WS_TICKET_TTL_MS = 120_000
 const MAX_MINTED_COOKIE_ENTRIES = 10_000
 const INVALID_JWT_REASON = 'invalid_jwt'
+const VALID_WS_TICKET_PATTERN = /^[A-Za-z0-9_-]{16,512}$/
 
 function sha256Hex(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex')
@@ -107,8 +121,12 @@ function toImpersonator(
 }
 
 function toPublicSession(context: WorkOSAuthContext): WorkOSPublicSession {
+  const localUserId =
+    context.user !== context.workosUser ? String(context.user._id) : undefined
+
   return {
-    user: context.user,
+    user: context.workosUser,
+    ...(localUserId === undefined ? {} : { localUserId }),
     sessionId: context.sessionId,
     organizationId: context.organizationId,
     role: context.role,
@@ -121,21 +139,28 @@ function toPublicSession(context: WorkOSAuthContext): WorkOSPublicSession {
 }
 
 function buildAuthContext(fields: {
-  readonly user: WorkOSRawUser
+  readonly user: WorkOSRawUser | WorkOSUser
   readonly sessionId: string
-  readonly organizationId?: string
-  readonly role?: string
+  readonly organizationId?: string | null
+  readonly role?: string | null
   readonly roles?: readonly string[]
   readonly permissions?: readonly string[]
-  readonly impersonator?: WorkOSRawImpersonator
+  readonly impersonator?: WorkOSRawImpersonator | WorkOSImpersonator
 }): WorkOSAuthContext {
-  const normalizedRoles = normalizeRoles(fields.role, fields.roles)
+  const normalizedRoles = normalizeRoles(
+    fields.role ?? undefined,
+    fields.roles,
+  )
   const primaryRole = fields.role ?? normalizedRoles[0] ?? null
   const impersonator = toImpersonator(fields.impersonator)
+  const workosUser =
+    '_id' in fields.user ? fields.user : toWorkOSUser(fields.user)
 
   return {
     provider: WORKOS_AUTH_PROVIDER,
-    user: toWorkOSUser(fields.user),
+    user: workosUser,
+    workosUser,
+    workosUserId: workosUser.id,
     sessionId: fields.sessionId,
     organizationId: fields.organizationId ?? null,
     role: primaryRole,
@@ -145,15 +170,25 @@ function buildAuthContext(fields: {
   }
 }
 
+function isValidLocalUser(value: unknown): value is WorkOSLocalUser {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false
+  }
+  const id = (value as Record<string, unknown>)._id
+  return typeof id === 'string' && id.trim().length > 0
+}
+
 function mergeEnrichedContext(
   base: WorkOSAuthContext,
   enriched: Record<string, unknown>,
 ): WorkOSAuthContext {
-  // Core WorkOS identity and RBAC fields cannot be overwritten by `enrichContext`.
+  // Core WorkOS identity, resolved local principal, and RBAC fields cannot be overwritten by `enrichContext`.
   return {
     ...enriched,
     provider: base.provider,
     user: base.user,
+    workosUser: base.workosUser,
+    workosUserId: base.workosUserId,
     sessionId: base.sessionId,
     organizationId: base.organizationId,
     role: base.role,
@@ -165,11 +200,33 @@ function mergeEnrichedContext(
   }
 }
 
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+  return false
+}
+
+function validateNativeRedirectUri(uri: unknown): uri is string {
+  if (typeof uri !== 'string' || uri.length === 0) return false
+  if (uri !== uri.trim() || hasControlChar(uri) || /\s/.test(uri)) return false
+
+  try {
+    const parsed = new URL(uri)
+    return parsed.protocol.length > 1
+  } catch {
+    return false
+  }
+}
+
 function validatePluginOptions(options: WorkOSPluginOptions): {
   readonly routePrefix: string
   readonly defaultReturnTo: string
   readonly allowedOrigins: ReadonlySet<string>
   readonly revocationTtlMs: number
+  readonly nativeRedirectUris?: ReadonlySet<string>
+  readonly wsTicketTtlMs: number
 } {
   if (
     typeof options.cookiePassword !== 'string' ||
@@ -225,6 +282,42 @@ function validatePluginOptions(options: WorkOSPluginOptions): {
     }
   }
 
+  let nativeRedirectUris: ReadonlySet<string> | undefined
+  let wsTicketTtlMs = DEFAULT_WS_TICKET_TTL_MS
+
+  if (options.native !== undefined) {
+    if (
+      !Array.isArray(options.native.redirectUris) ||
+      options.native.redirectUris.length === 0
+    ) {
+      throw new Error(
+        'WorkOS native.redirectUris must be a non-empty allowlist of callback URIs',
+      )
+    }
+
+    const validatedRedirects = new Set<string>()
+    for (const uri of options.native.redirectUris) {
+      if (!validateNativeRedirectUri(uri)) {
+        throw new Error(`Invalid WorkOS native redirectUri: ${String(uri)}`)
+      }
+      validatedRedirects.add(uri)
+    }
+    nativeRedirectUris = validatedRedirects
+
+    if (options.native.wsTicketTtlMs !== undefined) {
+      wsTicketTtlMs = options.native.wsTicketTtlMs
+      if (
+        !Number.isFinite(wsTicketTtlMs) ||
+        wsTicketTtlMs < MIN_WS_TICKET_TTL_MS ||
+        wsTicketTtlMs > MAX_WS_TICKET_TTL_MS
+      ) {
+        throw new Error(
+          `WorkOS native.wsTicketTtlMs must be between ${MIN_WS_TICKET_TTL_MS} and ${MAX_WS_TICKET_TTL_MS} ms`,
+        )
+      }
+    }
+  }
+
   const allowedOrigins = new Set<string>(
     options.allowedOrigins && options.allowedOrigins.length > 0
       ? options.allowedOrigins
@@ -236,6 +329,8 @@ function validatePluginOptions(options: WorkOSPluginOptions): {
     defaultReturnTo,
     allowedOrigins,
     revocationTtlMs,
+    ...(nativeRedirectUris === undefined ? {} : { nativeRedirectUris }),
+    wsTicketTtlMs,
   }
 }
 
@@ -258,8 +353,58 @@ export function createWorkOSPlugin(options: WorkOSPluginOptions): WorkOSPlugin {
   const autoRefreshOnHttpRpc = options.autoRefreshOnHttpRpc ?? true
   const revocationStore =
     options.revocationStore ?? new InMemoryWorkOSRevocationStore({ now })
+  const wsTicketStore: WorkOSWebSocketTicketStore | undefined =
+    validated.nativeRedirectUris
+      ? (options.native?.wsTicketStore ??
+        new InMemoryWorkOSWebSocketTicketStore({ now }))
+      : undefined
 
   let attachedServer: Server | null = null
+  let clusterRevocation: WorkOSClusterRevocationHandle | null = null
+
+  /**
+   * Tracks authenticated WorkOS sockets by `workosUserId` so webhook eviction
+   * stays O(1) even when `resolveLocalUser` maps `ClientNode.userId` to a local ID.
+   */
+  const nodesByWorkosUserId = new Map<string, Set<ClientNode>>()
+  const nodeWorkosUserIds = new WeakMap<ClientNode, string>()
+  const nodesWithDisconnectCleanup = new WeakSet<ClientNode>()
+
+  const removeNodeFromWorkosIndex = (node: ClientNode): void => {
+    const existingWorkosUserId = nodeWorkosUserIds.get(node)
+    if (!existingWorkosUserId) return
+
+    const bucket = nodesByWorkosUserId.get(existingWorkosUserId)
+    if (bucket) {
+      bucket.delete(node)
+      if (bucket.size === 0) {
+        nodesByWorkosUserId.delete(existingWorkosUserId)
+      }
+    }
+    nodeWorkosUserIds.delete(node)
+  }
+
+  const indexNodeByWorkosUser = (node: ClientNode): void => {
+    removeNodeFromWorkosIndex(node)
+
+    const ctx = readWorkOSContextFromNode(node)
+    if (!ctx?.workosUserId) return
+
+    let bucket = nodesByWorkosUserId.get(ctx.workosUserId)
+    if (!bucket) {
+      bucket = new Set()
+      nodesByWorkosUserId.set(ctx.workosUserId, bucket)
+    }
+    bucket.add(node)
+    nodeWorkosUserIds.set(node, ctx.workosUserId)
+
+    if (!nodesWithDisconnectCleanup.has(node)) {
+      nodesWithDisconnectCleanup.add(node)
+      node.once(ServerEvents.DISCONNECT, () => {
+        removeNodeFromWorkosIndex(node)
+      })
+    }
+  }
 
   /**
    * Serializes concurrent refreshes for the same sealed cookie + target org
@@ -313,12 +458,26 @@ export function createWorkOSPlugin(options: WorkOSPluginOptions): WorkOSPlugin {
       }
     }
 
-    if (!options.enrichContext) return baseContext
+    let resolvedContext: WorkOSAuthContext = baseContext
+    if (options.resolveLocalUser) {
+      try {
+        const localUser = await options.resolveLocalUser(baseContext)
+        if (!isValidLocalUser(localUser)) return null
+        resolvedContext = {
+          ...baseContext,
+          user: localUser,
+        }
+      } catch {
+        return null
+      }
+    }
+
+    if (!options.enrichContext) return resolvedContext
 
     try {
-      const enriched = await options.enrichContext(baseContext)
+      const enriched = await options.enrichContext(resolvedContext)
       if (enriched === false) return null
-      return mergeEnrichedContext(baseContext, enriched)
+      return mergeEnrichedContext(resolvedContext, enriched)
     } catch {
       return null
     }
@@ -332,7 +491,7 @@ export function createWorkOSPlugin(options: WorkOSPluginOptions): WorkOSPlugin {
 
     try {
       const invalidatedAtMs = await revocationStore.getOrgMemberInvalidatedAt(
-        context.user.id,
+        context.workosUserId,
         context.organizationId,
       )
       if (invalidatedAtMs === null) return false
@@ -408,7 +567,7 @@ export function createWorkOSPlugin(options: WorkOSPluginOptions): WorkOSPlugin {
           if (baseContext.organizationId) {
             try {
               const invalidatedAt = await revocationStore.getOrgMemberInvalidatedAt(
-                baseContext.user.id,
+                baseContext.workosUserId,
                 baseContext.organizationId,
               )
               if (invalidatedAt !== null) {
@@ -607,18 +766,54 @@ export function createWorkOSPlugin(options: WorkOSPluginOptions): WorkOSPlugin {
       })
     }
 
-    // Fallback when accessToken does not expose `sid`: unseal the just-sealed cookie.
-    const resolved = await resolveSealedCookie(sealedSession, {
-      allowRefresh: false,
-    })
-    return resolved.context
+    // Fallback when accessToken does not expose `sid`: unseal the just-sealed cookie directly.
+    try {
+      const cookieSession = options.workos.userManagement.loadSealedSession({
+        sessionData: sealedSession,
+        cookiePassword: options.cookiePassword,
+      })
+      const authResult = await cookieSession.authenticate()
+      if (!authResult.authenticated) return null
+
+      return buildAuthContext({
+        user: authResult.user,
+        sessionId: authResult.sessionId,
+        ...(authResult.organizationId === undefined
+          ? {}
+          : { organizationId: authResult.organizationId }),
+        ...(authResult.role === undefined ? {} : { role: authResult.role }),
+        ...(authResult.roles === undefined ? {} : { roles: authResult.roles }),
+        ...(authResult.permissions === undefined
+          ? {}
+          : { permissions: authResult.permissions }),
+        ...(authResult.impersonator === undefined
+          ? {}
+          : { impersonator: authResult.impersonator }),
+      })
+    } catch {
+      return null
+    }
+  }
+
+  const collectCandidatesByUserId = (userId: string): ClientNode[] => {
+    if (!attachedServer) return []
+
+    const combined = new Set<ClientNode>()
+    const workosBucket = nodesByWorkosUserId.get(userId)
+    if (workosBucket) {
+      for (const node of workosBucket) combined.add(node)
+    }
+    for (const node of attachedServer.getClientsByUserId(userId)) {
+      combined.add(node)
+    }
+    return [...combined]
   }
 
   const evictSession = (sessionId: string, userId?: string): number => {
     if (!attachedServer || !sessionId) return 0
 
     const candidates = userId
-      ? [...attachedServer.getClientsByUserId(userId)]
+      ? collectCandidatesByUserId(userId)
       : [...attachedServer.allClients.values()]
 
     let count = 0
@@ -634,7 +829,26 @@ export function createWorkOSPlugin(options: WorkOSPluginOptions): WorkOSPlugin {
 
   const evictUser = (userId: string): number => {
     if (!attachedServer || !userId) return 0
-    return attachedServer.disconnectUser(userId)
+
+    const workosBucket = nodesByWorkosUserId.get(userId)
+    const closedNodes = new Set<ClientNode>()
+    let count = 0
+
+    if (workosBucket) {
+      for (const node of [...workosBucket]) {
+        closedNodes.add(node)
+        node.close()
+        count += 1
+      }
+    }
+
+    for (const node of [...attachedServer.getClientsByUserId(userId)]) {
+      if (closedNodes.has(node)) continue
+      node.close()
+      count += 1
+    }
+
+    return count
   }
 
   const evictOrganizationMember = (
@@ -643,7 +857,7 @@ export function createWorkOSPlugin(options: WorkOSPluginOptions): WorkOSPlugin {
   ): number => {
     if (!attachedServer || !userId || !organizationId) return 0
 
-    const candidates = [...attachedServer.getClientsByUserId(userId)]
+    const candidates = collectCandidatesByUserId(userId)
     let count = 0
 
     for (const node of candidates) {
@@ -657,6 +871,49 @@ export function createWorkOSPlugin(options: WorkOSPluginOptions): WorkOSPlugin {
     return count
   }
 
+  const resolveWsTicket = async (
+    ticket: string,
+  ): Promise<WorkOSAuthContext | false> => {
+    if (
+      !wsTicketStore ||
+      !VALID_WS_TICKET_PATTERN.test(ticket)
+    ) {
+      return false
+    }
+
+    let record: Awaited<ReturnType<WorkOSWebSocketTicketStore['consume']>>
+    try {
+      record = await wsTicketStore.consume(sha256Hex(ticket))
+    } catch {
+      return false
+    }
+
+    if (!record) return false
+
+    const baseContext = buildAuthContext({
+      user: record.workosUser,
+      sessionId: record.sessionId,
+      organizationId: record.organizationId,
+      role: record.role,
+      roles: record.roles,
+      permissions: record.permissions,
+      ...(record.impersonator === undefined
+        ? {}
+        : { impersonator: record.impersonator }),
+    })
+
+    if (await isSessionInDenylist(baseContext.sessionId)) {
+      return false
+    }
+
+    if (await isOrgMembershipStale(baseContext, record.issuedAtMs)) {
+      return false
+    }
+
+    const finalContext = await applyEnrichmentAndLiveRevocation(baseContext)
+    return finalContext ?? false
+  }
+
   const wsOptions: WorkOSPlugin['wsOptions'] = {
     allowQueryToken: false,
     // Read-only: NEVER calls `session.refresh()` during WebSocket upgrade because
@@ -666,6 +923,17 @@ export function createWorkOSPlugin(options: WorkOSPluginOptions): WorkOSPlugin {
         handshake.headers.cookie,
         cookieConfig.name,
       )
+      const ticket = handshake.query.ticket
+
+      // Never accept or arbitrate between conflicting credential transports.
+      if (sealedCookie && ticket !== undefined) {
+        return false
+      }
+
+      if (ticket !== undefined) {
+        return resolveWsTicket(ticket)
+      }
+
       const resolved = await resolveSealedCookie(sealedCookie, {
         allowRefresh: false,
       })
@@ -673,11 +941,73 @@ export function createWorkOSPlugin(options: WorkOSPluginOptions): WorkOSPlugin {
     },
   }
 
+  const resolveRequestSession = async (
+    req: { readonly headers: { readonly cookie?: string | readonly string[] } },
+    res?: { setHeader(name: string, value: string): void },
+    requestOptions?: WorkOSRequestSessionOptions,
+  ): Promise<WorkOSResolvedRequestSession> => {
+    const cookieHeader = req.headers.cookie
+    const rawCookieHeader =
+      typeof cookieHeader === 'string'
+        ? cookieHeader
+        : cookieHeader?.join('; ')
+    const sealedCookie = parseCookieValue(rawCookieHeader, cookieConfig.name)
+    const allowRefresh = requestOptions?.allowRefresh ?? false
+    const resolved = await resolveSealedCookie(sealedCookie, { allowRefresh })
+
+    let setCookieHeader: string | undefined
+    if (resolved.rotatedSealedSession) {
+      setCookieHeader = serializeSessionCookieHeader(
+        resolved.rotatedSealedSession,
+        cookieConfig,
+      )
+    } else if (resolved.shouldClearCookie && sealedCookie) {
+      setCookieHeader = clearSessionCookieHeader(cookieConfig)
+    }
+
+    if (setCookieHeader && res) {
+      res.setHeader('Set-Cookie', setCookieHeader)
+    }
+
+    return {
+      authenticated: resolved.authenticated && resolved.context !== null,
+      context: resolved.context,
+      publicSession: resolved.publicSession,
+      ...(setCookieHeader === undefined ? {} : { setCookieHeader }),
+    }
+  }
+
   const attach = (server: Server): void => {
     if (attachedServer !== null) {
       throw new Error('WorkOS plugin is already attached to a server')
     }
     attachedServer = server
+
+    server.on(ServerEvents.AUTHENTICATION, (node: ClientNode) => {
+      indexNodeByWorkosUser(node)
+    })
+
+    if (options.clusterRevocation) {
+      clusterRevocation = createWorkOSClusterRevocation(
+        options.clusterRevocation,
+        {
+          evictSession,
+          evictUser,
+          evictOrganizationMember,
+        },
+      )
+      void clusterRevocation.start()
+      server.once(ServerEvents.CLOSED, () => {
+        void clusterRevocation?.stop()
+      })
+    }
+
+    const notifyRevocation = async (
+      event: WorkOSRevocationEvent,
+    ): Promise<void> => {
+      await clusterRevocation?.publish(event)
+      await options.webhooks?.onRevocation?.(event)
+    }
 
     server.setAuth({
       async auth(this: ClientNode) {
@@ -734,15 +1064,28 @@ export function createWorkOSPlugin(options: WorkOSPluginOptions): WorkOSPlugin {
       revocationStore,
       revocationTtlMs: validated.revocationTtlMs,
       now,
+      ...(validated.nativeRedirectUris === undefined ||
+      wsTicketStore === undefined
+        ? {}
+        : {
+            nativeRedirectUris: validated.nativeRedirectUris,
+            wsTicketStore,
+            wsTicketTtlMs: validated.wsTicketTtlMs,
+          }),
       ...(options.onLogin === undefined ? {} : { onLogin: options.onLogin }),
       ...(options.resolveLoginOptions === undefined
         ? {}
         : { resolveLoginOptions: options.resolveLoginOptions }),
       ...(options.webhooks === undefined ? {} : { webhooks: options.webhooks }),
+      ...(options.webhooks?.onRevocation || options.clusterRevocation
+        ? { onRevocation: notifyRevocation }
+        : {}),
       recordMintedCookie,
       resolveHttpSession: resolveSealedCookie,
       refreshSealedSession: performSingleFlightRefresh,
       buildContextFromCodeExchange,
+      finalizeAuthContext: applyEnrichmentAndLiveRevocation,
+      toPublicSession,
       evictSession,
       evictUser,
       evictOrganizationMember,
@@ -752,6 +1095,8 @@ export function createWorkOSPlugin(options: WorkOSPluginOptions): WorkOSPlugin {
   return {
     wsOptions,
     attach,
+    resolveRequestSession,
+    isSessionRevoked: isSessionInDenylist,
     evictSession,
     evictUser,
     evictOrganizationMember,

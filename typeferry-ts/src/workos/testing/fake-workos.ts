@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 
 import type {
   WorkOSAuthenticateWithCodeOptions,
@@ -69,6 +69,7 @@ export interface FakeWorkOSController {
   issueAuthCode(input: {
     readonly userId: string
     readonly organizationId?: string
+    readonly codeChallenge?: string
   }): string
   expireAccessToken(sessionId: string): void
   revokeSession(sessionId: string): void
@@ -101,6 +102,7 @@ interface StoredMembership {
 interface StoredAuthCode {
   readonly userId: string
   readonly organizationId?: string
+  readonly codeChallenge?: string
   used: boolean
 }
 
@@ -353,6 +355,15 @@ export function createFakeWorkOS(
         if (authOptions.screenHint) {
           url.searchParams.set('screen_hint', authOptions.screenHint)
         }
+        if (authOptions.codeChallenge) {
+          url.searchParams.set('code_challenge', authOptions.codeChallenge)
+        }
+        if (authOptions.codeChallengeMethod) {
+          url.searchParams.set(
+            'code_challenge_method',
+            authOptions.codeChallengeMethod,
+          )
+        }
 
         return url.toString()
       },
@@ -364,6 +375,17 @@ export function createFakeWorkOS(
 
         if (!record || record.used) {
           throw new Error('Invalid or already-used authorization code')
+        }
+        if (record.codeChallenge) {
+          if (!authOptions.codeVerifier) {
+            throw new Error('Missing PKCE codeVerifier')
+          }
+          const computedChallenge = createHash('sha256')
+            .update(authOptions.codeVerifier, 'utf8')
+            .digest('base64url')
+          if (computedChallenge !== record.codeChallenge) {
+            throw new Error('Invalid PKCE codeVerifier')
+          }
         }
         record.used = true
 
@@ -766,6 +788,9 @@ export function createFakeWorkOS(
         ...(input.organizationId === undefined
           ? {}
           : { organizationId: input.organizationId }),
+        ...(input.codeChallenge === undefined
+          ? {}
+          : { codeChallenge: input.codeChallenge }),
         used: false,
       })
       return code
