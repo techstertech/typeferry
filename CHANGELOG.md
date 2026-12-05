@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-05
+
+- chore(release): prepare TypeScript 0.21.0 GitHub Release
+- feat(workos): add local principal resolution (`resolveLocalUser`), native iOS/Capacitor PKCE + single-use WebSocket handshake tickets, built-in Redis revocation/ticket stores + cluster pub/sub eviction, and public HTTP session helpers (`resolveRequestSession`, `isSessionRevoked`)
+
 ## 2026-12-04
 
 - chore(release): prepare TypeScript 0.20.0 GitHub Release

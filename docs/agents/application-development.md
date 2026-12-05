@@ -12,7 +12,7 @@ React and MongoDB application. It is executable reference code, not framework
 source to import. For an existing application, install the verified release tarball:
 
 ```sh
-npm install https://github.com/techstertech/typeferry/releases/download/v0.20.0/typeferry-0.20.0.tgz
+npm install https://github.com/techstertech/typeferry/releases/download/v0.21.0/typeferry-0.21.0.tgz
 ```
 
 Before editing, inspect the application's `package.json`, nearest `AGENTS.md`,
