@@ -187,6 +187,77 @@ jobs:
           go test -run='^$' -fuzz='^FuzzRefreshTokenCookie$' -fuzztime="$duration" ./auth
           go test -run='^$' -fuzz='^FuzzHandleMalformedHTTPRequests$' -fuzztime="$duration" ./httptransport
 
+  fuzz-multi-runtime:
+    name: Multi-Runtime Differential & Parser Fuzzing
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24.19.0
+          cache: npm
+          cache-dependency-path: typeferry-ts/package-lock.json
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: typeferry-go/go.mod
+          cache-dependency-path: typeferry-go/go.mod
+
+      - name: Setup Python environment
+        working-directory: typeferry-py
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --require-hashes --no-deps -r requirements-ci.txt
+          printf '%s\n' "$PWD/src" > "$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')/typeferry.pth"
+
+      - name: Verify toolchain and install-script allowlist
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(node --version)" = "v24.19.0"
+          test "$(npm --version)" = "11.17.0"
+          node scripts/verify-install-scripts.mjs typeferry-ts
+
+      - name: Install TypeScript dependencies
+        working-directory: typeferry-ts
+        run: npm ci
+        timeout-minutes: 10
+
+      - name: Run TypeScript parser and fuzzer self-tests
+        working-directory: typeferry-ts
+        run: npm run test:unit -- src/ejson/ejson-fuzz.unit.spec.ts src/test/conformance/differential-fuzzer.unit.spec.ts
+
+      - name: Run Python parser fuzz tests
+        working-directory: typeferry-py
+        run: .venv/bin/python -m pytest tests/unit/test_ejson_fuzz.py -q
+
+      - name: Run multi-runtime stateful differential fuzz sweep
+        working-directory: typeferry-ts
+        shell: bash
+        env:
+          TYPEFERRY_CONFORMANCE_TARGET: all
+          TYPEFERRY_FUZZ_STEPS: "60"
+        run: |
+          set -euo pipefail
+          day_seed="$(date -u +%Y%j)"
+          seeds="101,202,303,404,505"
+          for offset in 0 1 2 3 4 5 6 7 8 9; do
+            seeds="${seeds},$((day_seed * 100 + offset))"
+          done
+          echo "Running differential fuzz sweep: TYPEFERRY_FUZZ_SEEDS=${seeds} TYPEFERRY_FUZZ_STEPS=${TYPEFERRY_FUZZ_STEPS}"
+          TYPEFERRY_FUZZ_SEEDS="$seeds" npm run test:integration -- src/test/conformance/differential-fuzzer.integration.spec.ts
+
   semgrep:
     name: Custom Security Invariants (Semgrep)
     runs-on: ubuntu-24.04

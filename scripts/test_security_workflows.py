@@ -91,9 +91,18 @@ def test_security_and_scorecard_workflows_cover_tier1_controls() -> None:
         "osv-scanner",
         "scheduled-audits",
         "fuzz-go",
+        "fuzz-multi-runtime",
         "semgrep",
         "assurance-matrix",
     } <= set(security_jobs)
+
+    fuzz_multi_runtime = security_jobs["fuzz-multi-runtime"]
+    assert isinstance(fuzz_multi_runtime, dict)
+    assert fuzz_multi_runtime.get("permissions") == {"contents": "read"}
+    assert (
+        fuzz_multi_runtime.get("if")
+        == "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
+    )
 
     semgrep_rules = _load_yaml(ROOT / ".semgrep" / "typeferry-invariants.yml")
     rules = semgrep_rules.get("rules")
