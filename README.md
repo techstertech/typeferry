@@ -12,6 +12,7 @@
 [![Security](https://github.com/techstertech/typeferry/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/techstertech/typeferry/actions/workflows/security.yml)
 [![CodeQL](https://github.com/techstertech/typeferry/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/techstertech/typeferry/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/techstertech/typeferry/badge)](https://scorecard.dev/viewer/?uri=github.com/techstertech/typeferry)
+[![BOMShield](https://bomshield.org/api/badge/gh/techstertech/typeferry.svg)](https://bomshield.org/gh/techstertech/typeferry)
 [![License](https://img.shields.io/github/license/techstertech/typeferry)](LICENSE)
 
 **One server contract for typed RPC, real-time events, live data, and full-stack TypeScript delivery — with zero codegen.**
@@ -308,6 +309,12 @@ Follow the [quickstart](docs/getting-started.md) to trace a call end to end and 
 
 ---
 
+## Built with TypeFerry
+
+- **[BOMShield](https://bomshield.org)** — real-time supply-chain verification built with TypeFerry `v0.21.0`, SQLite WAL live queries, and WorkOS AuthKit BFF ([live TypeFerry report](https://bomshield.org/gh/techstertech/typeferry)).
+
+---
+
 ## One wire protocol, polyglot servers, and declarative conformance
 
 When a backend service outgrows Node.js or integrates with existing Go or Python systems, TypeFerry's wire boundary is governed by a language-neutral specification ([`PROTOCOL.md`](PROTOCOL.md)) and verified by [`TFTest IR v1`](docs/conformance/README.md) — a schema-validated suite of declarative JSON unit tables and real-socket loopback HTTP, WebSocket, and Redis protocol scenarios executed identically against every server implementation.
@@ -332,6 +339,8 @@ gh attestation verify typeferry-0.21.0.tgz \
   --repo techstertech/typeferry \
   --predicate-type https://spdx.dev/Document
 ```
+
+Live dependency, advisory, and SLSA provenance status is tracked on [BOMShield](https://bomshield.org/gh/techstertech/typeferry) ([Markdown brief for AI agents](https://bomshield.org/api/agent/gh/techstertech/typeferry.md)).
 
 See [`RELEASING.md`](RELEASING.md) for checksums, offline bundle verification, and release history.
 
