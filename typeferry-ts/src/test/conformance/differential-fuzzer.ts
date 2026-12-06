@@ -616,7 +616,12 @@ class FuzzSocket {
     const deadline = Date.now() + timeoutMs
 
     while (true) {
-      const remaining = Math.max(50, deadline - Date.now())
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) {
+        throw new Error(
+          `Slot ${this.slot} timed out after ${timeoutMs}ms waiting for RPC ${rpcId}`,
+        )
+      }
       const frame = await this.nextFrame(remaining)
       if (frame.t === 'rpc:res' && frame.id === rpcId) {
         return { response: frame, events }

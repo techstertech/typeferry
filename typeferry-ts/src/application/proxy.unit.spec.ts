@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   findDevelopmentProxyRoute,
+  formatRawHttpHead,
   isTypeFerryWebSocketUpgradePath,
   rewriteProxyHeaders,
 } from "./proxy";
@@ -107,5 +108,48 @@ describe("TypeFerry development proxy", () => {
     expect(isTypeFerryWebSocketUpgradePath("/typeferry-ws-extra")).toBe(false);
     expect(isTypeFerryWebSocketUpgradePath("/typeferry-ws/nested")).toBe(false);
     expect(isTypeFerryWebSocketUpgradePath(undefined)).toBe(false);
+  });
+
+  it("strips CRLF injections across consecutive headers and response lines cleanly", () => {
+    const head = formatRawHttpHead(
+      "1.1\r\nX-Injected-Version: 1",
+      502,
+      "Bad\r\nGateway\nNow",
+      [
+        "X-Long-Bad-Header\r\n",
+        "ok",
+        "X-Bad\r\n",
+        "ok",
+        "X-First",
+        "0123456789\r\ninjected",
+        "X-Second",
+        "a\nb",
+        "X-Safe",
+        "kept",
+        "Transfer-Encoding",
+        "chunked",
+        "Connection",
+        "keep-alive",
+      ],
+      {
+        stripHeaders: new Set(["transfer-encoding", "connection"]),
+        forceClose: true,
+      },
+    );
+
+    expect(head).toBe(
+      [
+        "HTTP/1.1X-Injected-Version: 1 502 BadGatewayNow",
+        "X-Safe: kept",
+        "Connection: close",
+        "",
+        "",
+      ].join("\r\n"),
+    );
+    expect(head).not.toContain("X-Long-Bad-Header");
+    expect(head).not.toContain("X-Bad");
+    expect(head).not.toContain("X-First");
+    expect(head).not.toContain("X-Second");
+    expect(head).not.toContain("Transfer-Encoding");
   });
 });

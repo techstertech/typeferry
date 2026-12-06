@@ -15,7 +15,8 @@ import type { ResolvedDevelopmentProxyRoute } from "./config";
 const COOKIE_DOMAIN_ATTRIBUTE_PATTERN = /;\s*Domain=[^;]*/giu;
 const COOKIE_PATH_ATTRIBUTE_PATTERN = /;\s*Path=[^;]*/iu;
 const COOKIE_SECURE_ATTRIBUTE_PATTERN = /;\s*Secure(?=;|$)/giu;
-const HEADER_CRLF_PATTERN = /[\r\n]/gu;
+const HEADER_CRLF_PATTERN = /[\r\n]/u;
+const HEADER_CRLF_STRIP_PATTERN = /[\r\n]/gu;
 const NON_101_STRIP_HEADERS = new Set(["transfer-encoding", "connection"]);
 
 const LOOPBACK_BACKEND_HOST = "127.0.0.1";
@@ -144,7 +145,7 @@ export function rewriteProxyHeaders(
   return headers;
 }
 
-function formatRawHttpHead(
+export function formatRawHttpHead(
   httpVersion: string,
   statusCode: number,
   statusMessage: string,
@@ -154,8 +155,14 @@ function formatRawHttpHead(
     readonly forceClose?: boolean;
   },
 ): string {
-  const safeVersion = (httpVersion || "1.1").replace(HEADER_CRLF_PATTERN, "");
-  const safeStatus = String(statusMessage).replace(HEADER_CRLF_PATTERN, "");
+  const safeVersion = (httpVersion || "1.1").replace(
+    HEADER_CRLF_STRIP_PATTERN,
+    "",
+  );
+  const safeStatus = String(statusMessage).replace(
+    HEADER_CRLF_STRIP_PATTERN,
+    "",
+  );
   const lines = [`HTTP/${safeVersion} ${statusCode} ${safeStatus}`];
 
   for (let index = 0; index + 1 < rawHeaders.length; index += 2) {
