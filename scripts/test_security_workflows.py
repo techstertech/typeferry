@@ -92,6 +92,7 @@ def test_security_and_scorecard_workflows_cover_tier1_controls() -> None:
         "scheduled-audits",
         "fuzz-go",
         "semgrep",
+        "assurance-matrix",
     } <= set(security_jobs)
 
     semgrep_rules = _load_yaml(ROOT / ".semgrep" / "typeferry-invariants.yml")

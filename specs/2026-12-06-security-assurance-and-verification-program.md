@@ -21,6 +21,8 @@ implementation:
   commits:
     - a0bf981
     - 3e6fe2a
+    - 8ce799e
+    - e8303e3
   pull-request:
 ---
 
@@ -357,9 +359,9 @@ Slice 1: Post-Hardening Audit              Slice 2: Threat Model & Assurance Mat
 - [x] Land root-cause fixes, adversarial regression tests, and `.semgrep/typeferry-invariants.yml` updates.
 
 ### Slice 2 — Threat Model & Assurance Matrix
-- [ ] Author `docs/security/threat-model.md`.
-- [ ] Author `docs/security/assurance-matrix.md`.
-- [ ] Implement `scripts/verify-security-assurance-matrix.py` and `scripts/test_security_assurance_matrix.py`, wire into CI, and link from `SECURITY.md`, `README.md`, and `docs/agents/README.md`.
+- [x] Author `docs/security/threat-model.md`.
+- [x] Author `docs/security/assurance-matrix.md`.
+- [x] Implement `scripts/verify-security-assurance-matrix.py` and `scripts/test_security_assurance_matrix.py`, wire into CI, and link from `SECURITY.md`, `README.md`, and `docs/agents/README.md`.
 
 ### Slice 3 — Stateful Cross-Runtime Differential Fuzzer
 - [ ] Implement seeded generator, action executor, and three oracles in `typeferry-ts/src/test/conformance/differential-fuzzer.ts`.
@@ -401,6 +403,16 @@ Slice 1: Post-Hardening Audit              Slice 2: Threat Model & Assurance Mat
 - **Disclosed pre-existing unrelated drift:**
   - `scripts/test_github_actions_ci.py::test_workflow_is_github_native` and `scripts/test_release_workflow.py::test_release_workflow_publishes_verified_github_tarball` failed because those older tests still assert `# v6` on `actions/checkout` while `.github/workflows/{ci,release}.yml` already use `# v7.0.1` (outside Slice 1 scope).
 
-### Slices 2–4
+### Slice 2 — Threat Model & Assurance Matrix (Passed on 2026-12-06)
+
+- **Acceptance criteria:**
+  - `S2-A1`: **Passed.** `docs/security/threat-model.md` defines all 7 trust boundaries, 5 attacker classes, framework guarantees, and host-application responsibilities (`e8303e3`).
+  - `S2-A2`: **Passed.** `docs/security/assurance-matrix.md` maps `TF-SEC-001` through `TF-SEC-018` across core protocol, plugins, client origins, Semgrep invariants, Go fuzz targets, and CI/supply-chain controls.
+  - `S2-A3`: **Passed.** `scripts/verify-security-assurance-matrix.py` passes across all 18 invariants, enforces completeness over `.semgrep/typeferry-invariants.yml` and `docs/conformance/specs/protocol/security/*.ir.json`, and is wired as the SHA-pinned `assurance-matrix` job in `.github/workflows/security.yml`.
+- **Executed checks:**
+  - `python3 scripts/verify-security-assurance-matrix.py`: verified 18 security invariants cleanly.
+  - `typeferry-py/.venv/bin/python -m pytest scripts/test_security_assurance_matrix.py scripts/test_security_workflows.py -q`: 6 passed (unit tests for positive verification, synthetic failure-injection drift checks, and workflow SHA/permission/job validation).
+
+### Slices 3–4
 
 Pending execution.

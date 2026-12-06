@@ -56,3 +56,11 @@ gh attestation verify typeferry-<version>.tgz \
   --repo techstertech/typeferry \
   --predicate-type https://spdx.dev/Document
 ```
+
+## Threat Model and Assurance Matrix
+
+TypeFerry's trust boundaries, shared framework/host responsibilities, and
+mapping from security invariants to executable CI and conformance proofs live in:
+
+- [Threat Model](docs/security/threat-model.md)
+- [Security Assurance Matrix](docs/security/assurance-matrix.md)
