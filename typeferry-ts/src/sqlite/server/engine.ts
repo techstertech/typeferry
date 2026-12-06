@@ -430,19 +430,31 @@ export class SqliteLiveEngine {
 
     const resyncKey = `${request.subscriptionId}:${request.staleGeneration}`
     const cached = this.resyncSnapshots.get(node)?.get(resyncKey)
-    if (cached) {
-      return cached
-    }
 
-    if (previous.generation !== request.staleGeneration && !previous.stale) {
+    if (!cached && previous.generation !== request.staleGeneration && !previous.stale) {
       throw new Error('SQLite live subscription generation is current.')
     }
 
-    const scope = await previous.publication.authorize(
-      { client: node, signal: previous.authorization.signal },
-      previous.args,
-    )
-    this.assertActive(node, previous.authorization)
+    let scope: unknown
+    try {
+      scope = await previous.publication.authorize(
+        { client: node, signal: previous.authorization.signal },
+        previous.args,
+      )
+      this.assertActive(node, previous.authorization)
+    } catch (error) {
+      this.stopSubscription(previous)
+      nodeSubscriptions?.delete(previous.id)
+      if (nodeSubscriptions?.size === 0) {
+        this.subscriptions.delete(node)
+      }
+      this.resyncSnapshots.delete(node)
+      throw error
+    }
+
+    if (cached) {
+      return cached
+    }
 
     previous.observer.stop()
     if (previous.pressureTimer) {
@@ -551,6 +563,17 @@ export class SqliteLiveEngine {
     delta: SqliteLiveDelta,
   ): void {
     if (subscription.stale || this.closed) {
+      return
+    }
+
+    if (subscription.publication.protected && !subscription.node.authenticated) {
+      this.stopSubscription(subscription)
+      const nodeSubscriptions = this.subscriptions.get(subscription.node)
+      nodeSubscriptions?.delete(subscription.id)
+      if (nodeSubscriptions?.size === 0) {
+        this.subscriptions.delete(subscription.node)
+      }
+      this.resyncSnapshots.delete(subscription.node)
       return
     }
 

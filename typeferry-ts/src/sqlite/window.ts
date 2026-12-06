@@ -77,13 +77,14 @@ export function applySqliteLiveWindowSplice<TRow extends SqliteLiveRow>(
     return null
   }
 
-  const nextRows = [...previous]
-  nextRows.splice(operation.index, operation.deleteCount, ...operation.rows)
+  const nextRows = previous
+    .slice(0, operation.index)
+    .concat(operation.rows, previous.slice(operation.index + operation.deleteCount))
 
   const seenIdentities = new Set<string>()
 
   for (const row of nextRows) {
-    if (!isValidSqliteLiveId(row.id)) {
+    if (!row || typeof row !== 'object' || !isValidSqliteLiveId(row.id)) {
       return null
     }
 

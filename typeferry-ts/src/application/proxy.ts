@@ -14,8 +14,9 @@ import type { ResolvedDevelopmentProxyRoute } from "./config";
 
 const COOKIE_DOMAIN_ATTRIBUTE_PATTERN = /;\s*Domain=[^;]*/giu;
 const COOKIE_PATH_ATTRIBUTE_PATTERN = /;\s*Path=[^;]*/iu;
-const COOKIE_SECURE_ATTRIBUTE_PATTERN = /;\s*Secure/giu;
-const HEADER_CRLF_PATTERN = /[\r\n]/u;
+const COOKIE_SECURE_ATTRIBUTE_PATTERN = /;\s*Secure(?=;|$)/giu;
+const HEADER_CRLF_PATTERN = /[\r\n]/gu;
+const NON_101_STRIP_HEADERS = new Set(["transfer-encoding", "connection"]);
 
 const LOOPBACK_BACKEND_HOST = "127.0.0.1";
 const WEBSOCKET_PROXY_BAD_GATEWAY_RESPONSE =
@@ -148,8 +149,14 @@ function formatRawHttpHead(
   statusCode: number,
   statusMessage: string,
   rawHeaders: readonly string[],
+  options?: {
+    readonly stripHeaders?: ReadonlySet<string>;
+    readonly forceClose?: boolean;
+  },
 ): string {
-  const lines = [`HTTP/${httpVersion || "1.1"} ${statusCode} ${statusMessage}`];
+  const safeVersion = (httpVersion || "1.1").replace(HEADER_CRLF_PATTERN, "");
+  const safeStatus = String(statusMessage).replace(HEADER_CRLF_PATTERN, "");
+  const lines = [`HTTP/${safeVersion} ${statusCode} ${safeStatus}`];
 
   for (let index = 0; index + 1 < rawHeaders.length; index += 2) {
     const name = rawHeaders[index];
@@ -159,12 +166,17 @@ function formatRawHttpHead(
       name === undefined ||
       value === undefined ||
       HEADER_CRLF_PATTERN.test(name) ||
-      HEADER_CRLF_PATTERN.test(value)
+      HEADER_CRLF_PATTERN.test(value) ||
+      options?.stripHeaders?.has(name.toLowerCase())
     ) {
       continue;
     }
 
     lines.push(`${name}: ${value}`);
+  }
+
+  if (options?.forceClose) {
+    lines.push("Connection: close");
   }
 
   return `${lines.join("\r\n")}\r\n\r\n`;
@@ -269,6 +281,10 @@ function proxyWebSocketUpgrade(
       proxyResponse.statusCode ?? 502,
       proxyResponse.statusMessage || "Bad Gateway",
       proxyResponse.rawHeaders,
+      {
+        stripHeaders: NON_101_STRIP_HEADERS,
+        forceClose: true,
+      },
     );
 
     clientSocket.write(statusLineAndHeaders);

@@ -375,4 +375,162 @@ describe('SqliteLiveEngine registration, security, and backpressure', () => {
       ),
     ).rejects.toThrow('closed')
   })
+
+  it('re-authorizes cached resyncs, stops revoked observers on resync failure, and drops deltas when unauthenticated', async () => {
+    const server = createServerInstance()
+    servers.push(server)
+
+    let allowUser1 = true
+    const authPub = defineSqliteLivePublication(todosPublicationDescriptor, {
+      tables: ['todos'],
+      args: z.object({ ownerId: z.string() }),
+      authorize: ({ client }, args) => {
+        if (!allowUser1 || client.userId !== args.ownerId) {
+          throw new Error('forbidden owner')
+        }
+        return { ownerId: args.ownerId }
+      },
+      query: (db, scope) =>
+        db
+          .prepare('SELECT id, owner_id AS ownerId, title FROM todos WHERE owner_id = ?')
+          .all(scope.ownerId) as unknown as readonly TodoRow[],
+    })
+
+    const sqlite = createTypeFerrySqlite({
+      path: ':memory:',
+      schema: 'CREATE TABLE todos (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, title TEXT NOT NULL) STRICT;',
+      server,
+      live: {
+        publications: [authPub],
+      },
+    })
+    handles.push(sqlite)
+
+    const subscribeMethod = server.methods.get(SQLITE_LIVE_SUBSCRIBE_METHOD)!
+    const resyncMethod = server.methods.get(SQLITE_LIVE_RESYNC_METHOD)!
+    const sentFrames: Record<string, unknown>[] = []
+    const node = new ClientNode(
+      server,
+      createTestSocket({
+        onSend: raw => {
+          sentFrames.push(Presentation.decode<Record<string, unknown>>(raw))
+        },
+      }),
+    )
+    node.authenticated = true
+    node.setContext({ user: { _id: 'u-1' } })
+
+    const snapshot = (await subscribeMethod.exec(
+      {
+        subscriptionId: 'sub-reauth',
+        publication: 'todos.mine',
+        args: { ownerId: 'u-1' },
+      },
+      node,
+    )) as { readonly generation: string }
+
+    // First resync populates resyncSnapshots cache for `sub-reauth:${snapshot.generation}`.
+    await resyncMethod.exec(
+      {
+        subscriptionId: 'sub-reauth',
+        staleGeneration: snapshot.generation,
+      },
+      node,
+    )
+
+    // Revoke authorization and call resync again with the same key; cached snapshot must NOT bypass authorize().
+    allowUser1 = false
+    await expect(
+      resyncMethod.exec(
+        {
+          subscriptionId: 'sub-reauth',
+          staleGeneration: snapshot.generation,
+        },
+        node,
+      ),
+    ).rejects.toThrow('forbidden owner')
+
+    // Subsequent DB writes must NOT emit deltas to the stopped subscription.
+    const countAfterDenial = sentFrames.length
+    sqlite.transaction(db => {
+      db.prepare('INSERT INTO todos (id, owner_id, title) VALUES (?, ?, ?)').run(
+        't-denied',
+        'u-1',
+        'Should not deliver',
+      )
+    })
+    expect(sentFrames.length).toBe(countAfterDenial)
+
+    // Defense-in-depth in deliver(): if node.authenticated becomes false without LOGOUT/DISCONNECTION, drop delta and stop.
+    allowUser1 = true
+    await subscribeMethod.exec(
+      {
+        subscriptionId: 'sub-unauth-deliver',
+        publication: 'todos.mine',
+        args: { ownerId: 'u-1' },
+      },
+      node,
+    )
+
+    const beforeDrop = sentFrames.length
+    node.isAuthenticated = false
+    sqlite.transaction(db => {
+      db.prepare('INSERT INTO todos (id, owner_id, title) VALUES (?, ?, ?)').run(
+        't-unauth',
+        'u-1',
+        'Dropped delta',
+      )
+    })
+    expect(sentFrames.length).toBe(beforeDrop)
+  })
+
+  it('keeps __proto__ SQLite column aliases safe from Object.prototype pollution', async () => {
+    const server = createServerInstance()
+    servers.push(server)
+
+    const protoPub = defineSqliteLivePublication(publicTodosDescriptor, {
+      tables: ['todos'],
+      args: z.object({}),
+      protected: false,
+      authorize: () => null,
+      query: db =>
+        db
+          .prepare('SELECT id, owner_id AS ownerId, title, title AS "__proto__" FROM todos')
+          .all() as unknown as readonly TodoRow[],
+    })
+
+    const sqlite = createTypeFerrySqlite({
+      path: ':memory:',
+      schema: 'CREATE TABLE todos (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, title TEXT NOT NULL) STRICT;',
+      server,
+      live: {
+        publications: [protoPub],
+      },
+    })
+    handles.push(sqlite)
+
+    sqlite.transaction(db => {
+      db.prepare('INSERT INTO todos (id, owner_id, title) VALUES (?, ?, ?)').run(
+        't-proto',
+        'u-1',
+        'Safe',
+      )
+    })
+
+    const subscribeMethod = server.methods.get(SQLITE_LIVE_SUBSCRIBE_METHOD)!
+    const node = new ClientNode(server, createTestSocket())
+    const snapshot = (await subscribeMethod.exec(
+      {
+        subscriptionId: 'sub-proto',
+        publication: 'todos.public',
+        args: {},
+      },
+      node,
+    )) as { readonly rows: readonly Record<string, unknown>[] }
+
+    expect(snapshot.rows).toHaveLength(1)
+    expect(Object.isFrozen(snapshot.rows[0])).toBe(true)
+    expect(Object.getPrototypeOf(snapshot.rows[0])).toBe(Object.prototype)
+    expect(({} as { polluted?: unknown }).polluted).toBeUndefined()
+  })
 })

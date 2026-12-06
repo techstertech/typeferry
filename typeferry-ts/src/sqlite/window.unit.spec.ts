@@ -116,5 +116,23 @@ describe('SQLite live identity and ordered window splices', () => {
         rows: [{ id: '' as SqliteLiveId, rank: 99, title: 'Empty ID' }],
       }),
     ).toBeNull()
+
+    expect(
+      applySqliteLiveWindowSplice(previous, {
+        type: 'window-splice',
+        index: 1,
+        deleteCount: 0,
+        rows: [null as unknown as TaskRow],
+      }),
+    ).toBeNull()
+
+    expect(
+      applySqliteLiveWindowSplice(previous, {
+        type: 'window-splice',
+        index: 1,
+        deleteCount: 0,
+        rows: ['not-an-object' as unknown as TaskRow],
+      }),
+    ).toBeNull()
   })
 })

@@ -85,10 +85,14 @@ describe("TypeFerry development proxy", () => {
       rewriteProxyHeaders({
         "set-cookie": [
           "session=value; Domain=localhost; Path=/__h; Secure; HttpOnly",
+          "token=value; Path=/__h; SecureToken=abc; Secure",
         ],
       }),
     ).toEqual({
-      "set-cookie": ["session=value; Path=/; HttpOnly"],
+      "set-cookie": [
+        "session=value; Path=/; HttpOnly",
+        "token=value; Path=/; SecureToken=abc",
+      ],
     });
   });
 

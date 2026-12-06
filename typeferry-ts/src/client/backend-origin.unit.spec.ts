@@ -242,6 +242,31 @@ describe('browser default origin detection', () => {
     })
 
     expect(resolveDefaultBrowserBackend()).toBeUndefined()
+
+    stubBrowserLocation({
+      protocol: 'https:',
+      origin: 'null',
+    })
+
+    expect(resolveDefaultBrowserBackend()).toBeUndefined()
+  })
+
+  it('rejects dangerous schemes and never echoes embedded credentials in errors', () => {
+    for (const bad of [
+      'javascript:alert(1)',
+      'data:text/html,hi',
+      'file:///etc/passwd',
+      'https://user:super-secret-pass@example.test',
+    ]) {
+      let caught: Error | undefined
+      try {
+        resolveBackendOrigins(bad)
+      } catch (error) {
+        caught = error as Error
+      }
+      expect(caught, bad).toBeInstanceOf(Error)
+      expect(caught?.message).not.toContain('super-secret-pass')
+    }
   })
 
   it('preserves explicit host, port, secure, or httpPort options over browser origin', () => {

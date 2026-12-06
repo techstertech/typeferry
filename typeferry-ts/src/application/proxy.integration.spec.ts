@@ -242,3 +242,66 @@ it('relays backend WebSocket rejections and returns 502 when the backend is unav
     await restrictedBackend.close();
   }
 });
+
+it('strips transfer-encoding and relays valid framing for chunked non-101 upgrade rejections', async () => {
+  const { development } = resolveApplicationConfig('/workspace/application');
+  const chunkedBackend = createHttpServer((_req, res) => {
+    res.writeHead(403, 'Forbidden', {
+      'Content-Type': 'text/plain',
+      'Transfer-Encoding': 'chunked',
+    });
+    res.write('denied');
+    res.end();
+  });
+  const backendPort = await listen(chunkedBackend);
+
+  const vite = await createViteServer({
+    configFile: false,
+    appType: 'custom',
+    server: {
+      host: '127.0.0.1',
+      port: 0,
+      hmr: false,
+    },
+    plugins: [
+      createTypeFerryDevProxy(backendPort, development.proxyRoutes),
+    ],
+  });
+  await vite.listen();
+
+  const viteAddress = vite.httpServer?.address();
+  if (!viteAddress || typeof viteAddress === 'string') {
+    throw new Error('Missing Vite listener address');
+  }
+
+  try {
+    const result = await new Promise<{ status: number; transferEncoding?: string; body: string }>((resolve, reject) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${viteAddress.port}/typeferry-ws`);
+      ws.once('unexpected-response', (_req, res) => {
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', chunk => { body += chunk; });
+        res.once('end', () => {
+          const transferEncoding = res.headers['transfer-encoding'];
+          resolve({
+            status: res.statusCode ?? 0,
+            ...(transferEncoding === undefined ? {} : { transferEncoding }),
+            body,
+          });
+        });
+      });
+      ws.once('error', () => undefined);
+      ws.once('open', () => {
+        ws.close();
+        reject(new Error('Expected 403 rejection'));
+      });
+    });
+
+    expect(result.status).toBe(403);
+    expect(result.transferEncoding).toBeUndefined();
+    expect(result.body).toBe('denied');
+  } finally {
+    await vite.close();
+    await close(chunkedBackend);
+  }
+});
