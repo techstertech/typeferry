@@ -64,3 +64,5 @@ mapping from security invariants to executable CI and conformance proofs live in
 
 - [Threat Model](docs/security/threat-model.md)
 - [Security Assurance Matrix](docs/security/assurance-matrix.md)
+- [Third-Party Audit Readiness Brief](docs/security/audit-readiness.md)
+- [Isolated Reference-App DAST Harness Runbook](docs/runbooks/security-dast-harness.md)

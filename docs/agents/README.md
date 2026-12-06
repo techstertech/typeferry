@@ -34,7 +34,7 @@ When two sources at the same level disagree, stop and surface the conflict inste
 | Verify release readiness | [Release-verification runbook](../runbooks/release-verification.md), [`RELEASING.md`](../../RELEASING.md) | Build and package inspection |
 | Change auth defaults | [`PROTOCOL.md`](../../PROTOCOL.md), protocol runbook, relevant architecture page | Auth unit/integration and cross-language fixtures |
 | Change shared fixtures | [Conformance documentation](../conformance/README.md), protocol runbook | All implementations consuming the fixture |
-| Review security boundaries or proofs | [Threat model](../security/threat-model.md), [Assurance matrix](../security/assurance-matrix.md) | `python3 scripts/verify-security-assurance-matrix.py` |
+| Review security boundaries or proofs | [Threat model](../security/threat-model.md), [Assurance matrix](../security/assurance-matrix.md), [Audit readiness](../security/audit-readiness.md), [DAST harness runbook](../runbooks/security-dast-harness.md) | `python3 scripts/verify-security-assurance-matrix.py` |
 
 ## Document roles
 

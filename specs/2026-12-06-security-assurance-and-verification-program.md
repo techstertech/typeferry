@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: shipped
 project: typeferry
 project-root: /Users/leonardo/Repositories/typeferry
 created: 2026-12-06
@@ -25,6 +25,8 @@ implementation:
     - e8303e3
     - a59ab3d
     - e3856ce
+    - 1dc0e14
+    - 4eac34b
   pull-request:
 ---
 
@@ -372,9 +374,9 @@ Slice 1: Post-Hardening Audit              Slice 2: Threat Model & Assurance Mat
 - [x] Convert any uncovered bugs into permanent specs under `docs/conformance/specs/protocol/security/`. (No cross-runtime defects uncovered across 5x24 smoke seeds, rate-limit burst, and 10x60 stress seeds; synthetic faults exercised in unit self-tests.)
 
 ### Slice 4 — Continuous Fuzzing & External Proof Readiness
-- [ ] Add scheduled cross-runtime differential + parser fuzz job to `.github/workflows/security.yml` (requesting explicit approval if adding dev-only `fast-check` / `hypothesis`).
-- [ ] Author `docs/security/audit-readiness.md`.
-- [ ] Author `docs/runbooks/security-dast-harness.md`.
+- [x] Add scheduled cross-runtime differential + parser fuzz job to `.github/workflows/security.yml` (`fuzz-multi-runtime`; zero new dev dependencies — `fast-check` / `hypothesis` declined by operator).
+- [x] Author `docs/security/audit-readiness.md`.
+- [x] Author `docs/runbooks/security-dast-harness.md`.
 
 ## Verification results
 
@@ -428,6 +430,17 @@ Slice 1: Post-Hardening Audit              Slice 2: Threat Model & Assurance Mat
   - `typeferry-ts/`: `npm run test:unit -- src/test/conformance/`, `npm run lint`, and `npm run typecheck` (under Node `v24.19.0`, npm `11.17.0`).
   - `python3 scripts/verify-security-assurance-matrix.py` and `typeferry-py/.venv/bin/python -m pytest scripts/test_security_assurance_matrix.py scripts/test_security_workflows.py -q`.
 
-### Slice 4
+### Slice 4 — Continuous Multi-Runtime Fuzzing & External Proof Readiness (Passed on 2026-12-06)
 
-Pending execution.
+- **Acceptance criteria:**
+  - `S4-A1`: **Passed.** `.github/workflows/security.yml` adds the `fuzz-multi-runtime` scheduled/manual job (`4eac34b`) using SHA-pinned actions, `step-security/harden-runner`, and `permissions: { contents: read }`, executing TypeScript EJSON fuzz/fuzzer self-tests, Python EJSON fuzz tests, and a 15-seed x 60-step multi-runtime differential sweep across `[ts,py,go]` with zero added dev dependencies. `scripts/test_security_workflows.py` asserts SHA pinning, least privilege, and job configuration.
+  - `S4-A2`: **Passed.** `docs/security/audit-readiness.md` documents the verified release scope (`v0.21.0` SHA-256 + `gh attestation verify`), architecture surfaces across TS/Python/Go/`template/`, reproducible build/test/fuzz commands, and explicit exclusions, cross-linked from `SECURITY.md`, `README.md`, and `docs/agents/README.md`.
+  - `S4-A3`: **Passed.** `docs/runbooks/security-dast-harness.md` defines an isolated, ephemeral Docker DAST harness procedure using `template/Dockerfile`, `template/compose.yaml` MongoDB settings, dummy secrets, and `createFakeWorkOS`, explicitly prohibiting unverified offensive agent images on developer workstations.
+- **Executed checks:**
+  - `cd typeferry-ts && mise exec -- node "$(mise which npm)" run test:unit -- src/ejson/ejson-fuzz.unit.spec.ts src/test/conformance/differential-fuzzer.unit.spec.ts`: 2 test files, 5 tests passed.
+  - `typeferry-py/.venv/bin/python -m pytest typeferry-py/tests/unit/test_ejson_fuzz.py scripts/test_security_workflows.py -q`: 6 passed.
+  - Scheduled 15-seed x 60-step differential fuzz sweep (`TYPEFERRY_CONFORMANCE_TARGET=all TYPEFERRY_FUZZ_STEPS=60 TYPEFERRY_FUZZ_SEEDS="101,202,303,404,505,202634000..202634009"`): 16 tests passed across `[ts,py,go]` in 3.43s.
+  - `python3 scripts/verify-security-assurance-matrix.py`: verified 18 security invariants cleanly.
+  - `typeferry-py/.venv/bin/python -m pytest scripts/test_security_assurance_matrix.py scripts/test_security_workflows.py -q`: verified matrix drift checks and workflow security controls.
+- **Disclosed check status:**
+  - Local `zizmor` CLI was not installed in the developer environment; CI runs `zizmorcore/zizmor-action` on `ubuntu-24.04` in `.github/workflows/security.yml`.

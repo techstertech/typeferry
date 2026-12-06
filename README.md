@@ -353,7 +353,7 @@ See [`RELEASING.md`](RELEASING.md) for checksums, offline bundle verification, a
 - **Auth & data**: [Authentication](docs/typescript/authentication.md) · [WorkOS AuthKit & RBAC](docs/typescript/workos.md) · [MongoDB extension](docs/typescript/mongodb.md) · [SQLite live queries](docs/typescript/sqlite.md) · [Local document collections (Minimongo)](docs/typescript/minimongo.md)
 - **Mobile**: [iOS applications](docs/typescript/ios-applications.md) · [Native authentication](docs/typescript/native-authentication.md)
 - **Protocol & polyglot servers**: [Wire protocol (`PROTOCOL.md`)](PROTOCOL.md) · [Declarative conformance (`TFTest IR v1`)](docs/conformance/README.md) · [Go server](typeferry-go/README.md) · [Python server](typeferry-py/README.md)
-- **Security**: [Security policy](SECURITY.md) · [Threat model](docs/security/threat-model.md) · [Security assurance matrix](docs/security/assurance-matrix.md)
+- **Security**: [Security policy](SECURITY.md) · [Threat model](docs/security/threat-model.md) · [Security assurance matrix](docs/security/assurance-matrix.md) · [Audit readiness](docs/security/audit-readiness.md) · [DAST harness runbook](docs/runbooks/security-dast-harness.md)
 - **AI agents**: [Consumer application guide](docs/agents/application-development.md) · [`llms.txt`](llms.txt) · [Maintainer router](docs/agents/README.md)
 
 ## Repository layout
