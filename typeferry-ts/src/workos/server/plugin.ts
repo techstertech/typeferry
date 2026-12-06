@@ -47,6 +47,14 @@ const MAX_WS_TICKET_TTL_MS = 120_000
 const MAX_MINTED_COOKIE_ENTRIES = 10_000
 const INVALID_JWT_REASON = 'invalid_jwt'
 const VALID_WS_TICKET_PATTERN = /^[A-Za-z0-9_-]{16,512}$/
+const FORBIDDEN_NATIVE_REDIRECT_SCHEMES = new Set([
+  'javascript:',
+  'data:',
+  'vbscript:',
+  'file:',
+  'blob:',
+  'about:',
+])
 
 function sha256Hex(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex')
@@ -214,7 +222,13 @@ function validateNativeRedirectUri(uri: unknown): uri is string {
 
   try {
     const parsed = new URL(uri)
-    return parsed.protocol.length > 1
+    if (parsed.protocol.length <= 1) return false
+    if (FORBIDDEN_NATIVE_REDIRECT_SCHEMES.has(parsed.protocol.toLowerCase())) {
+      return false
+    }
+    if (parsed.username.length > 0 || parsed.password.length > 0) return false
+    if (parsed.search.length > 0 || parsed.hash.length > 0) return false
+    return true
   } catch {
     return false
   }
@@ -256,10 +270,13 @@ function validatePluginOptions(options: WorkOSPluginOptions): {
   if (
     !routePrefix.startsWith('/') ||
     routePrefix.length <= 1 ||
-    routePrefix.endsWith('/')
+    routePrefix.endsWith('/') ||
+    hasControlChar(routePrefix) ||
+    /\s/.test(routePrefix) ||
+    routePrefix.includes(';')
   ) {
     throw new Error(
-      'WorkOS routePrefix must start with "/" and must not end with "/"',
+      'WorkOS routePrefix must start with "/", must not end with "/", and must not contain whitespace, control characters, or semicolons',
     )
   }
 
@@ -985,6 +1002,10 @@ export function createWorkOSPlugin(options: WorkOSPluginOptions): WorkOSPlugin {
 
     server.on(ServerEvents.AUTHENTICATION, (node: ClientNode) => {
       indexNodeByWorkosUser(node)
+    })
+
+    server.on(ServerEvents.LOGOUT, (node: ClientNode) => {
+      removeNodeFromWorkosIndex(node)
     })
 
     if (options.clusterRevocation) {

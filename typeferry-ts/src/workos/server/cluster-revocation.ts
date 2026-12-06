@@ -133,6 +133,14 @@ export function createWorkOSClusterRevocation(
   let started = false
   let stopped = false
 
+  if (
+    signingSecret !== undefined &&
+    (typeof signingSecret !== 'string' || signingSecret.trim().length === 0)
+  ) {
+    throw new Error(
+      'WorkOS clusterRevocation signingSecret must be a non-empty string when provided',
+    )
+  }
   if (typeof channel !== 'string' || channel.trim().length === 0) {
     throw new Error('WorkOS clusterRevocation channel must be a non-empty string')
   }

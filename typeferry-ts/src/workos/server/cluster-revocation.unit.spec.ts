@@ -112,4 +112,29 @@ describe('createWorkOSClusterRevocation', () => {
     await clusterA.stop()
     await clusterB.stop()
   })
+
+  it('rejects empty or whitespace-only signingSecret while allowing undefined', () => {
+    const { pubA, subA } = createPubSubPair()
+    const handlers = {
+      evictSession: vi.fn(() => 0),
+      evictUser: vi.fn(() => 0),
+      evictOrganizationMember: vi.fn(() => 0),
+    }
+
+    expect(() =>
+      createWorkOSClusterRevocation({ pub: pubA, sub: subA }, handlers),
+    ).not.toThrow()
+    expect(() =>
+      createWorkOSClusterRevocation(
+        { pub: pubA, sub: subA, signingSecret: '' },
+        handlers,
+      ),
+    ).toThrow(/signingSecret/i)
+    expect(() =>
+      createWorkOSClusterRevocation(
+        { pub: pubA, sub: subA, signingSecret: '   ' },
+        handlers,
+      ),
+    ).toThrow(/signingSecret/i)
+  })
 })

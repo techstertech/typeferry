@@ -9,6 +9,8 @@ import type { WorkOSCookieOptions } from './types'
 const DEFAULT_SESSION_MAX_AGE_SECONDS = 14 * 24 * 60 * 60
 const STATE_COOKIE_MAX_AGE_SECONDS = 10 * 60
 const STATE_SIGNING_DOMAIN = 'typeferry-workos-login-state-v1'
+const COOKIE_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
+const VALID_SAME_SITE = new Set<string>(['Lax', 'Strict'])
 
 function hasControlCharacter(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
@@ -46,22 +48,63 @@ export interface VerifiedLoginState {
 export function resolveCookieConfig(
   options: WorkOSCookieOptions = {},
 ): ResolvedWorkOSCookieConfig {
+  const name = options.name ?? WORKOS_DEFAULT_SESSION_COOKIE
+  const stateCookieName = options.stateCookieName ?? WORKOS_DEFAULT_STATE_COOKIE
   const sameSite = options.sameSite ?? 'Lax'
   const secure = options.secure ?? process.env.NODE_ENV === 'production'
   const maxAgeSeconds = options.maxAgeSeconds ?? DEFAULT_SESSION_MAX_AGE_SECONDS
+  const path = options.path ?? '/'
+  const domain = options.domain
 
+  if (typeof name !== 'string' || !COOKIE_NAME_PATTERN.test(name)) {
+    throw new Error('WorkOS cookie name must be a valid RFC 6265 cookie-name')
+  }
+  if (
+    typeof stateCookieName !== 'string' ||
+    !COOKIE_NAME_PATTERN.test(stateCookieName)
+  ) {
+    throw new Error(
+      'WorkOS stateCookieName must be a valid RFC 6265 cookie-name',
+    )
+  }
+  if (typeof sameSite !== 'string' || !VALID_SAME_SITE.has(sameSite)) {
+    throw new Error('WorkOS cookie sameSite must be "Lax" or "Strict"')
+  }
   if (!Number.isSafeInteger(maxAgeSeconds) || maxAgeSeconds <= 0) {
     throw new Error('WorkOS cookie maxAgeSeconds must be a positive integer')
   }
+  if (
+    typeof path !== 'string' ||
+    !path.startsWith('/') ||
+    hasControlCharacter(path) ||
+    /\s/.test(path) ||
+    path.includes(';')
+  ) {
+    throw new Error(
+      'WorkOS cookie path must start with "/" and contain no control characters, whitespace, or semicolons',
+    )
+  }
+  if (
+    domain !== undefined &&
+    (typeof domain !== 'string' ||
+      domain.length === 0 ||
+      hasControlCharacter(domain) ||
+      /\s/.test(domain) ||
+      domain.includes(';'))
+  ) {
+    throw new Error(
+      'WorkOS cookie domain must be a non-empty string with no control characters, whitespace, or semicolons',
+    )
+  }
 
   return {
-    name: options.name ?? WORKOS_DEFAULT_SESSION_COOKIE,
-    stateCookieName: options.stateCookieName ?? WORKOS_DEFAULT_STATE_COOKIE,
+    name,
+    stateCookieName,
     maxAgeSeconds,
     sameSite,
     secure,
-    path: options.path ?? '/',
-    ...(options.domain === undefined ? {} : { domain: options.domain }),
+    path,
+    ...(domain === undefined ? {} : { domain }),
   }
 }
 

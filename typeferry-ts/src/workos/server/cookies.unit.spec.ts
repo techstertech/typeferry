@@ -158,4 +158,18 @@ describe('WorkOS cookie and returnTo helpers', () => {
       }),
     ).toBeNull()
   })
+
+  it('rejects CRLF, semicolons, whitespace, and invalid attributes in cookie config', () => {
+    expect(() => resolveCookieConfig({ name: 'bad;name' })).toThrow(/cookie/i)
+    expect(() => resolveCookieConfig({ name: 'bad\r\nname' })).toThrow(/cookie/i)
+    expect(() => resolveCookieConfig({ stateCookieName: 'bad name' })).toThrow(/cookie/i)
+    expect(() => resolveCookieConfig({ path: 'relative' })).toThrow(/path/i)
+    expect(() => resolveCookieConfig({ path: '/ok;HttpOnly' })).toThrow(/path/i)
+    expect(() => resolveCookieConfig({ path: '/ok\nSet-Cookie: a=b' })).toThrow(/path/i)
+    expect(() => resolveCookieConfig({ domain: 'evil.example;Path=/' })).toThrow(/domain/i)
+    expect(() => resolveCookieConfig({ domain: 'bad\r\ndomain' })).toThrow(/domain/i)
+    expect(() =>
+      resolveCookieConfig({ sameSite: 'None' as unknown as 'Lax' }),
+    ).toThrow(/sameSite/i)
+  })
 })

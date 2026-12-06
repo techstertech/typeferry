@@ -20,6 +20,7 @@ import { Server } from '../../server/server'
 import { Errors, MessageType, Presentation, PublicError } from '../../utils'
 import { createFakeWorkOS } from '../testing'
 import {
+  InMemoryWorkOSRevocationStore,
   RedisWorkOSRevocationStore,
   RedisWorkOSWebSocketTicketStore,
   RequireOrg,
@@ -1265,4 +1266,186 @@ describe('WorkOS BFF plugin Tier 2 integration (real Server + Hono + WS)', () =>
       }
     },
   )
+
+  it('revokes session and evicts sockets on POST /logout even after the access token JWT expires', async () => {
+    const fake = createFakeWorkOS({
+      nowMs: 1_700_000_000_000,
+      accessTokenTtlMs: 30_000,
+    })
+    fake.seedUser({ id: 'user_exp_logout', email: 'explogout@acme.example' })
+
+    const revocations: WorkOSRevocationEvent[] = []
+    const revocationStore = new InMemoryWorkOSRevocationStore({
+      now: () => fake.getNow(),
+    })
+
+    const pluginRef: { current?: ReturnType<typeof createWorkOSPlugin> } = {}
+    server = new Server({
+      host: '127.0.0.1',
+      port: 0,
+      ws: {
+        allowQueryToken: false,
+        handshakeAuthenticator: (node, handshake) =>
+          pluginRef.current!.wsOptions.handshakeAuthenticator!(node, handshake),
+      },
+    })
+    await server.isReady()
+
+    const origin = `http://127.0.0.1:${server.port}`
+    const plugin = createWorkOSPlugin({
+      workos: fake.workos,
+      clientId: CLIENT_ID,
+      redirectUri: `${origin}/oauth/workos/callback`,
+      cookiePassword: COOKIE_PASSWORD,
+      allowedOrigins: [origin],
+      cookie: { secure: false },
+      revocationStore,
+      webhooks: {
+        secret: WEBHOOK_SECRET,
+        onRevocation: event => {
+          revocations.push(event)
+        },
+      },
+      now: () => fake.getNow(),
+    })
+    pluginRef.current = plugin
+    plugin.attach(server)
+
+    const { sessionCookie } = await completeLogin(
+      origin,
+      fake.issueAuthCode({ userId: 'user_exp_logout' }),
+    )
+
+    const sessionRes = await fetch(`${origin}/oauth/workos/session`, {
+      headers: { Cookie: sessionCookie },
+    })
+    const { session } = (await sessionRes.json()) as {
+      readonly session: { readonly sessionId: string }
+    }
+
+    const wsConn = await connectCookieWebSocket(server.port, {
+      origin,
+      cookie: sessionCookie,
+    })
+    openSockets.push(wsConn.ws)
+    expect(wsConn.authenticated).toBe(true)
+
+    // Advance past JWT expiry before calling POST /logout.
+    fake.advanceTime(31_000)
+
+    const logoutRes = await fetch(`${origin}/oauth/workos/logout`, {
+      method: 'POST',
+      headers: { Origin: origin, Cookie: sessionCookie },
+    })
+    expect(logoutRes.status).toBe(200)
+    await wsConn.closed
+
+    expect(await plugin.isSessionRevoked(session.sessionId)).toBe(true)
+    expect(revocations).toContainEqual(
+      expect.objectContaining({
+        type: 'logout',
+        sessionId: session.sessionId,
+      }),
+    )
+
+    const refreshRes = await fetch(`${origin}/oauth/workos/refresh`, {
+      method: 'POST',
+      headers: { Origin: origin, Cookie: sessionCookie },
+    })
+    expect(refreshRes.status).toBe(401)
+  })
+
+  it('enforces strict Sec-Fetch-Site and Referer CSRF checks on originless native POST routes', async () => {
+    const fake = createFakeWorkOS({ nowMs: 1_700_000_000_000 })
+    fake.seedUser({ id: 'user_csrf', email: 'csrf@acme.example' })
+
+    const pluginRef: { current?: ReturnType<typeof createWorkOSPlugin> } = {}
+    server = new Server({
+      host: '127.0.0.1',
+      port: 0,
+      ws: {
+        allowQueryToken: false,
+        handshakeAuthenticator: (node, handshake) =>
+          pluginRef.current!.wsOptions.handshakeAuthenticator!(node, handshake),
+      },
+    })
+    await server.isReady()
+
+    const origin = `http://127.0.0.1:${server.port}`
+    const nativeRedirect = 'com.example.app://auth/callback'
+    const plugin = createWorkOSPlugin({
+      workos: fake.workos,
+      clientId: CLIENT_ID,
+      redirectUri: `${origin}/oauth/workos/callback`,
+      cookiePassword: COOKIE_PASSWORD,
+      allowedOrigins: [origin],
+      cookie: { secure: false },
+      native: { redirectUris: [nativeRedirect] },
+      now: () => fake.getNow(),
+    })
+    pluginRef.current = plugin
+    plugin.attach(server)
+
+    const verifier = 'native-pkce-verifier-with-minimum-43-characters-002'
+    const challenge = createHash('sha256')
+      .update(verifier, 'utf8')
+      .digest('base64url')
+
+    const routes = [
+      '/oauth/workos/native/exchange',
+      '/oauth/workos/ws-ticket',
+      '/oauth/workos/logout',
+      '/oauth/workos/refresh',
+    ]
+
+    for (const route of routes) {
+      for (const secFetchSite of ['same-site', 'none', 'Cross-Site', 'same-origin, cross-site']) {
+        const res = await fetch(`${origin}${route}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Sec-Fetch-Site': secFetchSite,
+          },
+          body: '{}',
+        })
+        expect(res.status, `${route} Sec-Fetch-Site=${secFetchSite}`).toBe(403)
+      }
+
+      const badReferer = await fetch(`${origin}${route}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Referer: 'https://evil.example/attack',
+        },
+        body: '{}',
+      })
+      expect(badReferer.status, `${route} evil Referer`).toBe(403)
+    }
+
+    const code = fake.issueAuthCode({ userId: 'user_csrf', codeChallenge: challenge })
+    const sameOriginExchange = await fetch(`${origin}/oauth/workos/native/exchange`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Sec-Fetch-Site': 'same-origin',
+        Referer: `${origin}/app`,
+      },
+      body: JSON.stringify({
+        code,
+        codeVerifier: verifier,
+        redirectUri: nativeRedirect,
+      }),
+    })
+    expect(sameOriginExchange.status).toBe(200)
+    const nativeCookie = extractCookiePair(
+      sameOriginExchange.headers.getSetCookie(),
+      'wos-session',
+    )!
+
+    const headerlessTicket = await fetch(`${origin}/oauth/workos/ws-ticket`, {
+      method: 'POST',
+      headers: { Cookie: nativeCookie },
+    })
+    expect(headerlessTicket.status).toBe(200)
+  })
 })

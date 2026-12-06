@@ -65,6 +65,10 @@ function isStringArray(value: unknown): value is readonly string[] {
   )
 }
 
+function isNullableString(value: unknown): value is string | null {
+  return value === null || typeof value === 'string'
+}
+
 function parseTicketRecord(raw: string): WorkOSWebSocketTicketRecord | null {
   let parsed: unknown
   try {
@@ -75,13 +79,16 @@ function parseTicketRecord(raw: string): WorkOSWebSocketTicketRecord | null {
 
   if (!isObjectRecord(parsed)) return null
 
-  const workosUser = parsed.workosUser
-  if (!isObjectRecord(workosUser)) return null
+  const rawUser = parsed.workosUser
+  if (!isObjectRecord(rawUser)) return null
   if (
-    typeof workosUser.id !== 'string' ||
-    typeof workosUser._id !== 'string' ||
-    typeof workosUser.email !== 'string' ||
-    typeof workosUser.emailVerified !== 'boolean'
+    typeof rawUser.id !== 'string' ||
+    typeof rawUser._id !== 'string' ||
+    typeof rawUser.email !== 'string' ||
+    typeof rawUser.emailVerified !== 'boolean' ||
+    !isNullableString(rawUser.firstName) ||
+    !isNullableString(rawUser.lastName) ||
+    !isNullableString(rawUser.profilePictureUrl)
   ) {
     return null
   }
@@ -107,18 +114,40 @@ function parseTicketRecord(raw: string): WorkOSWebSocketTicketRecord | null {
   ) {
     return null
   }
+
+  let impersonator: WorkOSWebSocketTicketRecord['impersonator']
   if (parsed.impersonator !== undefined) {
     if (!isObjectRecord(parsed.impersonator)) return null
     if (
       typeof parsed.impersonator.email !== 'string' ||
-      (parsed.impersonator.reason !== null &&
-        typeof parsed.impersonator.reason !== 'string')
+      !isNullableString(parsed.impersonator.reason)
     ) {
       return null
     }
+    impersonator = {
+      email: parsed.impersonator.email,
+      reason: parsed.impersonator.reason,
+    }
   }
 
-  return parsed as unknown as WorkOSWebSocketTicketRecord
+  return {
+    workosUser: {
+      _id: rawUser._id,
+      id: rawUser.id,
+      email: rawUser.email,
+      emailVerified: rawUser.emailVerified,
+      firstName: rawUser.firstName,
+      lastName: rawUser.lastName,
+      profilePictureUrl: rawUser.profilePictureUrl,
+    },
+    sessionId: parsed.sessionId,
+    organizationId: parsed.organizationId,
+    role: parsed.role,
+    roles: [...parsed.roles],
+    permissions: [...parsed.permissions],
+    ...(impersonator === undefined ? {} : { impersonator }),
+    issuedAtMs: parsed.issuedAtMs,
+  }
 }
 
 /**

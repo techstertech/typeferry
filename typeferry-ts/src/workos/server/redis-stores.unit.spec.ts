@@ -146,4 +146,33 @@ describe('WorkOS Redis stores', () => {
     expect(await evalStore.consume('hash_eval')).toEqual(ticket)
     expect(evalMock).toHaveBeenCalledTimes(1)
   })
+
+  it('strips unexpected or prototype properties and rejects malformed profile fields on consume', async () => {
+    const redis = new MemoryRedisStub()
+    const store = new RedisWorkOSWebSocketTicketStore(redis)
+    const ticket = sampleTicket(1_000_000)
+
+    await redis.set(
+      'typeferry:workos:ws-ticket:extra',
+      `{"workosUser":{"_id":"user_1","id":"user_1","email":"pm@acme.example","emailVerified":true,"firstName":"Pat","lastName":null,"profilePictureUrl":null,"__proto__":{"polluted":true},"extraUserField":1},"sessionId":"sess_1","organizationId":"org_a","role":"admin","roles":["admin"],"permissions":["leases:write"],"issuedAtMs":1000000,"__proto__":{"polluted":true},"extraTopLevel":"ignored"}`,
+      { PX: 30_000 },
+    )
+
+    const consumed = await store.consume('extra')
+    expect(consumed).toEqual(ticket)
+    expect(Object.hasOwn(consumed as object, 'extraTopLevel')).toBe(false)
+    expect(Object.hasOwn(consumed as object, '__proto__')).toBe(false)
+    expect(Object.hasOwn(consumed!.workosUser as object, 'extraUserField')).toBe(false)
+    expect(({} as { polluted?: boolean }).polluted).toBeUndefined()
+
+    await redis.set(
+      'typeferry:workos:ws-ticket:badprofile',
+      JSON.stringify({
+        ...ticket,
+        workosUser: { ...ticket.workosUser, firstName: 123 },
+      }),
+      { PX: 30_000 },
+    )
+    expect(await store.consume('badprofile')).toBeNull()
+  })
 })

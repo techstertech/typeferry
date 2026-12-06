@@ -146,7 +146,26 @@ function hasAllowedOrigin(
   }
 
   if (!allowOriginlessNative) return false
-  return c.req.header('sec-fetch-site') !== 'cross-site'
+
+  const secFetchSite = c.req.header('sec-fetch-site')
+  if (
+    secFetchSite !== undefined &&
+    secFetchSite.trim().toLowerCase() !== 'same-origin'
+  ) {
+    return false
+  }
+
+  const referer = c.req.header('referer')
+  if (referer !== undefined) {
+    try {
+      const parsedReferer = new URL(referer)
+      if (!allowedOrigins.has(parsedReferer.origin)) return false
+    } catch {
+      return false
+    }
+  }
+
+  return true
 }
 
 function normalizeScreenHint(
@@ -522,6 +541,19 @@ export function mountWorkOSRoutes(app: Hono, deps: WorkOSRouteDeps): void {
         )
       } catch {
         logoutUrl = null
+      }
+
+      if (sessionId === undefined && logoutUrl !== null) {
+        try {
+          const fallbackSessionId = new URL(logoutUrl).searchParams.get(
+            'session_id',
+          )
+          if (fallbackSessionId && fallbackSessionId.length > 0) {
+            sessionId = fallbackSessionId
+          }
+        } catch {
+          // Ignore malformed logout URLs when extracting fallback session_id.
+        }
       }
 
       if (sessionId) {

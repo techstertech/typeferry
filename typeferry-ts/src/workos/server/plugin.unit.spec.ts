@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ClientNode } from '../../server/client-node'
 import { Server } from '../../server/server'
+import { ServerEvents } from '../../utils'
 import { createFakeWorkOS } from '../testing'
 import { createWorkOSPlugin } from './plugin'
 
@@ -286,5 +287,99 @@ describe('createWorkOSPlugin unit invariants', () => {
 
     expect(wsResult).toBe(false)
     expect(fake.refreshCallCount).toBe(0)
+  })
+
+  it('rejects dangerous native redirectUri schemes/components and delimiter-unsafe routePrefix', () => {
+    const fake = createFakeWorkOS()
+    const base = {
+      workos: fake.workos,
+      clientId: 'client_1',
+      redirectUri: VALID_REDIRECT_URI,
+      cookiePassword: VALID_PASSWORD,
+    }
+
+    const badRedirects = [
+      'javascript:alert(1)',
+      'data:text/html,<script>alert(1)</script>',
+      'file:///etc/passwd',
+      'blob:https://app.example/123',
+      'vbscript:msgbox(1)',
+      'myapp://user:pass@callback',
+      'myapp://callback?token=1',
+      'myapp://callback#frag',
+    ]
+
+    for (const redirectUri of badRedirects) {
+      expect(
+        () =>
+          createWorkOSPlugin({
+            ...base,
+            native: { redirectUris: [redirectUri] },
+          }),
+        redirectUri,
+      ).toThrow(/native redirectUri/i)
+    }
+
+    for (const routePrefix of [
+      '/oauth/workos;Path=/',
+      '/oauth/workos\r\nBad',
+      '/oauth/workos space',
+    ]) {
+      expect(
+        () => createWorkOSPlugin({ ...base, routePrefix }),
+        routePrefix,
+      ).toThrow(/routePrefix/i)
+    }
+  })
+
+  it('removes logged-out nodes from the WorkOS user index on ServerEvents.LOGOUT', async () => {
+    const fake = createFakeWorkOS({ nowMs: 1_700_000_000_000 })
+    fake.seedUser({ id: 'user_logout_idx', email: 'idx@acme.example' })
+    const code = fake.issueAuthCode({ userId: 'user_logout_idx' })
+    const { sealedSession } = await fake.workos.userManagement.authenticateWithCode({
+      clientId: 'client_1',
+      code,
+      session: { sealSession: true, cookiePassword: VALID_PASSWORD },
+    })
+
+    const plugin = createWorkOSPlugin({
+      workos: fake.workos,
+      clientId: 'client_1',
+      redirectUri: VALID_REDIRECT_URI,
+      cookiePassword: VALID_PASSWORD,
+      resolveLocalUser: ctx => ({ _id: `local_${ctx.workosUserId}` }),
+      now: () => fake.getNow(),
+    })
+
+    server = new Server({ port: 0, ws: plugin.wsOptions })
+    await server.isReady()
+    plugin.attach(server)
+
+    const closeSpy = vi.fn()
+    const node = new ClientNode(server, {
+      readyState: 1,
+      send: vi.fn(),
+      close: closeSpy,
+    })
+
+    const authResult = await plugin.wsOptions.handshakeAuthenticator!(node, {
+      path: '/typeferry-ws',
+      headers: {
+        cookie: `wos-session=${encodeURIComponent(sealedSession!)}`,
+      },
+      query: {},
+    })
+    expect(authResult).not.toBe(false)
+
+    node.authenticated = true
+    node.setContext(authResult as Record<string, unknown>)
+    server.emit(ServerEvents.AUTHENTICATION, node)
+
+    node.authenticated = false
+    server.emit(ServerEvents.LOGOUT, node)
+
+    expect(plugin.evictSession((authResult as { sessionId: string }).sessionId, 'user_logout_idx')).toBe(0)
+    expect(plugin.evictUser('user_logout_idx')).toBe(0)
+    expect(closeSpy).not.toHaveBeenCalled()
   })
 })
