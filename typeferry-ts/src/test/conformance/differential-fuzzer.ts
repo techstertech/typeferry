@@ -217,14 +217,24 @@ export type NormalizedStepObservation =
   | {
       readonly kind: 'http.rpc'
       readonly status: number
-      readonly envelopeType: 'result' | 'error' | 'empty' | 'non_ejson'
+      readonly envelopeType:
+        | 'result'
+        | 'error'
+        | 'empty'
+        | 'non_ejson'
+        | 'transport_rejection'
       readonly errorMessage?: string
       readonly resultSummary?: string | number | boolean | null
     }
   | {
       readonly kind: 'http.raw'
       readonly status: number
-      readonly envelopeType: 'result' | 'error' | 'empty' | 'non_ejson'
+      readonly envelopeType:
+        | 'result'
+        | 'error'
+        | 'empty'
+        | 'non_ejson'
+        | 'transport_rejection'
       readonly errorMessage?: string
       readonly resultSummary?: string | number | boolean | null
     }
@@ -755,6 +765,17 @@ async function normalizeHttpResponse(
   response: Response,
 ): Promise<NormalizedStepObservation> {
   const rawBody = await response.text()
+
+  // PROTOCOL.md specifies status codes (403/413/429) for transport-level HTTP
+  // rejections, leaving plain-text vs empty rejection bodies implementation-defined.
+  if (response.status >= 400) {
+    return {
+      kind,
+      status: response.status,
+      envelopeType: 'transport_rejection',
+    }
+  }
+
   if (rawBody.length === 0) {
     return { kind, status: response.status, envelopeType: 'empty' }
   }

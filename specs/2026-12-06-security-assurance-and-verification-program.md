@@ -23,6 +23,8 @@ implementation:
     - 3e6fe2a
     - 8ce799e
     - e8303e3
+    - a59ab3d
+    - e3856ce
   pull-request:
 ---
 
@@ -364,10 +366,10 @@ Slice 1: Post-Hardening Audit              Slice 2: Threat Model & Assurance Mat
 - [x] Implement `scripts/verify-security-assurance-matrix.py` and `scripts/test_security_assurance_matrix.py`, wire into CI, and link from `SECURITY.md`, `README.md`, and `docs/agents/README.md`.
 
 ### Slice 3 — Stateful Cross-Runtime Differential Fuzzer
-- [ ] Implement seeded generator, action executor, and three oracles in `typeferry-ts/src/test/conformance/differential-fuzzer.ts`.
-- [ ] Implement delta-minimizer and `TFTest IR v1` `.ir.json` reproducer emitter validated against `docs/conformance/schema/tftest-ir-v1.schema.json`.
-- [ ] Add self-test with synthetic fault injection and expose smoke `just` recipe.
-- [ ] Convert any uncovered bugs into permanent specs under `docs/conformance/specs/protocol/security/`.
+- [x] Implement seeded generator, action executor, and three oracles in `typeferry-ts/src/test/conformance/differential-fuzzer.ts`.
+- [x] Implement delta-minimizer and `TFTest IR v1` `.ir.json` reproducer emitter validated against `docs/conformance/schema/tftest-ir-v1.schema.json`.
+- [x] Add self-test with synthetic fault injection and expose smoke `just` recipe.
+- [x] Convert any uncovered bugs into permanent specs under `docs/conformance/specs/protocol/security/`. (No cross-runtime defects uncovered across 5x24 smoke seeds, rate-limit burst, and 10x60 stress seeds; synthetic faults exercised in unit self-tests.)
 
 ### Slice 4 — Continuous Fuzzing & External Proof Readiness
 - [ ] Add scheduled cross-runtime differential + parser fuzz job to `.github/workflows/security.yml` (requesting explicit approval if adding dev-only `fast-check` / `hypothesis`).
@@ -413,6 +415,19 @@ Slice 1: Post-Hardening Audit              Slice 2: Threat Model & Assurance Mat
   - `python3 scripts/verify-security-assurance-matrix.py`: verified 18 security invariants cleanly.
   - `typeferry-py/.venv/bin/python -m pytest scripts/test_security_assurance_matrix.py scripts/test_security_workflows.py -q`: 6 passed (unit tests for positive verification, synthetic failure-injection drift checks, and workflow SHA/permission/job validation).
 
-### Slices 3–4
+### Slice 3 — Stateful Cross-Runtime Differential Fuzzer (Passed on 2026-12-06)
+
+- **Acceptance criteria:**
+  - `S3-A1`: **Passed.** `differential-fuzzer.ts` drives identical deterministic seeded sequences simultaneously against live `typeferry-ts`, `typeferry-py`, and `typeferry-go` loopback servers and passes resilience, security state-machine, and differential parity oracles.
+  - `S3-A2`: **Passed.** `differential-fuzzer.unit.spec.ts` injects synthetic post-logout room leak and cross-runtime `Origin` divergence faults, verifies delta minimization, and validates exported `.ir.json` reproducers against `ProtocolScenarioDocumentSchema` (`docs/conformance/schema/tftest-ir-v1.schema.json`).
+  - `S3-A3`: **Passed.** Every trace tears down all sockets in `try`/`finally` and verifies `clientCount === 0` and zero leaked rooms via `POST /__test/inspect`; cleanup oracle violation detection is proven in unit tests.
+  - `S3-A4`: **Passed.** `just verify-differential-fuzz` completes all 5x24 smoke seeds plus rate-limit burst across TS, Python, and Go in 1.61s.
+- **Executed checks:**
+  - `just verify-differential-fuzz` (`TYPEFERRY_CONFORMANCE_TARGET=all`): 6 tests passed across `[ts,py,go]` in 1.61s.
+  - Stress run (`TYPEFERRY_CONFORMANCE_TARGET=all TYPEFERRY_FUZZ_SEEDS=1..10 TYPEFERRY_FUZZ_STEPS=60`): 11 tests passed across `[ts,py,go]` in 2.23s.
+  - `typeferry-ts/`: `npm run test:unit -- src/test/conformance/`, `npm run lint`, and `npm run typecheck` (under Node `v24.19.0`, npm `11.17.0`).
+  - `python3 scripts/verify-security-assurance-matrix.py` and `typeferry-py/.venv/bin/python -m pytest scripts/test_security_assurance_matrix.py scripts/test_security_workflows.py -q`.
+
+### Slice 4
 
 Pending execution.

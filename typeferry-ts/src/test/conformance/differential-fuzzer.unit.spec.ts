@@ -56,7 +56,9 @@ function simulateCompliantExecution(
           observations.push({
             kind: 'http.rpc',
             status: options.allowEvilHttpOrigin ? 200 : 403,
-            envelopeType: options.allowEvilHttpOrigin ? 'result' : 'non_ejson',
+            envelopeType: options.allowEvilHttpOrigin
+              ? 'result'
+              : 'transport_rejection',
             ...(options.allowEvilHttpOrigin ? { resultSummary: 'leaked' } : {}),
           })
           break

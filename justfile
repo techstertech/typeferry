@@ -28,6 +28,10 @@ verify-shared-fixtures:
     cd typeferry-go && env -u GOROOT MISE_GO_SET_GOROOT=false go test -count=1 ./ejson ./redistransport ./runtime ./auth
     cd {{ package_dir }} && env -u GOROOT MISE_GO_SET_GOROOT=false TYPEFERRY_CONFORMANCE_TARGET=all ../scripts/run-with-redis.sh mise exec -- node "$(mise which npm)" run test:integration -- src/test/conformance/ir-protocol.integration.spec.ts
 
+# Run stateful cross-runtime differential fuzz smoke seeds across TS, Python, and Go.
+verify-differential-fuzz:
+    cd {{ package_dir }} && env -u GOROOT MISE_GO_SET_GOROOT=false TYPEFERRY_CONFORMANCE_TARGET=all mise exec -- node "$(mise which npm)" run test:integration -- src/test/conformance/differential-fuzzer.integration.spec.ts
+
 # Run the complete release verification and tarball package gate.
 verify-release: install-npm-toolchain
     #!/usr/bin/env bash
