@@ -1,0 +1,375 @@
+---
+status: proposed
+project: typeferry
+project-root: /Users/leonardo/Repositories/typeferry
+created: 2026-12-06
+updated: 2026-12-06
+owner: repository security and conformance
+related-specs:
+  - specs/2026-11-25-monorepo-security-hardening.md
+  - specs/2026-11-26-p2-security-hardening-and-parity.md
+  - specs/2026-12-02-declarative-test-ir.md
+  - specs/2026-12-02-security-ci-hardening.md
+  - specs/2026-12-02-workos-auth-plugin.md
+  - specs/2026-12-04-sqlite-live-plugin.md
+  - specs/2026-12-04-browser-default-origin-and-render-deployment.md
+  - specs/2026-12-05-workos-local-identity-native-and-cluster.md
+decision:
+supersedes:
+superseded-by:
+implementation:
+  commits: []
+  pull-request:
+---
+
+# Security Assurance and Verification Program
+
+## Outcome
+
+Establish a four-slice security assurance program for TypeFerry (`typeferry-ts`,
+`typeferry-py`, `typeferry-go`, and `template`) so each slice can be approved,
+implemented, verified, and shipped independently: (1) auditing post-hardening
+surfaces shipped December 2–5, (2) publishing a drift-checked Threat Model and
+Security Assurance Matrix, (3) adding stateful cross-runtime differential
+fuzzing on top of `TFTest IR v1`, and (4) establishing continuous multi-runtime
+fuzzing, third-party audit readiness, and an optional isolated DAST
+(Dynamic Application Security Testing) reference-app harness.
+
+## Problem and evidence
+
+TypeFerry already enforces substantial protocol, runtime, and supply-chain
+security controls:
+
+- **Cross-runtime P0/P1/P2 hardening:**
+  `specs/2026-11-25-monorepo-security-hardening.md` and
+  `specs/2026-11-26-p2-security-hardening-and-parity.md` closed protocol, EJSON,
+  WebSocket, rate-limiter, JWT, and Redis signing defects across runtimes.
+- **CI and supply-chain trust:**
+  `specs/2026-12-02-security-ci-hardening.md`, `.github/workflows/security.yml`,
+  `.github/workflows/codeql.yml`, `.github/workflows/scorecard.yml`,
+  `.github/workflows/release.yml`, `.semgrep/typeferry-invariants.yml`, and
+  `SECURITY.md` enforce SHA-pinned workflows, Zizmor, Gitleaks, OSV-Scanner,
+  OpenSSF Scorecard, SLSA provenance/SBOM attestations, Ruff `S`, `gosec`,
+  Semgrep invariants, and Go parser fuzzing (`ejson`, `websocket`, `auth`,
+  `httptransport`).
+- **Declarative cross-language conformance:** `TFTest IR v1`
+  (`docs/conformance/README.md`, `docs/conformance/schema/tftest-ir-v1.schema.json`,
+  and 10 wire security scenarios under `docs/conformance/specs/protocol/security/`)
+  drives real loopback TypeScript, Python, and Go servers through one shared
+  wire driver (`typeferry-ts/src/test/conformance/wire-driver.ts`).
+
+Four assurance gaps remain:
+
+1. **Unaudited post-hardening surfaces (Dec 2–5):**
+   Three major feature sets landed after the November 25–26 security audits and
+   December 2 CI hardening spec:
+   - WorkOS auth plugin and native iOS / Capacitor BFF (`typeferry-ts/src/workos/`,
+     `specs/2026-12-02-workos-auth-plugin.md`,
+     `specs/2026-12-05-workos-local-identity-native-and-cluster.md`).
+   - SQLite live plugin (`typeferry-ts/src/sqlite/`,
+     `specs/2026-12-04-sqlite-live-plugin.md`).
+   - Zero-config browser default origins and dev WebSocket proxy
+     (`typeferry-ts/src/client/backend-origin.ts`,
+     `typeferry-ts/src/application/proxy.ts`,
+     `specs/2026-12-04-browser-default-origin-and-render-deployment.md`).
+2. **Fragmented security claims:** Trust boundaries, host responsibilities, and
+   links from threats to executable CI proofs are dispersed across
+   `PROTOCOL.md`, `SECURITY.md`, `.semgrep/typeferry-invariants.yml`, and
+   historical specs with no automated drift check.
+3. **No stateful cross-runtime differential fuzzing:** Go parser fuzz targets
+   exercise isolated packages, and `wire-driver.ts` replays fixed `TFTest IR v1`
+   scenarios, leaving randomized multi-client attack interleavings across
+   `typeferry-ts`, `typeferry-py`, and `typeferry-go` untested.
+4. **External proof and adversarial testing gaps:** There is no scheduled
+   cross-runtime stateful fuzzing cadence, no scoped third-party audit
+   readiness brief, and no documented policy/runbook for running an isolated
+   DAST harness against a live TypeFerry reference application.
+
+### Material uncertainty and deferral gates
+
+- **Dev-only property-based testing dependencies (Slice 4):** Whether Slice 4
+  introduces dev-only libraries such as `fast-check` (TypeScript) or
+  `hypothesis` (Python) for nightly parser fuzzing requires explicit approval
+  before modifying any manifest or lockfile (`docs/runbooks/update-dependency.md`).
+- **Optional grey-box DAST execution (Slice 4):** Whether an operator runs the
+  isolated reference-app DAST harness (and which scanner runs inside it) is
+  opt-in and strictly separated from developer hosts and CI defaults.
+
+## Scope and non-goals
+
+### In scope
+
+- **Slice 1:** Targeted white-box security audit, defect remediation,
+  regression tests, and Semgrep invariant rules for WorkOS BFF/native auth,
+  SQLite live queries, and browser default-origin/dev proxy behavior.
+- **Slice 2:** Authoritative Threat Model (`docs/security/threat-model.md`),
+  Security Assurance Matrix (`docs/security/assurance-matrix.md`), and a
+  zero-dependency CI drift verifier.
+- **Slice 3:** Seeded, deterministic, stateful cross-runtime differential fuzzer
+  layered on `TFTest IR v1` (`wire-driver.ts` + `/__test/*` control plane) with
+  delta minimization to schema-valid `.ir.json` reproducers.
+- **Slice 4:** Scheduled multi-runtime CI fuzzing in
+  `.github/workflows/security.yml`, third-party audit readiness brief
+  (`docs/security/audit-readiness.md`), and an isolated reference-app DAST
+  harness runbook (`docs/runbooks/security-dast-harness.md`).
+
+### Non-goals
+
+- Breaking changes to `PROTOCOL.md` v2 unless a slice discovers a confirmed
+  security defect; any wire change must follow `docs/runbooks/protocol-changes.md`.
+- Adding production runtime dependencies to `typeferry-ts`, `typeferry-py`,
+  `typeferry-go`, or `template`.
+- Running unverified third-party autonomous offensive containers or forked
+  pentest tools on developer hosts or against external networks.
+- Coupling TypeFerry repository checks or release workflows to external
+  downstream consumer repositories.
+
+## Design
+
+Each slice is scoped as an independent unit with its own acceptance gate and
+commits. Slices 1 and 2 can proceed in parallel or sequentially. Slice 3 depends
+only on the existing `TFTest IR v1` infrastructure (`just verify-shared-fixtures`)
+and feeds newly proven invariant IDs back into Slice 2's matrix. Slice 4 builds
+on Slices 2 and 3 to operationalize continuous fuzzing and external review.
+
+```text
+Slice 1: Post-Hardening Audit              Slice 2: Threat Model & Assurance Matrix
+(WorkOS, SQLite Live, Default Origin)      (docs/security/* + CI drift verifier)
+             \                                         /
+              +-------------------+-------------------+
+                                  |
+                                  v
+             Slice 3: Stateful Cross-Runtime Differential Fuzzer
+             (TFTest IR v1 wire-driver + TS/Py/Go loopback servers)
+                                  |
+                                  v
+             Slice 4: Continuous Fuzzing & External Proof Readiness
+             (Nightly CI sweeps, Audit Brief, Optional Isolated DAST Harness)
+```
+
+## Contracts
+
+### Slice 1 — Post-Hardening Surface Security Audit
+
+- **Target surfaces:**
+  - WorkOS BFF and native iOS/Capacitor auth:
+    `typeferry-ts/src/workos/server/{plugin,routes,cookies,webhooks,ticket-store,revocation-store,redis-stores,cluster-revocation,channels,rbac}.ts`
+    and `typeferry-ts/src/workos/react/workos-provider.tsx`.
+  - SQLite live plugin:
+    `typeferry-ts/src/sqlite/server/{engine,observer,publication,source,sqlite}.ts`
+    and `typeferry-ts/src/sqlite/{client,identity,window}.ts`.
+  - Zero-config browser origins and dev WebSocket proxy:
+    `typeferry-ts/src/client/backend-origin.ts`,
+    `typeferry-ts/src/client/client.ts`,
+    `typeferry-ts/src/client/client-socket.ts`, and
+    `typeferry-ts/src/application/proxy.ts`.
+- **Mandatory invariants verified by source review and adversarial tests:**
+  - **WorkOS:** `redirectUris` uses exact allowlist matching with no open
+    redirect or scheme confusion; PKCE S256 verifier binds to authorization
+    flow; originless `POST` CSRF exceptions apply strictly when `native` is
+    enabled and only to scoped native endpoints; single-use WebSocket tickets
+    consume atomically with finite TTL and bounded store size; `wos-session`
+    cookies enforce `HttpOnly`, `Secure`, `SameSite`, and scoping; webhook
+    signatures verify before dispatch with replay protection; Redis revocation
+    and ticket keys isolate namespaces and honor optional HMAC-SHA256
+    envelopes; `resolveLocalUser` never lets mutable local user records
+    overwrite immutable `workosUser` / `workosUserId` claims.
+  - **SQLite live:** all client-influenced filters, cursors, and identifiers
+    use parameterized queries or strict allowlisted identifiers (zero SQL
+    injection); authorization checks run on both initial subscribe and live
+    resync/invalidation; windows and active subscriptions enforce bounded
+    memory/row limits; row hydration strips or rejects `__proto__` / prototype
+    keys.
+  - **Browser default origin & dev proxy:** `resolveDefaultBrowserBackend()`
+    rejects `'null'` and non-`http:`/`https:` origins; `resolveBackendOrigins`
+    rejects credentials, paths, queries, and fragments on `ws:`/`wss:` origins
+    without echoing secrets in error text; `/typeferry-ws` upgrade tunneling in
+    `typeferry-ts/src/application/proxy.ts` stays scoped to `typeferry develop`
+    and never widens production server upgrade paths.
+- **Deliverables:** root-cause fixes for any confirmed defects, targeted
+  adversarial regression tests in the corresponding `*.unit.spec.ts` /
+  `*.integration.spec.ts` files, and new `.semgrep/typeferry-invariants.yml`
+  rules for statically checkable boundaries.
+
+### Slice 2 — Threat Model & Executable Security Assurance Matrix
+
+- **Deliverables:**
+  - `docs/security/threat-model.md`: documents trust boundaries (browser/native
+    client, reverse proxy, HTTP/WS server, Redis/Valkey cluster, MongoDB/SQLite
+    stores, WorkOS/OAuth identity providers, CI/release supply chain), attacker
+    models, TypeFerry framework guarantees, and host-application
+    responsibilities.
+  - `docs/security/assurance-matrix.md`: canonical mapping from stable invariant
+    IDs (`TF-SEC-001`, ...) to threat category, `PROTOCOL.md` or plugin contract
+    reference, enforcement owner, and executable proof (`TFTest IR v1` spec ID,
+    unit/integration test path, Go fuzz target, Semgrep rule ID, or CI job).
+  - `scripts/verify-security-assurance-matrix.py` (with unit tests in
+    `scripts/test_security_assurance_matrix.py`): zero-dependency checker wired
+    into CI that fails whenever a referenced path, `TFTest IR v1` spec ID,
+    Semgrep rule ID, or workflow job in `docs/security/assurance-matrix.md` is
+    missing or drifted.
+  - Navigation cross-links in `SECURITY.md`, `README.md`, and
+    `docs/agents/README.md`.
+
+### Slice 3 — Stateful Cross-Runtime Differential Fuzzer on `TFTest IR v1`
+
+- **Zero-dependency architecture:** Deterministic seeded PRNG (for example,
+  Mulberry32) in `typeferry-ts/src/test/conformance/differential-fuzzer.ts`
+  driving `ts-conformance-server.ts`,
+  `typeferry-py/scripts/conformance_server.py`, and
+  `typeferry-go/cmd/typeferry-conformance-server/main.go` over real loopback
+  sockets via existing `wire-driver.ts` primitives and `/__test/*` control
+  endpoints (`capabilities`, `configure`, `emit`, `inspect`).
+- **Action alphabet:** HTTP `POST /__h` requests (valid, missing `payload`,
+  malformed EJSON, oversized bodies, `Origin`/header permutations, anonymous
+  cache probes), WebSocket `/__w` upgrades (valid/invalid `Origin`, colliding
+  `?uuid=`, `?token=` when `allowQueryToken: false`), WebSocket frames (`rpc`,
+  `rpc:void`, `rpc:on` with UTF-8 and `:` delimiter payloads, `rpc:logout`,
+  malformed JSON/EJSON, oversized frames), server `POST /__test/emit` triggers,
+  rate-limit bursts, and abrupt client disconnects/reconnects.
+- **Three mandatory oracles:**
+  1. *Resilience & resource-cleanup oracle:* every step finishes within an
+     explicit per-action timeout, zero backend crashes or unhandled exceptions
+     occur, and after closing all clients `POST /__test/inspect` reports zero
+     active clients and zero leaked rooms.
+  2. *Security state-machine oracle:* unauthenticated or post-`rpc:logout`
+     clients never receive protected or user-scoped events; delimiter-injected
+     channel names never collide with protected or user-scoped rooms;
+     unauthenticated `?uuid=` collisions never evict active sessions;
+     authenticated method outputs never leak through anonymous method caches.
+  3. *Cross-runtime differential oracle:* normalized HTTP status/error
+     classes, WebSocket close codes, authentication states, and event-delivery
+     sets match across `typeferry-ts`, `typeferry-py`, and `typeferry-go`,
+     permitting only explicitly documented variances in `PROTOCOL.md` (such as
+     HTTP response `Content-Type` header variance).
+- **Reproducibility & minimization:** Runs log `TYPEFERRY_FUZZ_SEED`; on any
+  oracle failure, a deterministic delta-minimizer shrinks the failing action
+  trace and emits a schema-valid `TFTest IR v1` `.ir.json` reproducer validated
+  against `docs/conformance/schema/tftest-ir-v1.schema.json` in a temporary
+  path so confirmed defects convert directly into permanent regression specs
+  under `docs/conformance/specs/protocol/security/`.
+- **Execution budgets:** Fast deterministic smoke seeds via a `just` recipe
+  (bounded under 60 seconds) plus configurable seed/step budgets for deeper
+  scheduled runs.
+
+### Slice 4 — Continuous Multi-Runtime Fuzzing & External Proof Readiness
+
+- **Scheduled CI fuzzing (`.github/workflows/security.yml`):** Add a
+  `schedule` / `workflow_dispatch` job executing the Slice 3 cross-runtime
+  differential fuzzer across randomized seeds alongside expanded Go parser
+  fuzzing and seeded TypeScript/Python parser fuzz suites. Keep all workflow
+  actions pinned to full commit SHAs and permissions restricted to
+  `contents: read`. Any proposal to add dev-only `fast-check` or `hypothesis`
+  packages requires explicit approval at Slice 4 kickoff.
+- **Third-Party Audit Readiness Brief (`docs/security/audit-readiness.md`):**
+  Scope manifest (supported packages, release tarball verification via
+  `gh attestation verify`), architecture entry points, trust boundaries,
+  reproducible build/test commands, and out-of-scope exclusions.
+- **Optional Isolated Reference-App DAST Runbook
+  (`docs/runbooks/security-dast-harness.md`):** Documents how an authorized
+  operator runs an ephemeral, network-isolated container stack (`template/` +
+  fake WorkOS provider + SQLite live + Redis) with zero host mounts and
+  disposable dummy secrets for grey-box HTTP/auth testing. Explicitly forbids
+  running unverified autonomous pentest forks on developer hosts.
+
+## Security and data
+
+- `/__test/*` control-plane endpoints remain strictly isolated to test
+  conformance entrypoints outside shipped runtime artifacts
+  (`docs/conformance/README.md`).
+- Differential fuzzers and optional DAST harnesses bind exclusively to loopback
+  or isolated container networks, use synthetic credentials, and never access
+  production data or host secrets.
+- Confirmed vulnerabilities discovered in any slice receive fail-closed
+  root-cause fixes, `PROTOCOL.md` / `docs/conformance/` updates when wire
+  contracts change, and permanent regression tests.
+
+## Acceptance criteria
+
+### Slice 1 — Post-Hardening Surface Audit
+
+- **S1-A1:** Every audit target across WorkOS BFF/native auth, SQLite live
+  queries, and default-origin/dev proxy either satisfies its stated security
+  invariants or has a root-cause fix and regression test merged.
+- **S1-A2:** Statically enforceable invariants discovered during the Slice 1
+  audit are codified in `.semgrep/typeferry-invariants.yml` and pass against the
+  repository.
+- **S1-A3:** All `typeferry-ts` lint, typecheck, unit, integration, and
+  browser suites remain green after Slice 1 changes.
+
+### Slice 2 — Threat Model & Assurance Matrix
+
+- **S2-A1:** `docs/security/threat-model.md` explicitly defines every trust
+  boundary, attacker capability, framework guarantee, and host responsibility.
+- **S2-A2:** `docs/security/assurance-matrix.md` maps every critical security
+  invariant ID to a concrete contract reference and at least one automated proof.
+- **S2-A3:** `scripts/verify-security-assurance-matrix.py` passes on the
+  committed matrix and fails deterministically in unit tests when an invariant
+  points to a missing file, spec ID, Semgrep rule, or CI job.
+
+### Slice 3 — Stateful Cross-Runtime Differential Fuzzer
+
+- **S3-A1:** Running `differential-fuzzer.ts` with a fixed seed reproduces
+  identical action traces and passes all three oracles across `typeferry-ts`,
+  `typeferry-py`, and `typeferry-go` simultaneously.
+- **S3-A2:** When a deliberate security or parity fault is injected into a test
+  target, the fuzzer detects the violation, minimizes the failing trace, and
+  emits a schema-valid `TFTest IR v1` reproducer passing
+  `docs/conformance/schema/tftest-ir-v1.schema.json` validation.
+- **S3-A3:** Every fuzz run tears down all clients/servers cleanly within
+  bounded timeouts (`clientCount === 0`, zero leaked rooms, zero orphan
+  processes).
+- **S3-A4:** The smoke-seed suite finishes within its bounded `just` target
+  runtime budget without flaking.
+
+### Slice 4 — Continuous Fuzzing & External Proof Readiness
+
+- **S4-A1:** `.github/workflows/security.yml` runs scheduled multi-runtime
+  differential and parser fuzzing using SHA-pinned actions and least-privilege
+  permissions, passing YAML and Zizmor validation.
+- **S4-A2:** `docs/security/audit-readiness.md` matches actual repository
+  paths, verification commands, and release attestation steps.
+- **S4-A3:** `docs/runbooks/security-dast-harness.md` defines reproducible
+  container isolation, dummy-credential boundaries, and safety gates without
+  requiring unverified external images on developer machines.
+
+## Risks and recovery
+
+- **Non-determinism or flaky differential runs:** Mitigate with deterministic
+  PRNG seeds, explicit per-step timeouts, `try`/`finally` server/socket
+  teardown, and strict normalization of documented `PROTOCOL.md` variances.
+- **False-positive differential failures:** Encode allowed protocol variances
+  (such as HTTP `Content-Type` differences) in one table linked to
+  `PROTOCOL.md`.
+- **CI runtime inflation:** Keep PR/local fuzz smoke budgets under 60 seconds
+  and reserve multi-seed sweeps for `schedule` / `workflow_dispatch`.
+- **Rollback:** Each slice lands in independent atomic commits and can be
+  reverted cleanly without disturbing prior slices or runtime wire contracts.
+
+## Execution checklist
+
+### Slice 1 — Post-Hardening Surface Audit
+- [ ] Audit `typeferry-ts/src/workos/` (redirect URIs, PKCE, originless POST CSRF, WS tickets, sealed cookies, webhooks, Redis cluster revocation, `resolveLocalUser`).
+- [ ] Audit `typeferry-ts/src/sqlite/` (parameterized queries, resync auth checks, window bounds, prototype-key safety).
+- [ ] Audit `typeferry-ts/src/client/backend-origin.ts`, `client.ts`, `client-socket.ts`, and `typeferry-ts/src/application/proxy.ts`.
+- [ ] Land root-cause fixes, adversarial regression tests, and `.semgrep/typeferry-invariants.yml` updates.
+
+### Slice 2 — Threat Model & Assurance Matrix
+- [ ] Author `docs/security/threat-model.md`.
+- [ ] Author `docs/security/assurance-matrix.md`.
+- [ ] Implement `scripts/verify-security-assurance-matrix.py` and `scripts/test_security_assurance_matrix.py`, wire into CI, and link from `SECURITY.md`, `README.md`, and `docs/agents/README.md`.
+
+### Slice 3 — Stateful Cross-Runtime Differential Fuzzer
+- [ ] Implement seeded generator, action executor, and three oracles in `typeferry-ts/src/test/conformance/differential-fuzzer.ts`.
+- [ ] Implement delta-minimizer and `TFTest IR v1` `.ir.json` reproducer emitter validated against `docs/conformance/schema/tftest-ir-v1.schema.json`.
+- [ ] Add self-test with synthetic fault injection and expose smoke `just` recipe.
+- [ ] Convert any uncovered bugs into permanent specs under `docs/conformance/specs/protocol/security/`.
+
+### Slice 4 — Continuous Fuzzing & External Proof Readiness
+- [ ] Add scheduled cross-runtime differential + parser fuzz job to `.github/workflows/security.yml` (requesting explicit approval if adding dev-only `fast-check` / `hypothesis`).
+- [ ] Author `docs/security/audit-readiness.md`.
+- [ ] Author `docs/runbooks/security-dast-harness.md`.
+
+## Verification results
+
+Pending execution — specification authored on 2026-12-06; implementation slices have not started.
