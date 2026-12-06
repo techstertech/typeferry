@@ -84,3 +84,48 @@ rules:
       - pattern: subprocess.Popen(..., shell=True, ...)
       - pattern: subprocess.check_output(..., shell=True, ...)
       - pattern: subprocess.check_call(..., shell=True, ...)
+
+  - id: typeferry-ts-workos-no-query-token-enabled
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      WorkOS WebSocket transport options must keep allowQueryToken disabled
+      to prevent bearer token leakage in upgrade URLs.
+    paths:
+      include:
+        - typeferry-ts/src/workos/
+      exclude:
+        - "*.spec.ts"
+        - "*.spec.tsx"
+    pattern: "allowQueryToken: true"
+
+  - id: typeferry-ts-workos-no-weak-sec-fetch-site
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Originless WorkOS POST CSRF guards must require Sec-Fetch-Site ===
+      'same-origin' when present rather than rejecting only 'cross-site'.
+    paths:
+      include:
+        - typeferry-ts/src/workos/
+      exclude:
+        - "*.spec.ts"
+        - "*.spec.tsx"
+    pattern-either:
+      - pattern: $H !== "cross-site"
+      - pattern: $H !== 'cross-site'
+
+  - id: typeferry-ts-sqlite-client-no-node-imports
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Browser-facing SQLite modules under typeferry-ts/src/sqlite/ must not
+      import Node.js built-ins; keep node:* imports inside src/sqlite/server/.
+    paths:
+      include:
+        - typeferry-ts/src/sqlite/
+      exclude:
+        - typeferry-ts/src/sqlite/server/
+        - "*.spec.ts"
+        - "*.spec.tsx"
+    pattern-regex: "(?:from|import\\s*\\()\\s*[\"']node:"

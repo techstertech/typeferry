@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: in-progress
 project: typeferry
 project-root: /Users/leonardo/Repositories/typeferry
 created: 2026-12-06
@@ -18,7 +18,9 @@ decision:
 supersedes:
 superseded-by:
 implementation:
-  commits: []
+  commits:
+    - a0bf981
+    - 3e6fe2a
   pull-request:
 ---
 
@@ -349,10 +351,10 @@ Slice 1: Post-Hardening Audit              Slice 2: Threat Model & Assurance Mat
 ## Execution checklist
 
 ### Slice 1 — Post-Hardening Surface Audit
-- [ ] Audit `typeferry-ts/src/workos/` (redirect URIs, PKCE, originless POST CSRF, WS tickets, sealed cookies, webhooks, Redis cluster revocation, `resolveLocalUser`).
-- [ ] Audit `typeferry-ts/src/sqlite/` (parameterized queries, resync auth checks, window bounds, prototype-key safety).
-- [ ] Audit `typeferry-ts/src/client/backend-origin.ts`, `client.ts`, `client-socket.ts`, and `typeferry-ts/src/application/proxy.ts`.
-- [ ] Land root-cause fixes, adversarial regression tests, and `.semgrep/typeferry-invariants.yml` updates.
+- [x] Audit `typeferry-ts/src/workos/` (redirect URIs, PKCE, originless POST CSRF, WS tickets, sealed cookies, webhooks, Redis cluster revocation, `resolveLocalUser`).
+- [x] Audit `typeferry-ts/src/sqlite/` (parameterized queries, resync auth checks, window bounds, prototype-key safety).
+- [x] Audit `typeferry-ts/src/client/backend-origin.ts`, `client.ts`, `client-socket.ts`, and `typeferry-ts/src/application/proxy.ts`.
+- [x] Land root-cause fixes, adversarial regression tests, and `.semgrep/typeferry-invariants.yml` updates.
 
 ### Slice 2 — Threat Model & Assurance Matrix
 - [ ] Author `docs/security/threat-model.md`.
@@ -372,4 +374,33 @@ Slice 1: Post-Hardening Audit              Slice 2: Threat Model & Assurance Mat
 
 ## Verification results
 
-Pending execution — specification authored on 2026-12-06; implementation slices have not started.
+### Slice 1 — Post-Hardening Surface Audit (Passed on 2026-12-06)
+
+- **Acceptance criteria:**
+  - `S1-A1`: **Passed.** Remediated all confirmed gaps across WorkOS (`a0bf981`), SQLite live & dev proxy (`3e6fe2a`), and browser-origin handling with matching adversarial regression tests.
+  - `S1-A2`: **Passed.** Added `typeferry-ts-workos-no-query-token-enabled`, `typeferry-ts-workos-no-weak-sec-fetch-site`, and `typeferry-ts-sqlite-client-no-node-imports` to `.semgrep/typeferry-invariants.yml`.
+  - `S1-A3`: **Passed.** Full `typeferry-ts` lint, typecheck, unit, integration, browser, build, and dry-run package checks passed after all code edits.
+- **Findings remediated:**
+  - `typeferry-ts/src/workos/server/routes.ts`: tightened originless native `POST` CSRF check to require `Sec-Fetch-Site: same-origin` when present and verify `Referer` origin against `allowedOrigins`; recovered `sessionId` via `getLogoutUrl()` `session_id` fallback on `POST /logout` when the access-token JWT expired so revocation and WS eviction still fire.
+  - `typeferry-ts/src/workos/server/plugin.ts`: rejected dangerous schemes (`javascript:`, `data:`, `vbscript:`, `file:`, `blob:`, `about:`), credentials, queries, and fragments in `native.redirectUris`; rejected control chars, whitespace, and semicolons in `routePrefix`; removed logged-out nodes from `nodesByWorkosUserId` on `ServerEvents.LOGOUT`.
+  - `typeferry-ts/src/workos/server/cookies.ts`: validated RFC 6265 cookie names, `SameSite` policy, `path`, and `domain` against CRLF, whitespace, and semicolon injection.
+  - `typeferry-ts/src/workos/server/redis-stores.ts`: reconstructed clean validated ticket records and verified nullable profile strings on consume to strip unexpected or `__proto__` keys.
+  - `typeferry-ts/src/workos/server/cluster-revocation.ts`: rejected empty or whitespace-only `signingSecret` when explicitly supplied.
+  - `typeferry-ts/src/sqlite/server/engine.ts`: enforced `publication.authorize()` re-validation even on cached resync keys, tore down subscriptions on resync authorization denial, and added defense-in-depth auth checks in `deliver()`.
+  - `typeferry-ts/src/sqlite/window.ts`: replaced `splice` argument spreading with `slice`/`concat` and added non-object row guards in `applySqliteLiveWindowSplice`.
+  - `typeferry-ts/src/application/proxy.ts`: sanitized `httpVersion`/`statusMessage` against CRLF, stripped `Transfer-Encoding`/`Connection` and forced `Connection: close` on non-101 upgrade rejections, and anchored `; Secure(?=;|$)` in cookie header normalization.
+- **Executed checks (pinned Node `v24.19.0`, npm `11.17.0`):**
+  - `npm run lint` (`eslint src/`): passed.
+  - `npm run typecheck` (`tsc --noEmit`): passed.
+  - `npm run test:unit`: 162 test files, 2,032 tests passed.
+  - `../scripts/run-with-mongodb.sh ../scripts/run-with-redis.sh ... npm run test:integration`: 17 test files, 119 tests passed.
+  - `npm run test:browser`: 5 test files, 25 tests passed.
+  - `npm run build` and `npm pack --dry-run` (676 files, 418.9 kB): passed.
+  - `docker run --rm --volume "$PWD:/src:ro" --workdir /src semgrep/semgrep:1.187.0@sha256:0c8dfa7aa1ca8c50233ec9110e8cd88d139dedd603d56507493f74c6f4b3e062 semgrep scan --config .semgrep/typeferry-invariants.yml --metrics=off --error`: 8 rules, 285 targets scanned, 0 findings.
+  - `typeferry-py/.venv/bin/python -m pytest scripts/test_security_workflows.py -q`: 4 passed.
+- **Disclosed pre-existing unrelated drift:**
+  - `scripts/test_github_actions_ci.py::test_workflow_is_github_native` and `scripts/test_release_workflow.py::test_release_workflow_publishes_verified_github_tarball` failed because those older tests still assert `# v6` on `actions/checkout` while `.github/workflows/{ci,release}.yml` already use `# v7.0.1` (outside Slice 1 scope).
+
+### Slices 2–4
+
+Pending execution.
