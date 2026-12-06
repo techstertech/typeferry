@@ -1,14 +1,3 @@
----
-status: active
-project: typeferry
-project-root: /Users/leonardo/Repositories/typeferry
-created: 2026-12-06
-updated: 2026-12-06
-owner: repository security and conformance
-related-specs:
-  - specs/2026-12-06-security-assurance-and-verification-program.md
----
-
 # Isolated Reference-App DAST Harness Runbook
 
 ## Purpose
@@ -40,22 +29,22 @@ Run optional grey-box Dynamic Application Security Testing (DAST) against an eph
 
 2. **Start isolated backing stores inside the network (no host volume mounts):**
 
-   Use the same replica-set configuration as [`template/compose.yaml`](../../template/compose.yaml) with ephemeral container storage (`--rm`, no persistent named volume):
+   Use the same replica-set flags as [`template/compose.yaml`](../../template/compose.yaml) with a digest-pinned MongoDB image from [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) and ephemeral container storage (`--rm`, no persistent named volume):
 
    ```sh
    docker run -d --rm \
      --name "typeferry-dast-mongo-${run_id}" \
      --network "typeferry-dast-net-${run_id}" \
      --network-alias mongodb \
-     mongo:8 \
+     mongo:7.0@sha256:8bb4442761a63a8dda452744082cdac9644b429807eb977b42324a63cef59ca4 \
      mongod --replSet rs0 --bind_ip_all --setParameter indexBuildMinAvailableDiskSpaceMB=50
    ```
 
-   Wait until `mongosh` initializes `rs0` on the ephemeral MongoDB container, and optionally start a digest-pinned Redis sidecar from [`.github/workflows/security.yml`](../../.github/workflows/security.yml) when exercising `clusterRevocation` or Redis transport rate limits.
+   Wait until `mongosh` initializes `rs0` on the ephemeral MongoDB container, and optionally start the digest-pinned `redis:7.4-alpine@sha256:...` sidecar from [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) and [`.github/workflows/release.yml`](../../.github/workflows/release.yml) when exercising `clusterRevocation` or Redis transport rate limits.
 
 3. **Build and launch the containerized `template/` target:**
 
-   Build from [`template/Dockerfile`](../../template/Dockerfile) (which already pins `node:26.5.1-bookworm-slim@sha256:...` and runs as non-root `USER node`) and start the container attached to the internal network:
+   Build from [`template/Dockerfile`](../../template/Dockerfile) (which already pins `node:26.5.1-bookworm-slim@sha256:...` and runs as non-root `USER node`) and start the container attached to the internal network using the variables required by [`template/server/config/environment.ts`](../../template/server/config/environment.ts):
 
    ```sh
    docker build -t "typeferry-dast-target:${run_id}" ./template
@@ -69,8 +58,9 @@ Run optional grey-box Dynamic Application Security Testing (DAST) against an eph
      --security-opt no-new-privileges \
      -e NODE_ENV=production \
      -e PORT=8002 \
-     -e MONGODB_URI="mongodb://mongodb:27017/typeferry_dast?replicaSet=rs0" \
-     -e TYPEFERRY_DAST_SECRET="${ephemeral_secret}" \
+     -e CLIENT_ORIGIN="http://app:8002" \
+     -e DATABASE_URL="mongodb://mongodb:27017/typeferry_dast?replicaSet=rs0" \
+     -e SAMPLE_AUTH_TOKEN="${ephemeral_secret}" \
      "typeferry-dast-target:${run_id}"
    ```
 

@@ -35,7 +35,7 @@ gh attestation verify typeferry-0.21.0.tgz \
 
 ## Architecture and Security Surfaces
 
-| Surface | TypeScript (`typeferry-ts/`) | Python (`typeferry-py/`) | Go (`typeferry-go/`) | Key Security Guarantees |
+| Surface | TypeScript (`typeferry-ts/` & `template/`) | Python (`typeferry-py/`) | Go (`typeferry-go/`) | Key Security Guarantees |
 |---|---|---|---|---|
 | HTTP `/__h` ingress, body limits, rate limits | `src/server/transports/node-hono-transport.ts`, `hono-rate-limit.ts`, `hono-streaming-body-limit.ts`, `origin-policy.ts` | `src/typeferry/server/` | `httptransport/` | Exact `Origin` admission before body read, ignored `X-Forwarded-For`, 413/429 limits, error redaction, anonymous-only method caching |
 | WebSocket `/__w` & `/typeferry-ws`, framing, rooms | `src/server/transports/websocket-transport.ts`, `ws-shared.ts` | `src/typeferry/server/` | `websocket/`, `runtime/` | Upgrade `Origin` policy, `allowQueryToken: false`, non-evicting `?uuid=` collision, 1009 frame caps, length-prefixed rooms, post-`rpc:logout` eviction |
@@ -55,14 +55,14 @@ Every audit scope item is backed by automated gates enforced across five reposit
 
 1. **Invariant & drift verification ([`scripts/verify-security-assurance-matrix.py`](../../scripts/verify-security-assurance-matrix.py)):** Confirms every `TF-SEC-001` through `TF-SEC-018` invariant links to existing files, `TFTest IR v1` spec IDs (`docs/conformance/specs/`), `.semgrep/typeferry-invariants.yml` rules, Go fuzz targets, and workflow jobs in `.github/workflows/`.
 2. **Custom Semgrep invariants ([`.semgrep/typeferry-invariants.yml`](../../.semgrep/typeferry-invariants.yml)):** Blocks `X-Forwarded-For` trust across TS/Python/Go, dynamic `eval`/`Function` in TS runtime source, `shell=True` in Python, enabling WorkOS `allowQueryToken`, weakening `Sec-Fetch-Site` native CSRF checks, and importing `node:*` modules into SQLite browser code.
-3. **Supply-chain & CI hardening ([`.github/workflows/security.yml`](../../.github/workflows/security.yml), [`.github/workflows/codeql.yml`](../../.github/workflows/codeql.yml), [`.github/workflows/scorecard.yml`](../../.github/workflows/scorecard.yml), [`.github/workflows/release.yml`](../../.github/workflows/release.yml)):** Full-SHA action pinning, `contents: read` least privilege, Zizmor, Gitleaks history scans, OSV-Scanner, OpenSSF Scorecard, CodeQL (`javascript-typescript`, `python`, `go`), npm install-script allowlisting (`scripts/verify-install-scripts.mjs`), and `npm audit signatures`.
+3. **Supply-chain & CI hardening ([`.github/workflows/ci.yml`](../../.github/workflows/ci.yml), [`.github/workflows/security.yml`](../../.github/workflows/security.yml), [`.github/workflows/codeql.yml`](../../.github/workflows/codeql.yml), [`.github/workflows/scorecard.yml`](../../.github/workflows/scorecard.yml), [`.github/workflows/release.yml`](../../.github/workflows/release.yml)):** Full-SHA action pinning, `contents: read` least privilege, Zizmor, Gitleaks history scans, OSV-Scanner, OpenSSF Scorecard, CodeQL (`javascript-typescript`, `python`, `go`), npm install-script allowlisting (`scripts/verify-install-scripts.mjs`), and `npm audit signatures`.
 4. **Cross-runtime conformance & stateful differential fuzzing:** [`docs/conformance/specs/protocol/security/`](../conformance/specs/protocol/security) replays 10 security wire specs identically over loopback sockets against `ts`, `py`, and `go`; [`typeferry-ts/src/test/conformance/differential-fuzzer.ts`](../../typeferry-ts/src/test/conformance/differential-fuzzer.ts) fuzzes randomized multi-client action traces across all three runtimes with automatic delta minimization to schema-valid `.ir.json` reproducers.
 
 ---
 
 ## Reproducible Verification and Fuzzing Commands
 
-Run all commands below from the repository root (`/Users/leonardo/Repositories/typeferry` or your checkout root) unless another working directory is shown.
+Run all commands below from the repository root unless another working directory is shown.
 
 ### Toolchain prerequisites
 

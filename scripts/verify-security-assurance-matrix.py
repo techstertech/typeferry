@@ -156,8 +156,10 @@ def _validate_proof_token(
         return []
 
     return [
-        f"{row_id}: unsupported proof token '{token}' "
-        f"(allowed prefixes: {', '.join(ALLOWED_PROOF_PREFIXES)})"
+        (
+            f"{row_id}: unsupported proof token '{token}' "
+            f"(allowed prefixes: {', '.join(ALLOWED_PROOF_PREFIXES)})"
+        )
     ]
 
 

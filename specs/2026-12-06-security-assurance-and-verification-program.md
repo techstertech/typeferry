@@ -27,6 +27,8 @@ implementation:
     - e3856ce
     - 1dc0e14
     - 4eac34b
+    - cfa277c
+    - 05eeb9f
   pull-request:
 ---
 
@@ -444,3 +446,14 @@ Slice 1: Post-Hardening Audit              Slice 2: Threat Model & Assurance Mat
   - `typeferry-py/.venv/bin/python -m pytest scripts/test_security_assurance_matrix.py scripts/test_security_workflows.py -q`: verified matrix drift checks and workflow security controls.
 - **Disclosed check status:**
   - Local `zizmor` CLI was not installed in the developer environment; CI runs `zizmorcore/zizmor-action` on `ubuntu-24.04` in `.github/workflows/security.yml`.
+
+### Post-Ship Review, Retro, and Fix (rrf — 2026-12-06)
+
+- **Findings remediated (`05eeb9f` and follow-up doc/lint commit):**
+  - `typeferry-ts/src/application/proxy.ts`: split global `HEADER_CRLF_PATTERN` (`/[\r\n]/gu`) into non-global `HEADER_CRLF_PATTERN` (`/[\r\n]/u`) for `.test()` and global `HEADER_CRLF_STRIP_PATTERN` (`/[\r\n]/gu`) for `.replace()`, fixing a stateful `lastIndex` bypass across consecutive CRLF-injected headers; added unit regression coverage in `proxy.unit.spec.ts`.
+  - `typeferry-ts/src/test/conformance/differential-fuzzer.ts`: bounded `runRpcWithEventDrain` strictly against `deadline - Date.now()` instead of clamping at `50ms`.
+  - `scripts/verify-security-assurance-matrix.py`: parenthesized the concatenated f-string in `_validate_proof_token` so `ruff check` (`ISC004`) passes cleanly.
+  - `docs/runbooks/security-dast-harness.md` & `docs/security/audit-readiness.md`: removed local developer checkout paths and YAML frontmatter mismatch, aligned `template/` DAST env vars (`CLIENT_ORIGIN`, `DATABASE_URL`, `SAMPLE_AUTH_TOKEN`) with `template/server/config/environment.ts`, corrected image/workflow references (`mongo:7.0@sha256:...`, `redis:7.4-alpine@sha256:...`, `.github/workflows/ci.yml`), and tightened audit table headers.
+- **Executed post-fix checks:**
+  - `npm run lint`, `npm run typecheck`, `proxy.unit.spec.ts` (6 tests), `differential-fuzzer.unit.spec.ts` (3 tests), `proxy.integration.spec.ts` (4 tests), and `just verify-differential-fuzz` (`[ts,py,go]`, 6 tests).
+  - `ruff check` and `mypy` on `scripts/verify-security-assurance-matrix.py`, `python3 scripts/verify-security-assurance-matrix.py` (18 invariants), `pytest scripts/test_security_assurance_matrix.py scripts/test_security_workflows.py -q` (6 passed), local-path scan (`0` matches), and Markdown relative link check.
