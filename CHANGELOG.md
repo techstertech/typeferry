@@ -2,6 +2,8 @@
 
 ## 2026-12-06
 
+- chore(release): prepare TypeScript 0.23.0 GitHub Release
+- feat(application): add managed ESLint 10 (`@eslint-react/eslint-plugin`) and Prettier (`prettier-plugin-tailwindcss`) CLI commands (`typeferry lint`, `typeferry format`) and preset exports (`typeferry/eslint`, `typeferry/prettier`)
 - chore(release): prepare TypeScript 0.22.0 GitHub Release
 - feat(security): emit baseline HTTP security response headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`) by default and production-gated `Strict-Transport-Security` and `Content-Security-Policy` across TypeScript, Python, and Go transports with configurable overrides and CSP extension
 
