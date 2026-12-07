@@ -45,6 +45,7 @@ TypeFerry owns:
 
 - `typeferry develop`.
 - `typeferry build`.
+- `typeferry lint` and `typeferry format`.
 - `typeferry test` and its unit, integration, and browser projects.
 - Vite development and client-build configuration.
 - Server bundling and development watch behavior.
@@ -53,11 +54,13 @@ TypeFerry owns:
 - Test discovery and required framework test setup.
 - An optional typed `typeferry.config.ts` contract.
 - A supported test API exported from `typeferry/test`.
+- Default ESLint and Prettier presets exported from `typeferry/eslint` and
+  `typeferry/prettier` (with optional application-local override files).
 
 Applications continue to own:
 
 - TypeScript configuration and type-checking commands.
-- ESLint and Prettier configuration and commands.
+- Optional local ESLint and Prettier overrides.
 - Runtime selection through Mise.
 - npm policy and the package lock.
 - Production Docker configuration.
@@ -70,7 +73,7 @@ Applications continue to own:
 This proposal does not include:
 
 - A bundled Node.js runtime, native launcher, or installer.
-- TypeScript, ESLint, or Prettier presets.
+- TypeScript `tsconfig` presets.
 - Managed dotfiles, synchronization, or configuration migrations.
 - Dockerfile or Compose generation.
 - Container lifecycle commands.
@@ -367,8 +370,8 @@ when its final public contracts are accepted.
 - Unit, integration, and browser test behavior remains equivalent.
 - Tests import supported runner APIs from `typeferry/test` without a direct
   Vitest dependency.
-- TypeScript, ESLint, Prettier, Mise, npm policy, production Docker, and MongoDB
-  Compose behavior remain application-owned.
+- TypeScript, optional local lint/formatting overrides, Mise, npm policy,
+  production Docker, and MongoDB Compose behavior remain application-owned.
 - Development shutdown, backend failure, proxy, and watch behavior remain
   observable and tested.
 - Production artifacts remain compatible with the existing startup script and

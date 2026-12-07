@@ -1,9 +1,9 @@
 # TypeScript application framework
 
-TypeFerry provides a conventional development, production-build, and test
-toolchain through the published `typeferry` package. Applications use the
-framework commands without maintaining TypeFerry-specific Vite, Vitest,
-esbuild, proxy, or process-orchestration files.
+TypeFerry provides a conventional development, production-build, lint, format,
+and test toolchain through the published `typeferry` package. Applications use
+the framework commands without maintaining TypeFerry-specific Vite, Vitest,
+esbuild, proxy, ESLint, Prettier, or process-orchestration files.
 
 ## Install and add scripts
 
@@ -18,6 +18,10 @@ Expose the package-owned commands through the application manifest:
   "scripts": {
     "develop": "typeferry develop",
     "build": "typeferry build",
+    "lint": "typeferry lint",
+    "lint:fix": "typeferry lint --fix",
+    "format": "typeferry format",
+    "format:check": "typeferry format --check",
     "test": "typeferry test",
     "test:unit": "typeferry test unit",
     "test:integration": "typeferry test integration",
@@ -196,6 +200,56 @@ must remain before it.
 Testing Library and other libraries imported directly by application tests
 remain application dependencies.
 
+## Lint and format
+
+TypeFerry bundles ESLint (`9.39.5`), Prettier, and the baseline React, TypeScript,
+security, import-sorting, and Tailwind CSS plugins:
+
+```sh
+typeferry lint
+typeferry lint --fix
+typeferry lint -- --max-warnings 5 client/app.tsx
+typeferry format
+typeferry format --check
+typeferry format -- client/app.tsx
+```
+
+Both commands run zero-config out of the box when the application has no local
+ESLint or Prettier configuration. `typeferry lint` defaults to `--max-warnings 0`,
+enforces strict TypeScript, React and React hooks rules, `simple-import-sort`,
+`complexity: 10`, security checks, Prettier formatting, and `client/` /
+`common/` / `server/` layer boundaries. `typeferry format` writes formatting by
+default (`--check` verifies without modifying files), enables `jsxSingleQuote`,
+sorts Tailwind CSS classes, and applies TypeFerry's default ignores when no
+`.prettierignore` exists.
+
+To override defaults or enable IDE extension auto-discovery, add thin local
+configuration files that extend the exported presets:
+
+```ts
+// eslint.config.ts
+import { defineEslintConfig } from "typeferry/eslint";
+
+export default defineEslintConfig({
+  ignores: ["generated/**"],
+  globals: { __BUILD_ID__: "readonly" },
+  overrides: [{ rules: { complexity: "off" } }],
+});
+```
+
+```js
+// prettier.config.mjs
+import { definePrettierConfig } from "typeferry/prettier";
+
+export default definePrettierConfig({ printWidth: 100 });
+```
+
+When a local `eslint.config.*`, Prettier config file, or `.prettierignore`
+exists at the application root, `typeferry lint` and `typeferry format` defer to
+it automatically, and `defineEslintConfig` respects the local Prettier settings
+without overriding them. Pass `prettier: false` to `defineEslintConfig` to
+disable `prettier/prettier` inside ESLint.
+
 ## Optional configuration
 
 Create `typeferry.config.ts` only when a supported default must change:
@@ -334,8 +388,10 @@ by default; an application may explicitly override that policy in this callback.
 6. Import runner APIs from `typeferry/test`.
 7. Remove obsolete `vite.config.*`, `vitest.config.*`, and custom development
    orchestration only after their behavior is represented by TypeFerry.
-8. Retain application-owned TypeScript, lint, formatting, environment,
-   production-container, and infrastructure configuration.
+8. Retain application-owned TypeScript, environment, production-container, and
+   infrastructure configuration. ESLint and Prettier may be migrated to
+   `typeferry lint`, `typeferry format`, `typeferry/eslint`, and
+   `typeferry/prettier` with optional local override files.
 9. Run all test projects and a production build before deleting the old path.
 
 Do not silently discard application-specific plugins or build behavior. If the

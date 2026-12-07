@@ -36,6 +36,8 @@ exports. Use only paths declared by the installed package:
 | SQLite server (`node:sqlite`) | `typeferry/sqlite/server`  |
 | SQLite React hook          | `typeferry/sqlite/react`      |
 | Application configuration  | `typeferry/config`            |
+| ESLint flat config preset  | `typeferry/eslint`            |
+| Prettier config preset     | `typeferry/prettier`          |
 | Vitest-compatible test API | `typeferry/test`              |
 
 Consult the installed `typeferry/package.json` when validating an import not
@@ -61,8 +63,10 @@ dist/                 generated build output
 
 The `@/` alias resolves to the application root. Keep portable contracts in
 `common/`; browser code must not import Node-only `server/` modules. TypeFerry
-does not currently scaffold these files or own the application's TypeScript,
-ESLint, Prettier, runtime-manager, environment, Docker, or Compose setup.
+provides zero-config `typeferry lint` and `typeferry format` commands alongside
+`typeferry/eslint` and `typeferry/prettier` for optional local override files.
+TypeFerry does not currently scaffold these files or own the application's
+TypeScript, runtime-manager, environment, Docker, or Compose setup.
 
 Use these scripts unless the application already has equivalent wrappers:
 
@@ -71,6 +75,10 @@ Use these scripts unless the application already has equivalent wrappers:
   "scripts": {
     "develop": "typeferry develop",
     "build": "typeferry build",
+    "lint": "typeferry lint",
+    "lint:fix": "typeferry lint --fix",
+    "format": "typeferry format",
+    "format:check": "typeferry format --check",
     "test": "typeferry test",
     "test:unit": "typeferry test unit",
     "test:integration": "typeferry test integration",

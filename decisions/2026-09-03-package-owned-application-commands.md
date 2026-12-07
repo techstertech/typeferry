@@ -32,6 +32,12 @@ Keep TypeScript, ESLint, Prettier, Mise, production Docker, and MongoDB Compose
 configuration application-owned. Remove the template's development image and
 Compose development service.
 
+> Note (2026-12-06): ESLint and Prettier ownership moved into the `typeferry`
+> package (`typeferry lint`, `typeferry format`, `typeferry/eslint`,
+> `typeferry/prettier`) under [2026-12-06-managed-eslint-and-prettier.md](2026-12-06-managed-eslint-and-prettier.md).
+> TypeScript, Mise, production Docker, and MongoDB Compose remain
+> application-owned.
+
 Keep application tooling isolated in package application and CLI modules.
 Existing runtime exports must not import those modules. Use Vite `7.3.6`, the
 security-patched release in the existing compatible major, because adopting

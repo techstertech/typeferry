@@ -36,6 +36,8 @@ commands, optional configuration, safety boundaries, and completion checks.
 | `typeferry/sqlite/server` | `node:sqlite` runtime, transactions, and live SQL publications |
 | `typeferry/sqlite/react` | React `useSqliteLivePublication` hook |
 | `typeferry/config` | Optional typed application configuration |
+| `typeferry/eslint` | Default ESLint flat config and `defineEslintConfig` helper |
+| `typeferry/prettier` | Default Prettier config and `definePrettierConfig` helper |
 | `typeferry/test` | Unstable mirror of the installed Vitest API |
 
 Applications should import these compiled package exports. Do not alias or import TypeFerry source files from application code.
@@ -50,10 +52,17 @@ Applications using the conventional root-level `client/`, `common/`,
   "scripts": {
     "develop": "typeferry develop",
     "build": "typeferry build",
+    "lint": "typeferry lint",
+    "format": "typeferry format",
+    "format:check": "typeferry format --check",
     "test": "typeferry test"
   }
 }
 ```
+
+`typeferry lint` and `typeferry format` run zero-config by default and defer to
+local `eslint.config.*` / Prettier config files when present (extendable via
+`typeferry/eslint` and `typeferry/prettier`).
 
 `typeferry test unit`, `typeferry test integration`, and
 `typeferry test browser` select one project. Add `--watch` for watch mode.
