@@ -6,7 +6,7 @@ The TypeScript implementation (`typeferry-ts/`) is marked `"private": true` to p
 
 | Implementation | Distribution identity | Version | Status |
 |---|---|---|---|
-| TypeScript | [`techstertech/typeferry` GitHub Releases](https://github.com/techstertech/typeferry/releases) (`typeferry-<version>.tgz`) | `0.21.0` | Published at [`v0.21.0`](https://github.com/techstertech/typeferry/releases/tag/v0.21.0); npm publication retired |
+| TypeScript | [`techstertech/typeferry` GitHub Releases](https://github.com/techstertech/typeferry/releases) (`typeferry-<version>.tgz`) | `0.22.0` | Published at [`v0.22.0`](https://github.com/techstertech/typeferry/releases/tag/v0.22.0); npm publication retired |
 | Python | `typeferry-py` | `0.2.0` | Temporary identity; publication disabled |
 | Go | `github.com/leonardoventurini/typeferry/typeferry-go` | Untagged | Approved API; local and remote parity passed; no release tag |
 
@@ -40,6 +40,17 @@ adapter dependencies. MongoDB live views, a Go client and extra OAuth providers
 are outside the accepted shared server scope.
 
 ## TypeScript release
+
+### `v0.22.0` GitHub Release
+
+`v0.22.0` adds safe default HTTP security response headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, and `X-Powered-By` removal in all environments; `Strict-Transport-Security: max-age=31536000` and a configurable SPA `Content-Security-Policy` in production) across `NodeHonoTransport` / `ServerOptions.securityHeaders` (with matching baseline/API parity across `typeferry-py` and `typeferry-go`) alongside signed SLSA build provenance and SPDX SBOM attestations via [GitHub Release `v0.22.0`](https://github.com/techstertech/typeferry/releases/tag/v0.22.0) on tag commit `9803edf` (workflow run `47722844177`).
+
+- Tarball URL: `https://github.com/techstertech/typeferry/releases/download/v0.22.0/typeferry-0.22.0.tgz`
+- Size: `427,470` bytes
+- SHA-256: `9bfc5e9e696c2e5344e5d677093c4cc4a2c3992468404fba11bab61e19689465`
+- Provenance bundle URL: `https://github.com/techstertech/typeferry/releases/download/v0.22.0/typeferry-0.22.0.tgz.intoto.jsonl`
+- SBOM URL: `https://github.com/techstertech/typeferry/releases/download/v0.22.0/typeferry-0.22.0.tgz.spdx.json`
+- Attestations: `gh attestation verify` passed for both `https://slsa.dev/provenance/v1` (online and offline `--bundle`) and `https://spdx.dev/Document`.
 
 ### `v0.21.0` GitHub Release
 
