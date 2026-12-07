@@ -32,14 +32,64 @@ describe('application CLI arguments', () => {
       command: 'develop',
       serverArguments: ['--seed'],
     })
+    expect(parseCliArguments(['lint'])).toEqual({
+      command: 'lint',
+      fix: false,
+      cache: false,
+      eslintArguments: [],
+    })
+    expect(parseCliArguments(['lint', '--fix', '--cache'])).toEqual({
+      command: 'lint',
+      fix: true,
+      cache: true,
+      eslintArguments: [],
+    })
+    expect(
+      parseCliArguments([
+        'lint',
+        '--fix',
+        '--',
+        'client/app.tsx',
+        '--max-warnings',
+        '5',
+      ]),
+    ).toEqual({
+      command: 'lint',
+      fix: true,
+      cache: false,
+      eslintArguments: ['client/app.tsx', '--max-warnings', '5'],
+    })
+    expect(parseCliArguments(['format'])).toEqual({
+      command: 'format',
+      check: false,
+      prettierArguments: [],
+    })
+    expect(parseCliArguments(['format', '--check'])).toEqual({
+      command: 'format',
+      check: true,
+      prettierArguments: [],
+    })
+    expect(
+      parseCliArguments(['format', '--check', '--', 'server/index.ts']),
+    ).toEqual({
+      command: 'format',
+      check: true,
+      prettierArguments: ['server/index.ts'],
+    })
   })
 
-  it('rejects unknown commands and test projects', () => {
-    expect(() => parseCliArguments(['lint'])).toThrow(/Unknown command/u)
+  it('rejects unknown commands, test projects, and malformed lint/format options', () => {
+    expect(() => parseCliArguments(['deploy'])).toThrow(/Unknown command/u)
     expect(() => parseCliArguments(['test', 'e2e'])).toThrow(
       /Unknown test project/u,
     )
     expect(() => parseCliArguments(['test', '--', '--watch'])).not.toThrow()
+    expect(() => parseCliArguments(['lint', '--fix', '--fix'])).toThrow()
+    expect(() => parseCliArguments(['lint', '--unknown'])).toThrow()
+    expect(() => parseCliArguments(['lint', 'client/app.tsx'])).toThrow()
+    expect(() => parseCliArguments(['format', '--check', '--check'])).toThrow()
+    expect(() => parseCliArguments(['format', '--unknown'])).toThrow()
+    expect(() => parseCliArguments(['format', 'server/index.ts'])).toThrow()
   })
 })
 

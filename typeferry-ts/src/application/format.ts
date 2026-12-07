@@ -1,0 +1,156 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+
+import type { ResolvedApplicationConfig } from './config'
+import {
+  DEFAULT_PRETTIER_IGNORES,
+  hasLocalPrettierConfig,
+  hasLocalPrettierIgnore,
+} from './prettier-config'
+import {
+  hasCliFlag,
+  hasPositionalArgument,
+  resolvePackageBinary,
+  resolveSiblingModule,
+  runNodeScript,
+} from './tool-process'
+
+export interface BuildFormatArgumentsInput {
+  readonly check: boolean
+  readonly prettierArguments: readonly string[]
+  readonly defaultConfigPath: string
+  readonly useLocalConfig: boolean
+  readonly ignorePath: string | undefined
+}
+
+const PRETTIER_VALUE_FLAGS = new Set([
+  '--config',
+  '--config-precedence',
+  '--ignore-path',
+  '--plugin',
+  '--parser',
+  '--print-width',
+  '--tab-width',
+  '--trailing-comma',
+  '--arrow-parens',
+  '--end-of-line',
+  '--prose-wrap',
+  '--quote-props',
+  '--html-whitespace-sensitivity',
+  '--embedded-language-formatting',
+  '--experimental-operator-position',
+  '--object-wrap',
+  '--stdin-filepath',
+  '--cache-location',
+  '--cache-strategy',
+  '--cursor-offset',
+  '--range-start',
+  '--range-end',
+  '--find-config-path',
+  '--file-info',
+  '--log-level',
+])
+
+const PRETTIER_ACTION_FLAGS = [
+  '--check',
+  '-c',
+  '--write',
+  '-w',
+  '--list-different',
+  '-l',
+]
+
+/**
+ * Constructs the Prettier CLI argument list while respecting local configs,
+ * ignore files, and explicit positional targets passed after `--`.
+ */
+export function buildFormatArguments(
+  input: BuildFormatArgumentsInput,
+): string[] {
+  const arguments_: string[] = []
+  const hasExplicitConfig = hasCliFlag(input.prettierArguments, [
+    '--config',
+    '--no-config',
+  ])
+  const hasExplicitIgnore = hasCliFlag(input.prettierArguments, [
+    '--ignore-path',
+    '--no-ignore-path',
+  ])
+
+  if (!input.useLocalConfig && !hasExplicitConfig) {
+    arguments_.push('--config', input.defaultConfigPath)
+  }
+
+  if (input.ignorePath !== undefined && !hasExplicitIgnore) {
+    arguments_.push('--ignore-path', input.ignorePath)
+  }
+
+  if (!hasCliFlag(input.prettierArguments, PRETTIER_ACTION_FLAGS)) {
+    arguments_.push(input.check ? '--check' : '--write')
+  }
+
+  arguments_.push(...input.prettierArguments)
+
+  if (!hasPositionalArgument(input.prettierArguments, PRETTIER_VALUE_FLAGS)) {
+    arguments_.push('.')
+  }
+
+  return arguments_
+}
+
+/**
+ * Runs Prettier against the resolved application root and returns its exit code.
+ */
+export async function runFormat(
+  config: ResolvedApplicationConfig,
+  options: {
+    readonly check: boolean
+    readonly prettierArguments: readonly string[]
+  },
+): Promise<number> {
+  const prettierBinary = resolvePackageBinary('prettier', 'bin/prettier.cjs')
+  const defaultConfigPath = resolveSiblingModule(
+    'default-prettier-config',
+    import.meta.dirname,
+    import.meta.filename,
+  )
+  const useLocalConfig = hasLocalPrettierConfig(config.root)
+  const needsTempIgnore =
+    !hasLocalPrettierIgnore(config.root) &&
+    !hasCliFlag(options.prettierArguments, [
+      '--ignore-path',
+      '--no-ignore-path',
+    ])
+
+  let temporaryIgnoreDirectory: string | undefined
+  let ignorePath: string | undefined
+
+  try {
+    if (needsTempIgnore) {
+      temporaryIgnoreDirectory = await mkdtemp(
+        path.join(os.tmpdir(), 'typeferry-prettier-ignore-'),
+      )
+      ignorePath = path.join(temporaryIgnoreDirectory, '.prettierignore')
+      await writeFile(
+        ignorePath,
+        `${DEFAULT_PRETTIER_IGNORES.join('\n')}\n`,
+        'utf8',
+      )
+    }
+
+    const arguments_ = buildFormatArguments({
+      check: options.check,
+      defaultConfigPath,
+      ignorePath,
+      prettierArguments: options.prettierArguments,
+      useLocalConfig,
+    })
+
+    return await runNodeScript(prettierBinary, arguments_, config.root)
+  } finally {
+    if (temporaryIgnoreDirectory !== undefined) {
+      await rm(temporaryIgnoreDirectory, { force: true, recursive: true })
+    }
+  }
+}

@@ -7,7 +7,7 @@ import * as testApi from '../testing'
 
 const PACKAGE_ROOT = path.resolve(import.meta.dirname, '../..')
 const TOOL_IMPORT_PATTERN =
-  /from ['"](?:vite|vitest|vitest\/node|esbuild|jiti|tree-kill|@vitejs\/|@vitest\/|@tailwindcss\/|@rollup\/plugin-babel)/u
+  /from ['"](?:vite|vitest|vitest\/node|esbuild|jiti|tree-kill|eslint|@eslint\/|eslint-|typescript-eslint|prettier|prettier-plugin-|globals|@vitejs\/|@vitest\/|@tailwindcss\/|@rollup\/plugin-babel)/u
 
 describe('application package contract', () => {
   it('publishes the CLI and additive application exports', async () => {
@@ -20,6 +20,8 @@ describe('application package contract', () => {
 
     expect(manifest.bin?.['typeferry']).toBe('dist/cli/index.js')
     expect(manifest.exports).toHaveProperty('./config')
+    expect(manifest.exports).toHaveProperty('./eslint')
+    expect(manifest.exports).toHaveProperty('./prettier')
     expect(manifest.exports).toHaveProperty('./test')
     expect(manifest.exports).toHaveProperty('./minimongo')
     expect(manifest.exports).toHaveProperty('./sqlite')

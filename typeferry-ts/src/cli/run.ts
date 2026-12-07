@@ -1,9 +1,11 @@
-import { runNative } from '../application/native'
-import { runNativeSimulator } from '../application/native-simulator'
 import { runBuild } from '../application/build'
 import { parseCliArguments } from '../application/cli-arguments'
 import { loadApplicationConfig } from '../application/config'
 import { runDevelop } from '../application/develop'
+import { runFormat } from '../application/format'
+import { runLint } from '../application/lint'
+import { runNative } from '../application/native'
+import { runNativeSimulator } from '../application/native-simulator'
 import { findApplicationRoot } from '../application/paths'
 import { runTests } from '../application/run-tests'
 
@@ -34,6 +36,25 @@ export async function runCli(arguments_: readonly string[]): Promise<void> {
 
   if (parsed.command === 'develop') {
     await runDevelop(config, parsed.serverArguments)
+    return
+  }
+
+  if (parsed.command === 'lint') {
+    const exitCode = await runLint(config, {
+      cache: parsed.cache,
+      eslintArguments: parsed.eslintArguments,
+      fix: parsed.fix,
+    })
+    if (exitCode !== 0) process.exitCode = exitCode
+    return
+  }
+
+  if (parsed.command === 'format') {
+    const exitCode = await runFormat(config, {
+      check: parsed.check,
+      prettierArguments: parsed.prettierArguments,
+    })
+    if (exitCode !== 0) process.exitCode = exitCode
     return
   }
 

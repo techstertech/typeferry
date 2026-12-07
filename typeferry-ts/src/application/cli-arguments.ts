@@ -16,6 +16,17 @@ export type CliArguments =
   | NativeCliArguments
   | { readonly command: 'develop'; readonly serverArguments: readonly string[] }
   | {
+      readonly command: 'lint'
+      readonly fix: boolean
+      readonly cache: boolean
+      readonly eslintArguments: readonly string[]
+    }
+  | {
+      readonly command: 'format'
+      readonly check: boolean
+      readonly prettierArguments: readonly string[]
+    }
+  | {
       readonly command: 'test'
       readonly project?: TestProjectName
       readonly testArguments: readonly string[]
@@ -29,7 +40,7 @@ const TEST_PROJECTS = new Set<TestProjectName>([
 ])
 
 export const CLI_USAGE =
-  'Usage: typeferry <develop [-- server-args...]|build [--target ios]|native <add|sync|open|devices|doctor|run|logs|screenshot> ios [--device name-or-UDID] [--json] [--output path] [--headless]|test [unit|integration|browser] [--watch] [-- vitest-args...]>'
+  'Usage: typeferry <develop [-- server-args...]|build [--target ios]|native <add|sync|open|devices|doctor|run|logs|screenshot> ios [--device name-or-UDID] [--json] [--output path] [--headless]|lint [--fix] [--cache] [-- eslint-args...]|format [--check] [-- prettier-args...]|test [unit|integration|browser] [--watch] [-- vitest-args...]>'
 
 export function parseCliArguments(arguments_: readonly string[]): CliArguments {
   const [command, ...rest] = arguments_
@@ -49,9 +60,80 @@ export function parseCliArguments(arguments_: readonly string[]): CliArguments {
     return { command, serverArguments: rest.slice(1) }
   }
 
+  if (command === 'lint') return parseLintArguments(rest)
+  if (command === 'format') return parseFormatArguments(rest)
   if (command === 'test') return parseTestArguments(rest)
 
   throw new Error(`Unknown command: ${command ?? '(missing)'}. ${CLI_USAGE}`)
+}
+
+function splitForwardedArguments(arguments_: readonly string[]): {
+  readonly ownArguments: readonly string[]
+  readonly forwardedArguments: readonly string[]
+} {
+  const separatorIndex = arguments_.indexOf('--')
+  return {
+    ownArguments:
+      separatorIndex === -1 ? arguments_ : arguments_.slice(0, separatorIndex),
+    forwardedArguments:
+      separatorIndex === -1 ? [] : arguments_.slice(separatorIndex + 1),
+  }
+}
+
+function parseLintArguments(arguments_: readonly string[]): CliArguments {
+  const { ownArguments, forwardedArguments } =
+    splitForwardedArguments(arguments_)
+  let fix = false
+  let cache = false
+
+  for (const argument of ownArguments) {
+    if (argument === '--fix') {
+      if (fix) throw new Error(`Duplicate lint option: --fix. ${CLI_USAGE}`)
+      fix = true
+      continue
+    }
+
+    if (argument === '--cache') {
+      if (cache) throw new Error(`Duplicate lint option: --cache. ${CLI_USAGE}`)
+      cache = true
+      continue
+    }
+
+    throw new Error(
+      `Unknown lint argument: ${argument}. Place ESLint flags or targets after --. ${CLI_USAGE}`,
+    )
+  }
+
+  return {
+    command: 'lint',
+    fix,
+    cache,
+    eslintArguments: forwardedArguments,
+  }
+}
+
+function parseFormatArguments(arguments_: readonly string[]): CliArguments {
+  const { ownArguments, forwardedArguments } =
+    splitForwardedArguments(arguments_)
+  let check = false
+
+  for (const argument of ownArguments) {
+    if (argument === '--check') {
+      if (check) throw new Error(`Duplicate format option: --check. ${CLI_USAGE}`)
+      check = true
+      continue
+    }
+
+    throw new Error(
+      `Unknown format argument: ${argument}. Place Prettier flags or targets after --. ${CLI_USAGE}`,
+    )
+  }
+
+  return {
+    command: 'format',
+    check,
+    prettierArguments: forwardedArguments,
+  }
 }
 
 function parseTestArguments(arguments_: readonly string[]): CliArguments {

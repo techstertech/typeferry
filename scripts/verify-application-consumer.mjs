@@ -30,6 +30,10 @@ async function main() {
 
     await writeFixture(applicationRoot, packageFile)
     run('npm', ['install', '--no-audit', '--no-fund'], applicationRoot)
+    run('npm', ['run', 'format:check'], applicationRoot)
+    run('npm', ['run', 'lint'], applicationRoot)
+    await verifyZeroConfigFailureModes(applicationRoot)
+    await verifyOverrideMode(applicationRoot)
     run('npm', ['run', 'build'], applicationRoot)
     run('npm', ['run', 'test'], applicationRoot)
     run('npm', ['run', 'runtime-smoke'], applicationRoot)
@@ -53,17 +57,100 @@ async function main() {
   }
 }
 
+async function verifyZeroConfigFailureModes(applicationRoot) {
+  const badImportPath = path.join(applicationRoot, 'client/bad-import.ts')
+  await writeFile(
+    badImportPath,
+    "import equal from '@/server/index'\n\nexport const leaked = equal\n",
+  )
+
+  try {
+    runExpectFailure('npm', ['run', 'lint'], applicationRoot)
+  } finally {
+    await rm(badImportPath, { force: true })
+  }
+
+  const unformattedPath = path.join(applicationRoot, 'client/unformatted.ts')
+  await writeFile(unformattedPath, 'export const semi = 1;\n')
+
+  try {
+    runExpectFailure('npm', ['run', 'format:check'], applicationRoot)
+    run(
+      'npx',
+      ['typeferry', 'format', '--', 'client/unformatted.ts'],
+      applicationRoot,
+    )
+    run('npm', ['run', 'format:check'], applicationRoot)
+  } finally {
+    await rm(unformattedPath, { force: true })
+  }
+}
+
+async function verifyOverrideMode(applicationRoot) {
+  await writeFile(
+    path.join(applicationRoot, 'prettier.config.mjs'),
+    [
+      "import { definePrettierConfig } from 'typeferry/prettier'",
+      '',
+      'export default definePrettierConfig({ printWidth: 100 })',
+      '',
+    ].join('\n'),
+  )
+
+  await writeFile(
+    path.join(applicationRoot, 'eslint.config.ts'),
+    [
+      "import { defineEslintConfig } from 'typeferry/eslint'",
+      '',
+      'export default defineEslintConfig({',
+      '  overrides: [{ rules: { complexity: \'off\' } }],',
+      '})',
+      '',
+    ].join('\n'),
+  )
+
+  // Verify both overrides: line length 86 (between 80 and 100) and complexity > 10.
+  await writeFile(
+    path.join(applicationRoot, 'client/override-check.ts'),
+    [
+      "export const wideLabel = '123456789012345678901234567890123456789012345678901234567'",
+      '',
+      'export function classifyOverridden(value: number): number {',
+      '  if (value === 1) return 1',
+      '  if (value === 2) return 2',
+      '  if (value === 3) return 3',
+      '  if (value === 4) return 4',
+      '  if (value === 5) return 5',
+      '  if (value === 6) return 6',
+      '  if (value === 7) return 7',
+      '  if (value === 8) return 8',
+      '  if (value === 9) return 9',
+      '  if (value === 10) return 10',
+      '  return 0',
+      '}',
+      '',
+    ].join('\n'),
+  )
+
+  run('npm', ['run', 'format:check'], applicationRoot)
+  run('npm', ['run', 'lint'], applicationRoot)
+}
+
 async function writeFixture(applicationRoot, packageFile) {
   const files = new Map([
     [
       'package.json',
-      JSON.stringify(
+      `${JSON.stringify(
         {
           name: 'typeferry-application-consumer',
           private: true,
           type: 'module',
           scripts: {
             build: 'typeferry build',
+            format: 'typeferry format',
+            'format:check': 'typeferry format --check',
+            lint: 'typeferry lint',
+            'lint:fix': 'typeferry lint --fix',
             test: 'typeferry test unit',
             'runtime-smoke':
               'node -e "Promise.all([import(\'typeferry/client\'), import(\'typeferry/server\'), import(\'typeferry/ejson\'), import(\'typeferry/minimongo\'), import(\'typeferry/sqlite\'), import(\'typeferry/sqlite/server\')])"',
@@ -75,24 +162,60 @@ async function writeFixture(applicationRoot, packageFile) {
         },
         null,
         2,
-      ),
+      )}\n`,
     ],
     [
       'client/index.html',
-      '<!doctype html><html><body><script type="module" src="/main.ts"></script></body></html>\n',
+      [
+        '<!doctype html>',
+        '<html>',
+        '  <body>',
+        '    <script type="module" src="/main.ts"></script>',
+        '  </body>',
+        '</html>',
+        '',
+      ].join('\n'),
     ],
     ['client/main.ts', "document.body.textContent = 'TypeFerry'\n"],
     [
       'server/index.ts',
-      "import equal from 'fast-deep-equal'\n\nconsole.log(equal('TypeFerry', 'TypeFerry'))\n",
+      [
+        "import equal from 'fast-deep-equal'",
+        '',
+        "console.log(equal('TypeFerry', 'TypeFerry'))",
+        '',
+      ].join('\n'),
     ],
     [
       'typeferry.config.ts',
-      `import { defineConfig } from 'typeferry/config'\n\nexport default defineConfig({ build: { sourceMaps: false, server: { external: ['${EXTERNAL_PACKAGE}'] } } })\n`,
+      [
+        "import { defineConfig } from 'typeferry/config'",
+        '',
+        'export default defineConfig({',
+        '  build: {',
+        '    sourceMaps: false,',
+        '    server: {',
+        `      external: ['${EXTERNAL_PACKAGE}'],`,
+        '    },',
+        '  },',
+        '})',
+        '',
+      ].join('\n'),
     ],
     [
       'test/application.unit.spec.ts',
-      "import { LocalCollection } from 'typeferry/minimongo'\nimport { expect, it } from 'typeferry/test'\n\nit('runs the packaged Minimongo export', () => {\n  const collection = new LocalCollection<{ name: string }>()\n  collection.insert({ name: 'TypeFerry' })\n\n  expect(collection.findOne({ name: 'TypeFerry' })?.name).toBe('TypeFerry')\n})\n",
+      [
+        "import { LocalCollection } from 'typeferry/minimongo'",
+        "import { expect, it } from 'typeferry/test'",
+        '',
+        "it('runs the packaged Minimongo export', () => {",
+        '  const collection = new LocalCollection<{ name: string }>()',
+        "  collection.insert({ name: 'TypeFerry' })",
+        '',
+        "  expect(collection.findOne({ name: 'TypeFerry' })?.name).toBe('TypeFerry')",
+        '})',
+        '',
+      ].join('\n'),
     ],
   ])
 
@@ -100,6 +223,20 @@ async function writeFixture(applicationRoot, packageFile) {
     const filePath = path.join(applicationRoot, relativePath)
     await mkdir(path.dirname(filePath), { recursive: true })
     await writeFile(filePath, contents)
+  }
+}
+
+function runExpectFailure(command, arguments_, cwd) {
+  const result = spawnSync(command, arguments_, {
+    cwd,
+    encoding: 'utf8',
+    env: process.env,
+  })
+
+  if (result.status === 0) {
+    throw new Error(
+      `Expected ${command} ${arguments_.join(' ')} to fail in ${cwd}, but it exited 0`,
+    )
   }
 }
 
