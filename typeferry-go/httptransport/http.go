@@ -42,6 +42,10 @@ type Options struct {
 	RateLimitWindow  time.Duration
 	AuthTimeout      time.Duration
 	ClientAddress    func(*http.Request) string
+	// DisableSecurityHeaders disables all default HTTP security response headers.
+	DisableSecurityHeaders bool
+	// SecurityHeaders overrides individual HTTP security response headers.
+	SecurityHeaders *SecurityHeadersOptions
 }
 
 type limiter struct {
@@ -102,14 +106,16 @@ func (limit *limiter) consume(key string) (bool, int, time.Duration) {
 // Handler applies transport-level origin, size, and rate policy before calling
 // an application-owned Server. It never binds a listener itself.
 type Handler struct {
-	server  *runtime.Server
-	options Options
-	origins map[string]struct{}
-	limit   *limiter
+	server          *runtime.Server
+	options         Options
+	origins         map[string]struct{}
+	limit           *limiter
+	securityHeaders []securityHeader
 }
 
 func New(server *runtime.Server, options Options) *Handler {
-	if options.Origins == nil && isProductionEnv() {
+	production := isProductionEnv()
+	if options.Origins == nil && production {
 		log.Printf("[TypeFerry] HTTP transport started without an origins allowlist in production")
 	}
 	if options.MaxBodyBytes <= 0 {
@@ -131,7 +137,12 @@ func New(server *runtime.Server, options Options) *Handler {
 	for _, origin := range options.Origins {
 		origins[origin] = struct{}{}
 	}
-	handler := &Handler{server: server, options: options, origins: origins}
+	handler := &Handler{
+		server:          server,
+		options:         options,
+		origins:         origins,
+		securityHeaders: resolveSecurityHeaders(options.DisableSecurityHeaders, options.SecurityHeaders, production),
+	}
 	if !options.DisableRateLimit {
 		handler.limit = &limiter{entries: make(map[string][]time.Time), max: options.RateLimitMax, window: options.RateLimitWindow}
 	}
@@ -139,6 +150,7 @@ func New(server *runtime.Server, options Options) *Handler {
 }
 
 func (handler *Handler) ServeHTTP(response http.ResponseWriter, request *http.Request) {
+	applySecurityHeaders(response, handler.securityHeaders)
 	if request.URL.Path != protocol.HTTPPath {
 		http.NotFound(response, request)
 		return

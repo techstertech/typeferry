@@ -46,10 +46,16 @@ from typeferry.server._authentication import authentication_succeeded
 from typeferry.server.client_node import ClientNode
 from typeferry.server.method import redact_method_telemetry
 from typeferry.server.transports._origins import (
+    is_production_env,
     origin_allowed,
     warn_if_origins_omitted_in_production,
 )
 from typeferry.server.transports.rate_limit import RateLimit, SlidingWindowLimiter
+from typeferry.server.transports.security_headers import (
+    SecurityHeadersMiddleware,
+    SecurityHeadersOptions,
+    resolve_security_headers,
+)
 from typeferry.server.transports.ws_shared import AUTH_TIMEOUT_MS
 from typeferry.utils.errors import Errors, PublicError, SchemaValidationError
 
@@ -97,6 +103,7 @@ class HttpTransport:
         allow_originless: bool = False,
         max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
         auth_timeout_ms: int = AUTH_TIMEOUT_MS,
+        security_headers: SecurityHeadersOptions | bool | None = None,
     ) -> None:
         if (
             isinstance(max_body_bytes, bool)
@@ -130,7 +137,16 @@ class HttpTransport:
             SlidingWindowLimiter(self.rate_limit) if self.rate_limit is not None else None
         )
 
+        resolved_security_headers = resolve_security_headers(
+            security_headers,
+            is_production=is_production_env(),
+        )
+
         middleware: list[Middleware] = []
+        if resolved_security_headers:
+            middleware.append(
+                Middleware(SecurityHeadersMiddleware, headers=resolved_security_headers)
+            )
         if origins is not None:
             middleware.append(
                 Middleware(

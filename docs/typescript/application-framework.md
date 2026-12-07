@@ -427,3 +427,42 @@ or reporting success. The transport applies byte limits and backpressure; routes
 own file validation, storage admission, disk budgets and idle/total deadlines.
 Request cancellation propagates through the raw request signal and body, including
 when an optional request observer is installed. See the [streaming contract](../../specs/2026-10-09-opt-in-streaming-http-bodies.md).
+
+## HTTP security headers
+
+`NodeHonoTransport` emits baseline defensive headers by default in every
+environment (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+`Referrer-Policy: strict-origin-when-cross-origin`, and a restrictive
+`Permissions-Policy`), and strips `X-Powered-By`.
+
+When `NODE_ENV === "production"`, `Server` also enables:
+
+- `Strict-Transport-Security: max-age=31536000` (without `includeSubDomains` or
+  `preload` by default).
+- A SPA-ready `Content-Security-Policy` allowing `'self'` scripts, connections,
+  and fonts, `'self' 'unsafe-inline'` styles, `'self' data:` images,
+  `object-src 'none'`, and `frame-ancestors 'none'`.
+
+`Cross-Origin-Resource-Policy` and `Cross-Origin-Embedder-Policy` stay disabled
+by default so public SVG badges or Open Graph cards continue working
+cross-origin. Route handlers that set a header explicitly keep their value.
+
+Extend CSP for external origins through `ServerOptions.securityHeaders`:
+
+```ts
+const server = new Server({
+  securityHeaders: {
+    contentSecurityPolicy: {
+      extend: {
+        styleSrc: ["https://fonts.googleapis.com"],
+        fontSrc: ["https://fonts.gstatic.com"],
+      },
+    },
+  },
+});
+```
+
+When `contentSecurityPolicy.enabled` is omitted, `extend` and `directives` stay
+inactive outside production so Vite HMR works during development while
+activating automatically when `NODE_ENV === "production"`. See the
+[HTTP security headers specification](../../specs/2026-12-06-http-security-headers.md).

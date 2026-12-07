@@ -37,6 +37,12 @@ import {
   HttpTransportEvents,
   SERVER_NOT_READY_RESPONSE,
 } from './node-hono-transport-contract'
+import {
+  createSecurityHeadersMiddleware,
+  resolveSecurityHeaders,
+  type ResolvedSecurityHeaders,
+  type SecurityHeadersOptions,
+} from './security-headers'
 import { AUTH_TIMEOUT_MS } from './ws-shared'
 
 /**
@@ -51,6 +57,7 @@ export class NodeHonoTransport {
   http: NodeHttpServer | undefined
   private httpRateLimiter: DisposableRateLimiter | undefined
   private authTimeoutMs: number
+  private securityHeaders: ResolvedSecurityHeaders
 
   constructor(
     server: Server,
@@ -60,12 +67,17 @@ export class NodeHonoTransport {
     requestBodySizeLimits: readonly RequestBodySizeLimit[] = [],
     allowOriginless = false,
     authTimeoutMs: number = AUTH_TIMEOUT_MS,
+    securityHeaders?: boolean | SecurityHeadersOptions,
   ) {
     if (!Number.isFinite(authTimeoutMs) || authTimeoutMs <= 0) {
       throw new Error('HTTP authTimeoutMs must be a positive finite number')
     }
     this.server = server
     this.authTimeoutMs = authTimeoutMs
+    this.securityHeaders = resolveSecurityHeaders(
+      securityHeaders,
+      process.env.NODE_ENV === 'production',
+    )
     this.app = new Hono()
 
     this.setupMiddleware(
@@ -80,6 +92,9 @@ export class NodeHonoTransport {
     )
     this.http = createServer((request, response) => {
       if (isRpcPath(request.url) && hasDuplicateRawOrigin(request.rawHeaders)) {
+        for (const [name, value] of this.securityHeaders.headers) {
+          response.setHeader(name, value)
+        }
         response.statusCode = 403
         response.end('Forbidden')
         return
@@ -179,6 +194,13 @@ export class NodeHonoTransport {
       )
     }
 
+    if (
+      this.securityHeaders.headers.length > 0 ||
+      this.securityHeaders.removePoweredBy
+    ) {
+      this.app.use('*', createSecurityHeadersMiddleware(this.securityHeaders))
+    }
+
     const originAllowed = createOriginChecker(origins, allowOriginless)
 
     // Application routes such as static assets and health checks are outside
@@ -239,11 +261,19 @@ export class NodeHonoTransport {
     env: HttpBindings,
   ): Promise<Response> | Response {
     if (!this.server.acceptConnections) {
+      const headers = new Headers({
+        'Retry-After': String(SERVER_NOT_READY_RESPONSE.retryAfterSeconds),
+      })
+
+      for (const [name, value] of this.securityHeaders.headers) {
+        if (!headers.has(name)) {
+          headers.set(name, value)
+        }
+      }
+
       return new Response(SERVER_NOT_READY_RESPONSE.body, {
         status: SERVER_NOT_READY_RESPONSE.status,
-        headers: {
-          'Retry-After': String(SERVER_NOT_READY_RESPONSE.retryAfterSeconds),
-        },
+        headers,
       })
     }
 

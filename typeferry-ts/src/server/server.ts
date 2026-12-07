@@ -29,6 +29,7 @@ import {
   WebSocketTransport,
 } from './transports'
 import type { RedisTransportOptions } from './transports/redis-transport'
+import type { SecurityHeadersOptions } from './transports/security-headers'
 import type { WebSocketTransportOptions } from './transports/websocket-transport'
 
 declare global {
@@ -116,6 +117,12 @@ export type ServerOptions = {
    * requests without Content-Length. Prefixes match complete path segments.
    */
   requestBodySizeLimits?: readonly RequestBodySizeLimit[]
+  /**
+   * HTTP security response headers policy. Baseline headers default to enabled;
+   * `Strict-Transport-Security` and `Content-Security-Policy` default to enabled
+   * when `NODE_ENV === 'production'`. Set `false` to disable completely.
+   */
+  securityHeaders?: boolean | SecurityHeadersOptions | undefined
   shouldAllowChannelSubscribe?: ChannelChecker
 }
 
@@ -196,6 +203,7 @@ export class Server<
     maxRequestBodySize = DEFAULT_MAX_REQUEST_BODY_SIZE_BYTES,
     requestBodySizeLimits = [],
     authTimeoutMs,
+    securityHeaders,
   }: ServerOptions = {}) {
     super(NO_CHANNEL)
 
@@ -225,6 +233,7 @@ export class Server<
       requestBodySizeLimits,
       allowOriginless,
       authTimeoutMs,
+      securityHeaders,
     )
     this.webSocketTransport = new WebSocketTransport(this, origins, ws)
     this.redisTransport = redis ? new RedisTransport(this, redis) : null
