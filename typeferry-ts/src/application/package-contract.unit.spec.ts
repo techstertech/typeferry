@@ -7,7 +7,7 @@ import * as testApi from '../testing'
 
 const PACKAGE_ROOT = path.resolve(import.meta.dirname, '../..')
 const TOOL_IMPORT_PATTERN =
-  /from ['"](?:vite|vitest|vitest\/node|esbuild|jiti|tree-kill|eslint|@eslint\/|eslint-|typescript-eslint|prettier|prettier-plugin-|globals|@vitejs\/|@vitest\/|@tailwindcss\/|@rollup\/plugin-babel)/u
+  /from ['"](?:vite|vitest|vitest\/node|esbuild|jiti|tree-kill|eslint|@eslint\/|@eslint-react\/|eslint-|typescript-eslint|prettier|prettier-plugin-|globals|@vitejs\/|@vitest\/|@tailwindcss\/|@rollup\/plugin-babel)/u
 
 describe('application package contract', () => {
   it('publishes the CLI and additive application exports', async () => {

@@ -32,7 +32,7 @@ Meanwhile, `typeferry` already owns `develop`, `build`, `test`, and `native` com
 
 - CLI commands: `typeferry lint` and `typeferry format`.
 - Subpath exports: `typeferry/eslint` and `typeferry/prettier`.
-- Production dependencies in `typeferry-ts/package.json` for ESLint (`9.39.5`), Prettier, and the baseline plugins.
+- Production dependencies in `typeferry-ts/package.json` for ESLint (`^10.16.0`), `@eslint-react/eslint-plugin`, Prettier, and the baseline plugins.
 - Generic rule baseline (strict TypeScript, React, React hooks, security, `simple-import-sort`, `complexity: 10`, `jsxSingleQuote: true`, `prettier-plugin-tailwindcss`, and `client`/`common`/`server` import boundaries).
 - Local config auto-discovery and override precedence (ESLint config files, Prettier config files, `.prettierignore`, and programmatic preset options).
 - Tooling isolation tests ensuring runtime entrypoints never import ESLint or Prettier modules.
@@ -90,14 +90,14 @@ No runtime network listeners, authentication flows, authorization checks, persis
 
 ## Risks and recovery
 
-- **ESLint major version**: `eslint-plugin-react@7.37.5` supports ESLint up to v9. Pinning ESLint `9.39.5` avoids peer dependency mismatches while keeping compatibility with `eslint-plugin-security` and `typescript-eslint`. Upgrading to ESLint 10 waits for upstream React plugin support.
+- **React rule naming**: Switching from legacy `eslint-plugin-react` to `@eslint-react/eslint-plugin` enables ESLint 10 (`^10.16.0`), using `@eslint-react/*` rule names instead of `react/*` while keeping `react-hooks/*` unchanged.
 - **Native resolver check**: `eslint-plugin-import-x` depends on `unrs-resolver`, which on `1.13.0` carries no install script (`hasInstallScript` unset), keeping `scripts/verify-install-scripts.mjs` allowlist unchanged.
 - **Rollback**: Reverting the commits restores application-owned ESLint/Prettier without touching wire protocol or runtime APIs.
 
 ## Execution checklist
 
 - [x] Planning artifacts created (`specs/2026-12-06-managed-eslint-and-prettier.md`, `decisions/2026-12-06-managed-eslint-and-prettier.md`, cross-link in `decisions/2026-09-03-package-owned-application-commands.md`).
-- [x] `typeferry-ts` dependencies, exports, lockfile, and `brace-expansion@>=2 <5` override updated and audited (`scripts/verify-install-scripts.mjs` unchanged).
+- [x] `typeferry-ts` dependencies, exports, lockfile, and `brace-expansion` override updated and audited (`eslint@^10.16.0`, `@eslint/js@^10.0.1`, `@eslint-react/eslint-plugin@^5.30.8`; `scripts/verify-install-scripts.mjs` unchanged).
 - [x] Unit tests written for CLI args, package contracts, Prettier config/args, and ESLint preset/args.
 - [x] Presets and CLI runners implemented (`prettier-config.ts`, `eslint-config.ts`, `lint.ts`, `format.ts`, `tool-process.ts`, `cli-arguments.ts`, `cli/run.ts`).
 - [x] Packed consumer smoke test extended and passing (`scripts/verify-application-consumer.mjs`).
@@ -110,12 +110,12 @@ Executed in `typeferry-ts/` with pinned Mise Node `v24.19.0` and npm `11.17.0`:
 
 - `node ../scripts/verify-install-scripts.mjs typeferry-ts`: passed (`1 allowlisted install scripts, 0 unexpected`).
 - `npm audit --audit-level=low`: passed (`0 vulnerabilities`).
-- `npm audit signatures`: passed (`599 packages have verified registry signatures`, `162 packages have verified attestations`).
+- `npm audit signatures`: passed (`478 packages have verified registry signatures`, `175 packages have verified attestations`).
 - `npm run lint`: passed (`eslint src/` exited 0).
 - `npm run typecheck`: passed (`tsc --noEmit` exited 0).
 - `npm run test:unit -- --no-file-parallelism`: passed (`166` test files, `2052` tests passed).
 - `npm run build`: passed (`tsc -p tsconfig.build.json && node scripts/prepare-dist.mjs`).
-- `node ../scripts/verify-release-package.mjs`: passed (`700` allowed package files, `441209` bytes packed).
+- `node ../scripts/verify-release-package.mjs`: passed (`700` allowed package files, `441135` bytes packed).
 - `npm run verify:consumer`: passed (verified zero-config `format:check` / `lint`, deliberate failure detection, `typeferry format -- <file>`, `eslint.config.ts` + `prettier.config.mjs` overrides, `build`, `test`, and `runtime-smoke` against a packed tarball).
 
 Not run / deferred:

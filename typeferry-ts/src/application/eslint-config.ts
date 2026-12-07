@@ -2,11 +2,11 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 
 import js from '@eslint/js'
+import eslintReact from '@eslint-react/eslint-plugin'
 import type { ESLint, Linter } from 'eslint'
 import prettierConfig from 'eslint-config-prettier'
 import importXPlugin from 'eslint-plugin-import-x'
 import prettierPlugin from 'eslint-plugin-prettier'
-import reactPlugin from 'eslint-plugin-react'
 import reactHooksPlugin from 'eslint-plugin-react-hooks'
 import securityPlugin from 'eslint-plugin-security'
 import simpleImportSortPlugin from 'eslint-plugin-simple-import-sort'
@@ -150,7 +150,7 @@ export function defineEslintConfig(
   const ignores = [...DEFAULT_ESLINT_IGNORES, ...(options.ignores ?? [])]
   const overrides = options.overrides ?? []
 
-  // Upstream plugin types lag ESLint 9's flat-config plugin interface slightly
+  // Upstream plugin types lag ESLint's flat-config plugin interface slightly
   // even though their runtime objects implement the exact flat plugin shape.
   const typescriptPlugin = tseslint.plugin as unknown as ESLint.Plugin
   const reactHooksFlatPlugin = reactHooksPlugin as unknown as ESLint.Plugin
@@ -159,12 +159,13 @@ export function defineEslintConfig(
   const prettierFlatPlugin = prettierPlugin as unknown as ESLint.Plugin
   const simpleImportSortFlatPlugin =
     simpleImportSortPlugin as unknown as ESLint.Plugin
-  const reactFlatPlugin = reactPlugin as unknown as ESLint.Plugin
 
-  const reactRecommendedRules = (reactPlugin.configs.recommended?.rules ??
-    {}) as Linter.RulesRecord
-  const reactJsxRuntimeRules = (reactPlugin.configs['jsx-runtime']?.rules ??
-    {}) as Linter.RulesRecord
+  const eslintReactConfig = eslintReact.configs['recommended-typescript']
+  const eslintReactPlugins = (eslintReactConfig.plugins ?? {}) as Record<
+    string,
+    ESLint.Plugin
+  >
+  const eslintReactRules = (eslintReactConfig.rules ?? {}) as Linter.RulesRecord
   const securityRecommendedRules = (securityPlugin.configs.recommended?.rules ??
     {}) as Linter.RulesRecord
   const tsEslintRecommendedRules = extractRules(
@@ -193,29 +194,24 @@ export function defineEslintConfig(
         },
       },
       plugins: {
+        ...eslintReactPlugins,
         '@typescript-eslint': typescriptPlugin,
         prettier: prettierFlatPlugin,
-        react: reactFlatPlugin,
         'react-hooks': reactHooksFlatPlugin,
         security: securityFlatPlugin,
         'simple-import-sort': simpleImportSortFlatPlugin,
       },
       settings: {
-        react: { version: 'detect' },
+        ...(eslintReactConfig.settings ?? {}),
       },
       rules: {
-        ...reactRecommendedRules,
-        ...reactJsxRuntimeRules,
+        ...eslintReactRules,
         ...securityRecommendedRules,
         ...resolvePrettierRules(options),
+        '@eslint-react/exhaustive-deps': 'off',
         complexity: ['error', DEFAULT_CYCLOMATIC_COMPLEXITY_LIMIT],
         'no-console': 'off',
         'no-inner-declarations': 'off',
-        'react/display-name': 'off',
-        'react/jsx-curly-spacing': 'off',
-        'react/no-unescaped-entities': 'off',
-        'react/prop-types': 'off',
-        'react/react-in-jsx-scope': 'off',
         'react-hooks/exhaustive-deps': 'off',
         'react-hooks/rules-of-hooks': 'error',
         'security/detect-object-injection': 'off',

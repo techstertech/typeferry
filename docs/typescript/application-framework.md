@@ -202,8 +202,8 @@ remain application dependencies.
 
 ## Lint and format
 
-TypeFerry bundles ESLint (`9.39.5`), Prettier, and the baseline React, TypeScript,
-security, import-sorting, and Tailwind CSS plugins:
+TypeFerry bundles ESLint (`10.x`), Prettier, and the baseline `@eslint-react`,
+`react-hooks`, TypeScript, security, import-sorting, and Tailwind CSS plugins:
 
 ```sh
 typeferry lint

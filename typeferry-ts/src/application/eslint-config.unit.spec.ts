@@ -137,6 +137,40 @@ describe('application ESLint configuration', () => {
       )
       expect(cleanResult[0]?.messages).toEqual([])
 
+      const cleanComponentResult = await eslint.lintText(
+        [
+          "import type { ReactNode } from 'react'",
+          '',
+          'export function Badge({ label }: { readonly label: string }): ReactNode {',
+          "  return <span className='flex items-center p-2'>{label}</span>",
+          '}',
+          '',
+        ].join('\n'),
+        { filePath: path.join(tempDir, 'client/badge.tsx') },
+      )
+      expect(cleanComponentResult[0]?.messages).toEqual([])
+
+      const missingKeyResult = await eslint.lintText(
+        [
+          "import type { ReactNode } from 'react'",
+          '',
+          'export function List({ items }: { readonly items: string[] }): ReactNode {',
+          '  return (',
+          '    <ul>',
+          '      {items.map(item => (',
+          '        <li>{item}</li>',
+          '      ))}',
+          '    </ul>',
+          '  )',
+          '}',
+          '',
+        ].join('\n'),
+        { filePath: path.join(tempDir, 'client/list.tsx') },
+      )
+      expect(missingKeyResult[0]?.messages.map(m => m.ruleId)).toContain(
+        '@eslint-react/no-missing-key',
+      )
+
       const unsortedResult = await eslint.lintText(
         "import { z } from './b'\nimport { a } from './a'\n\nexport const sum = a + z\n",
         { filePath: path.join(tempDir, 'common/unsorted.ts') },
