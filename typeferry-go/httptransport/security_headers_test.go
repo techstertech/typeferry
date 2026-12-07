@@ -126,12 +126,12 @@ func TestSecurityHeadersDisableAndOverrides(t *testing.T) {
 	custom := New(server, Options{
 		DisableRateLimit: true,
 		SecurityHeaders: &SecurityHeadersOptions{
-			DisablePermissionsPolicy:    true,
-			XFrameOptions:               "SAMEORIGIN",
+			DisablePermissionsPolicy:      true,
+			XFrameOptions:                 "SAMEORIGIN",
 			EnableStrictTransportSecurity: true,
-			StrictTransportSecurity:     "max-age=7200",
-			EnableContentSecurityPolicy: true,
-			ContentSecurityPolicy:       "default-src 'self'",
+			StrictTransportSecurity:       "max-age=7200",
+			EnableContentSecurityPolicy:   true,
+			ContentSecurityPolicy:         "default-src 'self'",
 		},
 	})
 	rec := httptest.NewRecorder()

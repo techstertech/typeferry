@@ -29,20 +29,20 @@ const (
 // production environments unless disabled or explicitly enabled. Invalid control
 // characters in custom header values panic during New().
 type SecurityHeadersOptions struct {
-	DisableXContentTypeOptions    bool
-	XContentTypeOptions           string
-	DisableXFrameOptions          bool
-	XFrameOptions                 string
-	DisableReferrerPolicy         bool
-	ReferrerPolicy                string
-	DisablePermissionsPolicy      bool
-	PermissionsPolicy             string
+	DisableXContentTypeOptions     bool
+	XContentTypeOptions            string
+	DisableXFrameOptions           bool
+	XFrameOptions                  string
+	DisableReferrerPolicy          bool
+	ReferrerPolicy                 string
+	DisablePermissionsPolicy       bool
+	PermissionsPolicy              string
 	DisableStrictTransportSecurity bool
 	EnableStrictTransportSecurity  bool
-	StrictTransportSecurity       string
-	DisableContentSecurityPolicy  bool
-	EnableContentSecurityPolicy   bool
-	ContentSecurityPolicy         string
+	StrictTransportSecurity        string
+	DisableContentSecurityPolicy   bool
+	EnableContentSecurityPolicy    bool
+	ContentSecurityPolicy          string
 }
 
 type securityHeader struct {
