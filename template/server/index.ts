@@ -1,5 +1,6 @@
-import { Server } from 'typeferry/server'
 import path from 'node:path'
+
+import { Server } from 'typeferry/server'
 
 import { MESSAGES_CHANGED_EVENT } from '@/common/messages'
 import { env } from '@/server/config/environment'
@@ -9,8 +10,8 @@ import {
   getDatabase,
 } from '@/server/data/database'
 import { logger } from '@/server/logging/logger'
-import { runMigrations } from '@/server/migrations'
 import { registerMessageMethods } from '@/server/methods/messages'
+import { runMigrations } from '@/server/migrations'
 import { configureStaticClient } from '@/server/static-client'
 
 interface AuthContext {

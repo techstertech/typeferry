@@ -44,16 +44,18 @@ application workflows and this file for template-specific constraints.
 - The production image runs as a non-root user and contains only built output.
   Keep secrets out of image layers, preserve `/healthz`, and verify static,
   RPC, and WebSocket routes whenever container or server routing changes.
-- Local development and builds use the package-owned TypeFerry commands.
-  Keep Vite, Vitest, proxy, and process-orchestration configuration out of the
-  application unless the framework architecture changes.
+- Local development, builds, linting, and formatting use the package-owned
+  TypeFerry commands. Keep Vite, Vitest, proxy, and process-orchestration
+  configuration out of the application, and extend ESLint/Prettier through
+  `typeferry/eslint` and `typeferry/prettier`.
 
 ## Type and quality contracts
 
 - Keep TypeScript strict. Do not add `any`, non-null assertions, unchecked
   index access, or weaker compiler options.
-- Keep the flat ESLint and Prettier configurations aligned. Lint runs with zero
-  warnings and enforces React hooks, security, type, formatting, and layer
+- Keep the thin ESLint (`typeferry/eslint`) and Prettier (`typeferry/prettier`)
+  configurations aligned. Lint runs with zero warnings and enforces React,
+  React hooks, security, type, import sorting, formatting, and layer
   boundaries.
 - Use semantic comments only for non-obvious invariants. Public or complex
   contracts should use multiline JSDoc/TSDoc.

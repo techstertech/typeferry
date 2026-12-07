@@ -1,11 +1,11 @@
+import type { FormEvent, JSX } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   useAuth,
   useClient,
   useConnectionState,
   useRemoteEvent,
 } from 'typeferry/react'
-import type { FormEvent, JSX } from 'react'
-import { useCallback, useEffect, useState } from 'react'
 
 import type { Message } from '@/common/messages'
 import { MESSAGES_CHANGED_EVENT } from '@/common/messages'
@@ -15,6 +15,30 @@ function getOwnerChannel(context: Record<string, unknown>): string {
   const user = context['user']
   if (typeof user !== 'object' || user === null || !('_id' in user)) return ''
   return typeof user._id === 'string' ? user._id : ''
+}
+
+function MessageStatus({
+  error,
+  isLoading,
+  isEmpty,
+}: {
+  readonly error: string | null
+  readonly isLoading: boolean
+  readonly isEmpty: boolean
+}): JSX.Element {
+  return (
+    <>
+      {error ? <p role='alert'>{error}</p> : null}
+      {isLoading ? (
+        <p className='text-sm text-slate-600'>Loading messages…</p>
+      ) : null}
+      {!isLoading && isEmpty ? (
+        <p className='text-sm text-slate-600'>
+          No messages yet. Create the first one.
+        </p>
+      ) : null}
+    </>
+  )
 }
 
 export function App(): JSX.Element {
@@ -106,19 +130,19 @@ export function App(): JSX.Element {
   }
 
   return (
-    <main className="grid min-h-screen place-items-start bg-slate-100 px-4 py-12 text-slate-900">
+    <main className='grid min-h-screen place-items-start bg-slate-100 px-4 py-12 text-slate-900'>
       <section
-        className="mx-auto w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-5 shadow-xl shadow-slate-900/10 sm:p-8"
-        aria-labelledby="page-title"
+        className='mx-auto w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-5 shadow-xl shadow-slate-900/10 sm:p-8'
+        aria-labelledby='page-title'
       >
-        <header className="flex flex-col items-stretch justify-between gap-4 sm:flex-row sm:items-center">
+        <header className='flex flex-col items-stretch justify-between gap-4 sm:flex-row sm:items-center'>
           <div>
-            <p className="text-xs font-bold tracking-[0.12em] text-slate-600 uppercase">
+            <p className='text-xs font-bold tracking-[0.12em] text-slate-600 uppercase'>
               TypeFerry starter
             </p>
             <h1
-              className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl"
-              id="page-title"
+              className='mt-1 text-3xl font-bold tracking-tight sm:text-4xl'
+              id='page-title'
             >
               Real-time messages
             </h1>
@@ -136,49 +160,45 @@ export function App(): JSX.Element {
         </header>
 
         <form
-          className="my-8 grid gap-2"
+          className='my-8 grid gap-2'
           onSubmit={event => void createMessage(event)}
         >
-          <label className="font-bold" htmlFor="message">
+          <label className='font-bold' htmlFor='message'>
             New message
           </label>
-          <div className="flex flex-col items-stretch gap-4 sm:flex-row sm:items-center">
+          <div className='flex flex-col items-stretch gap-4 sm:flex-row sm:items-center'>
             <input
-              className="min-w-0 flex-1 rounded-lg border border-slate-400 px-3.5 py-3 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-200"
-              id="message"
+              className='min-w-0 flex-1 rounded-lg border border-slate-400 px-3.5 py-3 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-200'
+              id='message'
               maxLength={280}
               onChange={event => setText(event.currentTarget.value)}
-              placeholder="Write something…"
+              placeholder='Write something…'
               value={text}
             />
             <button
-              className="cursor-pointer rounded-lg bg-blue-700 px-5 py-3 font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+              className='cursor-pointer rounded-lg bg-blue-700 px-5 py-3 font-bold text-white disabled:cursor-not-allowed disabled:opacity-50'
               disabled={!client || !text.trim() || isSaving}
-              type="submit"
+              type='submit'
             >
               {isSaving ? 'Saving…' : 'Send'}
             </button>
           </div>
         </form>
 
-        {error ? <p role="alert">{error}</p> : null}
-        {isLoading ? (
-          <p className="text-sm text-slate-600">Loading messages…</p>
-        ) : null}
-        {!isLoading && messages.length === 0 ? (
-          <p className="text-sm text-slate-600">
-            No messages yet. Create the first one.
-          </p>
-        ) : null}
-        <ol className="grid list-none gap-3 p-0" aria-live="polite">
+        <MessageStatus
+          error={error}
+          isEmpty={messages.length === 0}
+          isLoading={isLoading}
+        />
+        <ol className='grid list-none gap-3 p-0' aria-live='polite'>
           {messages.map(message => (
             <li
-              className="rounded-xl border border-slate-200 p-4"
+              className='rounded-xl border border-slate-200 p-4'
               key={message.id}
             >
-              <p className="mb-1">{message.text}</p>
+              <p className='mb-1'>{message.text}</p>
               <time
-                className="text-sm text-slate-600"
+                className='text-sm text-slate-600'
                 dateTime={message.createdAt}
               >
                 {new Intl.DateTimeFormat('en-US', {

@@ -1,4 +1,4 @@
-import { MongoClient, type Db } from 'mongodb'
+import { type Db, MongoClient } from 'mongodb'
 
 import { env } from '@/server/config/environment'
 import { logger } from '@/server/logging/logger'

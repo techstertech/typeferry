@@ -1,7 +1,7 @@
 import '@/client/styles.css'
 
-import { ClientProvider } from 'typeferry/react'
 import { createRoot } from 'react-dom/client'
+import { ClientProvider } from 'typeferry/react'
 
 import { App } from '@/client/app'
 import { typeferryClientOptions } from '@/client/typeferry-client'

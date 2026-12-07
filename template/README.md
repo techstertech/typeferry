@@ -94,9 +94,9 @@ Integration tests use an isolated in-memory replica set and do not modify the
 Compose database. Browser tests run in a real headless Chromium environment,
 not jsdom.
 
-TypeFerry owns the Vite and Vitest configuration behind these commands. Add an
-optional `typeferry.config.ts` only when overriding supported framework
-defaults.
+TypeFerry owns the Vite, Vitest, ESLint, and Prettier presets behind these
+commands. Add `typeferry.config.ts`, `eslint.config.ts`, or `prettier.config.mjs`
+overrides only when changing supported framework defaults.
 
 ## Environment
 

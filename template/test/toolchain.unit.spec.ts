@@ -82,6 +82,10 @@ describe('template toolchain', () => {
     expect(manifest.scripts).toMatchObject({
       build: 'typeferry build',
       develop: 'typeferry develop',
+      format: 'typeferry format',
+      'format:check': 'typeferry format --check',
+      lint: 'typeferry lint',
+      'lint:fix': 'typeferry lint --fix',
       test: 'typeferry test',
       'test:browser': 'typeferry test browser',
       'test:integration': 'typeferry test integration',
@@ -89,6 +93,8 @@ describe('template toolchain', () => {
     })
 
     const obsoleteFiles = [
+      '.prettierignore',
+      '.prettierrc.json',
       'develop.ts',
       'Dockerfile.development',
       'scripts/vite-dev-proxy.ts',

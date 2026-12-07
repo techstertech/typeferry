@@ -6,7 +6,7 @@ The TypeScript implementation (`typeferry-ts/`) is marked `"private": true` to p
 
 | Implementation | Distribution identity | Version | Status |
 |---|---|---|---|
-| TypeScript | [`techstertech/typeferry` GitHub Releases](https://github.com/techstertech/typeferry/releases) (`typeferry-<version>.tgz`) | `0.22.0` | Published at [`v0.22.0`](https://github.com/techstertech/typeferry/releases/tag/v0.22.0); npm publication retired |
+| TypeScript | [`techstertech/typeferry` GitHub Releases](https://github.com/techstertech/typeferry/releases) (`typeferry-<version>.tgz`) | `0.23.0` | Published at [`v0.23.0`](https://github.com/techstertech/typeferry/releases/tag/v0.23.0); npm publication retired |
 | Python | `typeferry-py` | `0.2.0` | Temporary identity; publication disabled |
 | Go | `github.com/leonardoventurini/typeferry/typeferry-go` | Untagged | Approved API; local and remote parity passed; no release tag |
 
@@ -40,6 +40,17 @@ adapter dependencies. MongoDB live views, a Go client and extra OAuth providers
 are outside the accepted shared server scope.
 
 ## TypeScript release
+
+### `v0.23.0` GitHub Release
+
+`v0.23.0` adds TypeFerry-managed ESLint 10 (`@eslint-react/eslint-plugin`) and Prettier (`prettier-plugin-tailwindcss`) CLI commands (`typeferry lint`, `typeferry format`) and preset exports (`typeferry/eslint`, `typeferry/prettier`) alongside signed SLSA build provenance and SPDX SBOM attestations via [GitHub Release `v0.23.0`](https://github.com/techstertech/typeferry/releases/tag/v0.23.0) on tag commit `c46fd1a` (workflow run `47727703982`).
+
+- Tarball URL: `https://github.com/techstertech/typeferry/releases/download/v0.23.0/typeferry-0.23.0.tgz`
+- Size: `441,135` bytes
+- SHA-256: `c511ee2fdd8581dca90787eaa868bc4251fc97038e815b0c08685a9075e08b57`
+- Provenance bundle URL: `https://github.com/techstertech/typeferry/releases/download/v0.23.0/typeferry-0.23.0.tgz.intoto.jsonl`
+- SBOM URL: `https://github.com/techstertech/typeferry/releases/download/v0.23.0/typeferry-0.23.0.tgz.spdx.json`
+- Attestations: `gh attestation verify` passed for both `https://slsa.dev/provenance/v1` (online and offline `--bundle`) and `https://spdx.dev/Document`.
 
 ### `v0.22.0` GitHub Release
 

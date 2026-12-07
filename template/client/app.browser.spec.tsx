@@ -1,15 +1,14 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'typeferry/test'
 
-import { MESSAGES_CHANGED_EVENT, type Message } from '@/common/messages'
+import { type Message, MESSAGES_CHANGED_EVENT } from '@/common/messages'
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn<() => Promise<readonly Message[]>>(),
   create: vi.fn(),
   remoteEventHandler: undefined as (() => void) | undefined,
   remoteEventOptions: undefined as
-    | { active?: boolean; channel?: string; event: string }
-    | undefined,
+    { active?: boolean; channel?: string; event: string } | undefined,
 }))
 
 vi.mock('typeferry/react', () => ({
