@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-06
+
+- chore(release): prepare TypeScript 0.22.0 GitHub Release
+- feat(security): emit baseline HTTP security response headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`) by default and production-gated `Strict-Transport-Security` and `Content-Security-Policy` across TypeScript, Python, and Go transports with configurable overrides and CSP extension
+
 ## 2026-12-05
 
 - chore(release): prepare TypeScript 0.21.0 GitHub Release
