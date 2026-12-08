@@ -29,19 +29,31 @@ async function main() {
     const packReport = JSON.parse(packOutput)
     const packageFile = path.join(temporaryRoot, packReport[0].filename)
 
+    const cleanNoticeEnv = createCleanNoticeEnv()
     await writeFixture(applicationRoot, packageFile)
     run('npm', ['install', '--no-audit', '--no-fund'], applicationRoot)
-    await verifyTemplateReferenceSurface(applicationRoot)
-    const formatCheckOutput = run('npm', ['run', 'format:check'], applicationRoot)
-    assert.equal(formatCheckOutput.includes('node_modules/typeferry/dist/AGENTS.md'), false)
-    const lintOutput = run('npm', ['run', 'lint'], applicationRoot)
-    assert.equal(lintOutput.includes('node_modules/typeferry/dist/AGENTS.md'), false)
+    await verifyTemplateReferenceSurface(applicationRoot, cleanNoticeEnv)
+
+    for (const scriptName of ['format:check', 'lint']) {
+      const result = runWithEnv('npm', ['run', scriptName], applicationRoot, cleanNoticeEnv, true)
+      assert.equal(
+        `${result.stdout}${result.stderr}`.includes('node_modules/typeferry/dist/AGENTS.md'),
+        false,
+      )
+    }
+
     await verifyZeroConfigFailureModes(applicationRoot)
     await verifyOverrideMode(applicationRoot)
     await verifyManagedGitHooks(applicationRoot)
-    run('npm', ['run', 'build'], applicationRoot)
-    const testOutput = run('npm', ['run', 'test'], applicationRoot)
-    assert.equal(testOutput.includes('node_modules/typeferry/dist/AGENTS.md'), false)
+
+    for (const scriptName of ['build', 'test']) {
+      const result = runWithEnv('npm', ['run', scriptName], applicationRoot, cleanNoticeEnv, true)
+      assert.equal(
+        `${result.stdout}${result.stderr}`.includes('node_modules/typeferry/dist/AGENTS.md'),
+        false,
+      )
+    }
+
     run('npm', ['run', 'runtime-smoke'], applicationRoot)
 
     await Promise.all([
@@ -381,7 +393,14 @@ function run(command, arguments_, cwd, showOutput = true) {
   return result.stdout
 }
 
-function runWithEnv(command, arguments_, cwd, env) {
+function createCleanNoticeEnv() {
+  const env = { ...process.env }
+  delete env['CI']
+  delete env['TYPEFERRY_NO_TEMPLATE_NOTICE']
+  return env
+}
+
+function runWithEnv(command, arguments_, cwd, env, showOutput = false) {
   const result = spawnSync(command, arguments_, {
     cwd,
     encoding: 'utf8',
@@ -398,10 +417,56 @@ function runWithEnv(command, arguments_, cwd, env) {
     )
   }
 
+  if (showOutput && result.stdout) process.stdout.write(result.stdout)
+  if (showOutput && result.stderr) process.stderr.write(result.stderr)
   return result
 }
 
-async function verifyTemplateReferenceSurface(applicationRoot) {
+function countOccurrences(haystack, needle) {
+  return haystack.split(needle).length - 1
+}
+
+function assertNoRelativeMarkdownLinks(markdown) {
+  const fenceOpenPattern = /^[ ]{0,3}(`{3,}|~{3,})/u
+  const linkPattern = /\[[^\]]+\]\(([^)\s]+)(?:\s+"[^"]*")?\)/gu
+  let activeFence = null
+
+  for (const rawLine of markdown.split('\n')) {
+    const line = rawLine.replace(/\r$/u, '')
+    if (activeFence !== null) {
+      const trimmed = line.trimStart()
+      if (line.length - trimmed.length <= 3) {
+        let count = 0
+        while (count < trimmed.length && trimmed[count] === activeFence[0]) {
+          count += 1
+        }
+        if (count >= activeFence.length && trimmed.slice(count).trim() === '') {
+          activeFence = null
+        }
+      }
+      continue
+    }
+
+    const fenceMatch = fenceOpenPattern.exec(line)
+    if (fenceMatch !== null) {
+      activeFence = fenceMatch[1]
+      continue
+    }
+
+    for (const match of line.matchAll(linkPattern)) {
+      const target = match[1]
+      assert.ok(
+        target.startsWith('http://') ||
+          target.startsWith('https://') ||
+          target.startsWith('mailto:') ||
+          target.startsWith('#'),
+        `Unexpected relative Markdown link in packaged AGENTS.md: ${target}`,
+      )
+    }
+  }
+}
+
+async function verifyTemplateReferenceSurface(applicationRoot, cleanNoticeEnv) {
   const installedManifest = JSON.parse(
     await readFile(
       path.join(applicationRoot, 'node_modules/typeferry/package.json'),
@@ -415,12 +480,24 @@ async function verifyTemplateReferenceSurface(applicationRoot) {
     'utf8',
   )
   assert.ok(packagedAgents.includes(expectedTemplateUrl))
-  assert.equal(/\]\((?:\.\.?\/|README\.md)/u.test(packagedAgents), false)
+  assertNoRelativeMarkdownLinks(packagedAgents)
 
   const helpOutput = run('npx', ['typeferry', '--help'], applicationRoot, false)
   assert.match(helpOutput, /Usage: typeferry/u)
   assert.ok(helpOutput.includes(expectedTemplateUrl))
   assert.ok(helpOutput.includes('node_modules/typeferry/dist/AGENTS.md'))
+
+  const unknownCmdResult = spawnSync('npx', ['typeferry', 'unknown-cmd'], {
+    cwd: applicationRoot,
+    encoding: 'utf8',
+    env: cleanNoticeEnv,
+  })
+  assert.notEqual(unknownCmdResult.status, 0)
+  assert.equal(countOccurrences(unknownCmdResult.stderr, 'Usage: typeferry'), 1)
+  assert.equal(
+    countOccurrences(unknownCmdResult.stderr, 'node_modules/typeferry/dist/AGENTS.md'),
+    1,
+  )
 
   const clientEntryPath = path.join(applicationRoot, 'client/index.html')
   const parkedEntryPath = path.join(applicationRoot, 'client/index.html.parked')
@@ -429,13 +506,15 @@ async function verifyTemplateReferenceSurface(applicationRoot) {
     const missingEntryResult = spawnSync('npx', ['typeferry', 'build'], {
       cwd: applicationRoot,
       encoding: 'utf8',
-      env: process.env,
+      env: cleanNoticeEnv,
     })
     assert.notEqual(missingEntryResult.status, 0)
     assert.match(missingEntryResult.stderr, /client\/index\.html/u)
-    assert.ok(
-      missingEntryResult.stderr.includes('node_modules/typeferry/dist/AGENTS.md'),
+    assert.equal(
+      countOccurrences(missingEntryResult.stderr, 'node_modules/typeferry/dist/AGENTS.md'),
+      1,
     )
+    assert.equal(missingEntryResult.stderr.includes('Usage: typeferry'), false)
   } finally {
     await rename(parkedEntryPath, clientEntryPath)
   }

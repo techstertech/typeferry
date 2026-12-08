@@ -482,17 +482,29 @@ import {{ renderPackagedAgentGuide }} from {json.dumps(prepare_dist.as_uri())}
 const sample = [
   '# Guide',
   '',
-  'See [Router](README.md), [Template](../../template/), [Anchor](#section), [Doc](../typescript/client.md#usage), and [External](https://example.test).',
+  'See [Router](README.md), [Sibling](other.md), [Template](../../template/), [Anchor](#section), [Doc](../typescript/client.md#usage), [Titled](../typescript/client.md "Client Guide"), and [External](https://example.test).',
+  '',
+  '```md',
+  'Inside fence [Example](relative.md)',
+  '```',
+  '',
+  '~~~markdown',
+  'Inside tilde fence [Nested](../../secret.md)',
+  '~~~',
 ].join('\\n')
 
 const rendered = renderPackagedAgentGuide(sample, '0.26.0')
 assert.match(rendered, /https:\\/\\/github\\.com\\/techstertech\\/typeferry\\/tree\\/v0\\.26\\.0\\/template/u)
 assert.match(rendered, /node_modules\\/typeferry\\/dist\\/AGENTS\\.md/u)
 assert.ok(rendered.includes('[Router](https://github.com/techstertech/typeferry/blob/v0.26.0/docs/agents/README.md)'))
+assert.ok(rendered.includes('[Sibling](https://github.com/techstertech/typeferry/blob/v0.26.0/docs/agents/other.md)'))
 assert.ok(rendered.includes('[Template](https://github.com/techstertech/typeferry/tree/v0.26.0/template)'))
 assert.ok(rendered.includes('[Anchor](#section)'))
 assert.ok(rendered.includes('[Doc](https://github.com/techstertech/typeferry/blob/v0.26.0/docs/typescript/client.md#usage)'))
+assert.ok(rendered.includes('[Titled](https://github.com/techstertech/typeferry/blob/v0.26.0/docs/typescript/client.md "Client Guide")'))
 assert.ok(rendered.includes('[External](https://example.test)'))
+assert.ok(rendered.includes('Inside fence [Example](relative.md)'))
+assert.ok(rendered.includes('Inside tilde fence [Nested](../../secret.md)'))
 assert.throws(() => renderPackagedAgentGuide('[Escape](../../../outside.md)', '0.26.0'), /escapes repository root/u)
 assert.throws(() => renderPackagedAgentGuide('# Guide', 'not-semver'), /Invalid package version/u)
 """

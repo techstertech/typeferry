@@ -18,7 +18,8 @@ const APPLICATION_DEVELOPMENT_GUIDE_PATH = new URL(
 )
 const TYPEFERRY_REPOSITORY_URL = 'https://github.com/techstertech/typeferry'
 const SEMVER_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u
-const MARKDOWN_LINK_PATTERN = /(\[[^\]]+\]\()([^)\s]+)(\))/gu
+const MARKDOWN_LINK_PATTERN = /(\[[^\]]+\]\()([^)\s]+)((?:\s+"[^"]*")?\))/gu
+const FENCE_OPEN_PATTERN = /^[ ]{0,3}(`{3,}|~{3,})/u
 const FROM_SPECIFIER_PATTERN = /(from\s+['"])(\.\.?\/[^'"]+)(['"])/g
 const DYNAMIC_IMPORT_PATTERN = /(import\s*\(\s*['"])(\.\.?\/[^'"]+)(['"]\s*\))/g
 
@@ -60,41 +61,77 @@ export function renderPackagedAgentGuide(sourceMarkdown, version) {
     '',
   ].join('\n')
 
-  const rewrittenBody = sourceMarkdown.replace(
-    MARKDOWN_LINK_PATTERN,
-    (fullMatch, prefix, rawTarget, suffix) => {
-      if (
-        rawTarget.startsWith('http://') ||
-        rawTarget.startsWith('https://') ||
-        rawTarget.startsWith('mailto:') ||
-        rawTarget.startsWith('#')
-      ) {
-        return fullMatch
+  const rewrittenLines = rewriteMarkdownLinksOutsideFences(sourceMarkdown, tag)
+
+  return `${banner}\n${rewrittenLines}`
+}
+
+function rewriteMarkdownLinksOutsideFences(sourceMarkdown, tag) {
+  const lines = sourceMarkdown.split('\n')
+  let activeFence = null
+
+  const rewritten = lines.map(line => {
+    const trimmedLine = line.replace(/\r$/u, '')
+    if (activeFence !== null) {
+      if (isClosingFence(trimmedLine, activeFence)) {
+        activeFence = null
       }
+      return line
+    }
 
-      const hashIndex = rawTarget.indexOf('#')
-      const targetPath = hashIndex === -1 ? rawTarget : rawTarget.slice(0, hashIndex)
-      const fragment = hashIndex === -1 ? '' : rawTarget.slice(hashIndex)
+    const fenceMatch = FENCE_OPEN_PATTERN.exec(trimmedLine)
+    if (fenceMatch !== null) {
+      activeFence = fenceMatch[1]
+      return line
+    }
 
-      if (path.posix.isAbsolute(targetPath)) {
-        throw new Error(`Relative Markdown link must not be absolute: ${rawTarget}`)
-      }
+    return line.replace(
+      MARKDOWN_LINK_PATTERN,
+      (fullMatch, prefix, rawTarget, suffix) => {
+        if (
+          rawTarget.startsWith('http://') ||
+          rawTarget.startsWith('https://') ||
+          rawTarget.startsWith('mailto:') ||
+          rawTarget.startsWith('#')
+        ) {
+          return fullMatch
+        }
 
-      const normalized = path.posix.normalize(path.posix.join('docs/agents', targetPath))
-      if (normalized === '..' || normalized.startsWith('../')) {
-        throw new Error(`Relative Markdown link escapes repository root: ${rawTarget}`)
-      }
+        const hashIndex = rawTarget.indexOf('#')
+        const targetPath = hashIndex === -1 ? rawTarget : rawTarget.slice(0, hashIndex)
+        const fragment = hashIndex === -1 ? '' : rawTarget.slice(hashIndex)
 
-      const cleanPath = normalized.replace(/\/+$/u, '')
-      const isDirectory = targetPath.endsWith('/') || cleanPath === '.'
-      const kind = isDirectory ? 'tree' : 'blob'
-      const urlPath = cleanPath === '.' ? '' : `/${cleanPath}`
+        if (path.posix.isAbsolute(targetPath)) {
+          throw new Error(`Relative Markdown link must not be absolute: ${rawTarget}`)
+        }
 
-      return `${prefix}${TYPEFERRY_REPOSITORY_URL}/${kind}/${tag}${urlPath}${fragment}${suffix}`
-    },
-  )
+        const normalized = path.posix.normalize(path.posix.join('docs/agents', targetPath))
+        if (normalized === '..' || normalized.startsWith('../')) {
+          throw new Error(`Relative Markdown link escapes repository root: ${rawTarget}`)
+        }
 
-  return `${banner}\n${rewrittenBody}`
+        const cleanPath = normalized.replace(/\/+$/u, '')
+        const isDirectory = targetPath.endsWith('/') || cleanPath === '.'
+        const kind = isDirectory ? 'tree' : 'blob'
+        const urlPath = cleanPath === '.' ? '' : `/${cleanPath}`
+
+        return `${prefix}${TYPEFERRY_REPOSITORY_URL}/${kind}/${tag}${urlPath}${fragment}${suffix}`
+      },
+    )
+  })
+
+  return rewritten.join('\n')
+}
+
+function isClosingFence(line, openingFence) {
+  const fenceChar = openingFence[0]
+  const trimmed = line.trimStart()
+  if (line.length - trimmed.length > 3) return false
+  let count = 0
+  while (count < trimmed.length && trimmed[count] === fenceChar) {
+    count += 1
+  }
+  return count >= openingFence.length && trimmed.slice(count).trim() === ''
 }
 
 async function rewriteDirectory(directoryUrl) {

@@ -106,6 +106,19 @@ export function shouldEmitTemplateReferenceNotice(
 }
 
 /**
+ * Error thrown when required conventional application entry points are missing.
+ */
+export class MissingEntryPointsError extends Error {
+  readonly missingFiles: readonly string[]
+
+  constructor(missingFiles: readonly string[], message: string) {
+    super(message)
+    this.name = 'MissingEntryPointsError'
+    this.missingFiles = [...missingFiles]
+  }
+}
+
+/**
  * Options for validating conventional application entry points.
  */
 export interface RequiredEntryPointOptions {
@@ -121,11 +134,11 @@ export async function assertRequiredEntryPoints(
   options: RequiredEntryPointOptions = {},
 ): Promise<void> {
   const includeServer = options.includeServer ?? true
+  const clientDirectory = config.paths.client.replaceAll('\\', '/')
+  const serverDirectory = config.paths.server.replaceAll('\\', '/')
   const requiredFiles = [
-    path.posix.join(config.paths.client, 'index.html'),
-    ...(includeServer
-      ? [path.posix.join(config.paths.server, 'index.ts')]
-      : []),
+    path.posix.join(clientDirectory, 'index.html'),
+    ...(includeServer ? [path.posix.join(serverDirectory, 'index.ts')] : []),
   ]
 
   const missing: string[] = []
@@ -142,7 +155,8 @@ export async function assertRequiredEntryPoints(
 
   if (missing.length > 0) {
     missing.sort()
-    throw new Error(
+    throw new MissingEntryPointsError(
+      missing,
       `Missing required TypeFerry entry point(s): ${missing.join(', ')}. ${formatTemplateReferenceNotice()}`,
     )
   }

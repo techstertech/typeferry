@@ -1,5 +1,5 @@
 import { runBuild } from '../application/build'
-import { parseCliArguments } from '../application/cli-arguments'
+import { CLI_USAGE, parseCliArguments } from '../application/cli-arguments'
 import { loadApplicationConfig } from '../application/config'
 import { runDevelop } from '../application/develop'
 import { runFormat } from '../application/format'
@@ -13,7 +13,6 @@ import {
   formatTemplateReferenceNotice,
   shouldEmitTemplateReferenceNotice,
 } from '../application/template-reference'
-import { CLI_USAGE } from '../application/cli-arguments'
 
 export async function runCli(arguments_: readonly string[]): Promise<void> {
   const parsed = parseCliArguments(arguments_)

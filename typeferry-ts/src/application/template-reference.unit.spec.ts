@@ -11,13 +11,14 @@ import { runCli } from '../cli/run'
 import { runBuild } from './build'
 import { CLI_USAGE } from './cli-arguments'
 import { resolveApplicationConfig } from './config'
-import { runDevelop } from './develop'
+import { formatDevelopStartupBanner, runDevelop } from './develop'
 import {
   assertRequiredEntryPoints,
   DISABLE_TEMPLATE_NOTICE_ENV_VAR,
   formatTemplateReferenceNotice,
   getInstalledTypeFerryVersion,
   getTemplateReferenceUrl,
+  MissingEntryPointsError,
   PACKAGED_AGENT_GUIDE_PATH,
   shouldEmitTemplateReferenceNotice,
   TYPEFERRY_REPOSITORY_URL,
@@ -118,12 +119,31 @@ describe('template reference notice and helpers', () => {
     const root = await createTempDirectory('typeferry-entrypoints-')
     const config = resolveApplicationConfig(root)
 
-    await expect(assertRequiredEntryPoints(config)).rejects.toThrow(
-      /client\/index\.html.*server\/index\.ts/u,
-    )
-    await expect(assertRequiredEntryPoints(config)).rejects.toThrow(
-      PACKAGED_AGENT_GUIDE_PATH,
-    )
+    let caught: unknown
+    try {
+      await assertRequiredEntryPoints(config)
+    } catch (error) {
+      caught = error
+    }
+
+    expect(caught).toBeInstanceOf(MissingEntryPointsError)
+    expect((caught as MissingEntryPointsError).missingFiles).toEqual([
+      'client/index.html',
+      'server/index.ts',
+    ])
+    expect((caught as Error).message).toContain(PACKAGED_AGENT_GUIDE_PATH)
+
+    const backslashConfig = {
+      ...config,
+      paths: {
+        ...config.paths,
+        client: 'apps\\web',
+        server: 'apps\\api',
+      },
+    }
+    await expect(assertRequiredEntryPoints(backslashConfig)).rejects.toMatchObject({
+      missingFiles: ['apps/api/index.ts', 'apps/web/index.html'],
+    })
 
     await mkdir(path.join(root, 'client'), { recursive: true })
     await writeFile(path.join(root, 'client/index.html'), '<!doctype html>\n')
@@ -139,6 +159,22 @@ describe('template reference notice and helpers', () => {
     await writeFile(path.join(root, 'server/index.ts'), 'export {}\n')
 
     await expect(assertRequiredEntryPoints(config)).resolves.toBeUndefined()
+  })
+
+  it('formats develop startup banner with template notice unless suppressed', () => {
+    const cleanBanner = formatDevelopStartupBanner(8000, {})
+    expect(cleanBanner).toContain('TypeFerry application running at http://localhost:8000/')
+    expect(cleanBanner).toContain(PACKAGED_AGENT_GUIDE_PATH)
+
+    const ciBanner = formatDevelopStartupBanner(8000, { CI: 'true' })
+    expect(ciBanner).toBe('TypeFerry application running at http://localhost:8000/\n')
+
+    const optedOutBanner = formatDevelopStartupBanner(8000, {
+      [DISABLE_TEMPLATE_NOTICE_ENV_VAR]: '1',
+    })
+    expect(optedOutBanner).toBe(
+      'TypeFerry application running at http://localhost:8000/\n',
+    )
   })
 
   it('prints usage and template reference notice on help even without package.json', async () => {

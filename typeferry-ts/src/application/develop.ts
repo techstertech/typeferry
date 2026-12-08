@@ -40,6 +40,20 @@ export function buildServerArguments(
   ]
 }
 
+/**
+ * Formats the startup banner emitted once `typeferry develop` is listening.
+ */
+export function formatDevelopStartupBanner(
+  clientPort: number,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  const baseLine = `TypeFerry application running at http://localhost:${clientPort}/\n`
+
+  return shouldEmitTemplateReferenceNotice(env)
+    ? `${baseLine}${formatTemplateReferenceNotice()}\n`
+    : baseLine
+}
+
 export async function runDevelop(
   config: ResolvedApplicationConfig,
   serverArguments: readonly string[],
@@ -55,11 +69,8 @@ export async function runDevelop(
   const backendCompiler = await startBackendCompiler(config)
   const backend = startBackend(config, serverArguments, logStream)
   process.stdout.write(
-    `TypeFerry application running at http://localhost:${config.development.clientPort}/\n`,
+    formatDevelopStartupBanner(config.development.clientPort),
   )
-  if (shouldEmitTemplateReferenceNotice()) {
-    process.stdout.write(`${formatTemplateReferenceNotice()}\n`)
-  }
 
   let shuttingDown = false
   const shutdown = async (signal: string): Promise<void> => {

@@ -209,10 +209,49 @@ async function validatePackageFiles(manifest, fileEntries) {
       agentsContents.includes("node_modules/typeferry/dist/AGENTS.md"),
       "dist/AGENTS.md must identify node_modules/typeferry/dist/AGENTS.md",
     );
-    assert(
-      !/\]\((?:\.\.?\/|README\.md)/u.test(agentsContents),
-      "dist/AGENTS.md must not contain un-rewritten relative Markdown links",
-    );
+    assertNoRelativeMarkdownLinks(agentsContents);
+  }
+}
+
+function assertNoRelativeMarkdownLinks(markdown) {
+  const fenceOpenPattern = /^[ ]{0,3}(`{3,}|~{3,})/u;
+  const linkPattern = /\[[^\]]+\]\(([^)\s]+)(?:\s+"[^"]*")?\)/gu;
+  let activeFence = null;
+
+  for (const rawLine of markdown.split("\n")) {
+    const line = rawLine.replace(/\r$/u, "");
+    if (activeFence !== null) {
+      const trimmed = line.trimStart();
+      if (line.length - trimmed.length <= 3) {
+        let count = 0;
+        while (count < trimmed.length && trimmed[count] === activeFence[0]) {
+          count += 1;
+        }
+        if (count >= activeFence.length && trimmed.slice(count).trim() === "") {
+          activeFence = null;
+        }
+      }
+      continue;
+    }
+
+    const fenceMatch = fenceOpenPattern.exec(line);
+    if (fenceMatch !== null) {
+      activeFence = fenceMatch[1];
+      continue;
+    }
+
+    for (const match of line.matchAll(linkPattern)) {
+      const target = match[1];
+      const isAllowedTarget =
+        target.startsWith("http://") ||
+        target.startsWith("https://") ||
+        target.startsWith("mailto:") ||
+        target.startsWith("#");
+      assert(
+        isAllowedTarget,
+        `dist/AGENTS.md must not contain un-rewritten relative Markdown link: ${target}`,
+      );
+    }
   }
 }
 
