@@ -11,18 +11,90 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const DIST_DIR = new URL('../dist/', import.meta.url)
+const PACKAGE_JSON_PATH = new URL('../package.json', import.meta.url)
+const APPLICATION_DEVELOPMENT_GUIDE_PATH = new URL(
+  '../../docs/agents/application-development.md',
+  import.meta.url,
+)
+const TYPEFERRY_REPOSITORY_URL = 'https://github.com/techstertech/typeferry'
+const SEMVER_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u
+const MARKDOWN_LINK_PATTERN = /(\[[^\]]+\]\()([^)\s]+)(\))/gu
 const FROM_SPECIFIER_PATTERN = /(from\s+['"])(\.\.?\/[^'"]+)(['"])/g
 const DYNAMIC_IMPORT_PATTERN = /(import\s*\(\s*['"])(\.\.?\/[^'"]+)(['"]\s*\))/g
 
 /**
- * Adds `.js` to relative ESM specifiers in published artifacts so Node and
- * bundlers can resolve dist outputs without relying on TypeScript source.
+ * Adds `.js` to relative ESM specifiers in published artifacts and emits
+ * packaged documentation assets so consumers and agents can inspect them offline.
  */
 async function main() {
   await rewriteDirectory(DIST_DIR)
   await copyFile(new URL('../src/minimongo/README.md', import.meta.url), new URL('minimongo/README.md', DIST_DIR))
   await copyFile(new URL('../src/minimongo/NOTICE.md', import.meta.url), new URL('minimongo/NOTICE.md', DIST_DIR))
+
+  const manifest = JSON.parse(await readFile(PACKAGE_JSON_PATH, 'utf8'))
+  const sourceGuide = await readFile(APPLICATION_DEVELOPMENT_GUIDE_PATH, 'utf8')
+  const packagedGuide = renderPackagedAgentGuide(sourceGuide, manifest.version)
+  await writeFile(new URL('AGENTS.md', DIST_DIR), packagedGuide, 'utf8')
+
   await chmod(new URL('cli/index.js', DIST_DIR), 0o755)
+}
+
+/**
+ * Renders the consumer agent guide for `dist/AGENTS.md`, prepending a
+ * version-pinned template reference banner and rewriting relative repository
+ * links to version-pinned GitHub URLs.
+ */
+export function renderPackagedAgentGuide(sourceMarkdown, version) {
+  if (typeof version !== 'string' || !SEMVER_PATTERN.test(version)) {
+    throw new Error(`Invalid package version for packaged AGENTS.md: ${String(version)}`)
+  }
+
+  const tag = `v${version}`
+  const templateUrl = `${TYPEFERRY_REPOSITORY_URL}/tree/${tag}/template`
+  const banner = [
+    '> **Reference implementation (`typeferry@' + version + '`):** Use the',
+    `> official application template at <${templateUrl}> as the authoritative`,
+    '> structural and workflow reference when creating or modifying a TypeFerry',
+    '> application. This file (`node_modules/typeferry/dist/AGENTS.md`) is the',
+    '> bundled offline consumer application guide.',
+    '',
+  ].join('\n')
+
+  const rewrittenBody = sourceMarkdown.replace(
+    MARKDOWN_LINK_PATTERN,
+    (fullMatch, prefix, rawTarget, suffix) => {
+      if (
+        rawTarget.startsWith('http://') ||
+        rawTarget.startsWith('https://') ||
+        rawTarget.startsWith('mailto:') ||
+        rawTarget.startsWith('#')
+      ) {
+        return fullMatch
+      }
+
+      const hashIndex = rawTarget.indexOf('#')
+      const targetPath = hashIndex === -1 ? rawTarget : rawTarget.slice(0, hashIndex)
+      const fragment = hashIndex === -1 ? '' : rawTarget.slice(hashIndex)
+
+      if (path.posix.isAbsolute(targetPath)) {
+        throw new Error(`Relative Markdown link must not be absolute: ${rawTarget}`)
+      }
+
+      const normalized = path.posix.normalize(path.posix.join('docs/agents', targetPath))
+      if (normalized === '..' || normalized.startsWith('../')) {
+        throw new Error(`Relative Markdown link escapes repository root: ${rawTarget}`)
+      }
+
+      const cleanPath = normalized.replace(/\/+$/u, '')
+      const isDirectory = targetPath.endsWith('/') || cleanPath === '.'
+      const kind = isDirectory ? 'tree' : 'blob'
+      const urlPath = cleanPath === '.' ? '' : `/${cleanPath}`
+
+      return `${prefix}${TYPEFERRY_REPOSITORY_URL}/${kind}/${tag}${urlPath}${fragment}${suffix}`
+    },
+  )
+
+  return `${banner}\n${rewrittenBody}`
 }
 
 async function rewriteDirectory(directoryUrl) {
@@ -100,7 +172,15 @@ async function exists(targetPath) {
   }
 }
 
-main().catch(error => {
-  console.error(error)
-  process.exitCode = 1
-})
+const currentFilePath = fileURLToPath(import.meta.url)
+const entryPath = process.argv[1] ? path.resolve(process.argv[1]) : ''
+
+if (
+  entryPath === currentFilePath &&
+  path.basename(entryPath) === 'prepare-dist.mjs'
+) {
+  main().catch(error => {
+    console.error(error)
+    process.exitCode = 1
+  })
+}

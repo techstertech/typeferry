@@ -9,9 +9,20 @@ import { runNative } from '../application/native'
 import { runNativeSimulator } from '../application/native-simulator'
 import { findApplicationRoot } from '../application/paths'
 import { runTests } from '../application/run-tests'
+import {
+  formatTemplateReferenceNotice,
+  shouldEmitTemplateReferenceNotice,
+} from '../application/template-reference'
+import { CLI_USAGE } from '../application/cli-arguments'
 
 export async function runCli(arguments_: readonly string[]): Promise<void> {
   const parsed = parseCliArguments(arguments_)
+
+  if (parsed.command === 'help') {
+    process.stdout.write(`${CLI_USAGE}\n${formatTemplateReferenceNotice()}\n`)
+    return
+  }
+
   const root = await findApplicationRoot(process.cwd())
   const config = await loadApplicationConfig(root)
 
@@ -61,9 +72,13 @@ export async function runCli(arguments_: readonly string[]): Promise<void> {
 
   if (parsed.command === 'hooks') {
     switch (parsed.action) {
-      case 'install':
-        await installHooks(config, { force: parsed.force })
+      case 'install': {
+        const result = await installHooks(config, { force: parsed.force })
+        if (result.installed && shouldEmitTemplateReferenceNotice()) {
+          process.stdout.write(`${formatTemplateReferenceNotice()}\n`)
+        }
         break
+      }
       case 'uninstall':
         await uninstallHooks(config)
         break

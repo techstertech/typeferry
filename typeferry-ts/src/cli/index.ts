@@ -5,6 +5,10 @@ import {
 } from '../application/cli-arguments'
 import { runCli } from './run'
 import { NativeCommandInterruptedError } from '../application/native-command'
+import {
+  formatTemplateReferenceNotice,
+  PACKAGED_AGENT_GUIDE_PATH,
+} from '../application/template-reference'
 
 runCli(process.argv.slice(2)).catch((error: unknown) => {
   if (error instanceof NativeCommandInterruptedError) {
@@ -13,6 +17,11 @@ runCli(process.argv.slice(2)).catch((error: unknown) => {
   }
   const message = error instanceof Error ? error.message : String(error)
   console.error(message)
-  console.error(CLI_USAGE)
+  if (!message.includes(CLI_USAGE)) {
+    console.error(CLI_USAGE)
+  }
+  if (!message.includes(PACKAGED_AGENT_GUIDE_PATH)) {
+    console.error(formatTemplateReferenceNotice())
+  }
   process.exitCode = 1
 })

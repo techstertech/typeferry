@@ -14,6 +14,7 @@ export type NativeCliArguments =
   | { readonly command: 'native'; readonly action: 'screenshot'; readonly target: 'ios'; readonly device?: string; readonly output?: string }
 
 export type CliArguments =
+  | { readonly command: 'help' }
   | { readonly command: 'build'; readonly target?: 'ios' }
   | NativeCliArguments
   | { readonly command: 'develop'; readonly serverArguments: readonly string[] }
@@ -73,10 +74,17 @@ const MANAGED_HOOKS = new Set<ManagedHookName>([
 ])
 
 export const CLI_USAGE =
-  'Usage: typeferry <develop [-- server-args...]|build [--target ios]|native <add|sync|open|devices|doctor|run|logs|screenshot> ios [--device name-or-UDID] [--json] [--output path] [--headless]|lint [--fix] [--cache] [-- eslint-args...]|format [--check] [-- prettier-args...]|hooks <install [--force]|uninstall|run <pre-commit|post-commit|pre-push>> [-- hook-args...]|pre-commit [--no-format] [--no-lint] [--no-typecheck]|test [unit|integration|browser] [--watch] [-- vitest-args...]>'
+  'Usage: typeferry <help|--help|-h|develop [-- server-args...]|build [--target ios]|native <add|sync|open|devices|doctor|run|logs|screenshot> ios [--device name-or-UDID] [--json] [--output path] [--headless]|lint [--fix] [--cache] [-- eslint-args...]|format [--check] [-- prettier-args...]|hooks <install [--force]|uninstall|run <pre-commit|post-commit|pre-push>> [-- hook-args...]|pre-commit [--no-format] [--no-lint] [--no-typecheck]|test [unit|integration|browser] [--watch] [-- vitest-args...]>'
 
 export function parseCliArguments(arguments_: readonly string[]): CliArguments {
   const [command, ...rest] = arguments_
+
+  if (command === '--help' || command === '-h' || command === 'help') {
+    if (rest.length > 0) {
+      throw new Error(`Unexpected help arguments. ${CLI_USAGE}`)
+    }
+    return { command: 'help' }
+  }
 
   if (command === 'native') return parseNativeArguments(rest)
   if (command === 'build') {

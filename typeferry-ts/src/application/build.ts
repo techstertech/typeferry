@@ -6,6 +6,7 @@ import { build as buildClient } from 'vite'
 
 import type { ApplicationTarget, ResolvedApplicationConfig } from './config'
 import { createServerBuildOptions } from './server-build'
+import { assertRequiredEntryPoints } from './template-reference'
 import { createViteConfig } from './vite-config'
 
 export async function runBuild(
@@ -13,15 +14,14 @@ export async function runBuild(
   target: ApplicationTarget = 'web',
 ): Promise<void> {
   if (target === 'ios') {
+    await assertRequiredEntryPoints(config, { includeServer: false })
     await buildClient(createViteConfig(config, 'build', target))
     await access(path.join(config.root, config.paths.output, 'ios-web', 'index.html'))
     await config.extensions.afterBuild?.({ target })
     return
   }
-  await Promise.all([
-    access(path.join(config.root, config.paths.client, 'index.html')),
-    access(path.join(config.root, config.paths.server, 'index.ts')),
-  ])
+
+  await assertRequiredEntryPoints(config)
 
   await rm(path.join(config.root, config.paths.output), {
     force: true,

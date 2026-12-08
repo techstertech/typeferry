@@ -17,6 +17,7 @@ const SOURCE_DIR = path.join(PACKAGE_DIR, "src");
 const PACKAGE_JSON_PATH = path.join(PACKAGE_DIR, "package.json");
 const ALLOWED_ROOT_FILES = new Set(["README.md", "package.json"]);
 const REQUIRED_DIST_ASSETS = new Set([
+  "dist/AGENTS.md",
   "dist/minimongo/NOTICE.md",
   "dist/minimongo/README.md",
 ]);
@@ -194,6 +195,24 @@ async function validatePackageFiles(manifest, fileEntries) {
         `test control-plane route leaked into published file: ${javascriptFile}`,
       );
     }
+  }
+
+  const packagedAgentsPath = path.join(PACKAGE_DIR, "dist/AGENTS.md");
+  if (existsSync(packagedAgentsPath)) {
+    const agentsContents = await readFile(packagedAgentsPath, "utf8");
+    const expectedTemplateUrl = `https://github.com/techstertech/typeferry/tree/v${manifest.version}/template`;
+    assert(
+      agentsContents.includes(expectedTemplateUrl),
+      `dist/AGENTS.md must reference ${expectedTemplateUrl}`,
+    );
+    assert(
+      agentsContents.includes("node_modules/typeferry/dist/AGENTS.md"),
+      "dist/AGENTS.md must identify node_modules/typeferry/dist/AGENTS.md",
+    );
+    assert(
+      !/\]\((?:\.\.?\/|README\.md)/u.test(agentsContents),
+      "dist/AGENTS.md must not contain un-rewritten relative Markdown links",
+    );
   }
 }
 

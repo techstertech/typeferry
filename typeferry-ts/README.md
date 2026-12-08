@@ -1,5 +1,7 @@
 # typeferry
 
+> **Reference application & AI agent guide:** Start from the official application template at [`template/` (`v0.26.0`)](https://github.com/techstertech/typeferry/tree/v0.26.0/template) when creating or modifying a consumer app. After installing, read the bundled offline guide at `node_modules/typeferry/dist/AGENTS.md` or run `npx typeferry --help`.
+
 The TypeScript implementation of TypeFerry provides the reference Node.js server, browser/Node client, React hooks, authentication helpers, EJSON, and an optional MongoDB extension.
 
 Install the verified TypeScript release tarball from GitHub Releases with `npm install https://github.com/techstertech/typeferry/releases/download/v0.26.0/typeferry-0.26.0.tgz`. Repository contributors can use the local [`template/`](../template/) workflow described in the [quickstart](../docs/getting-started.md).

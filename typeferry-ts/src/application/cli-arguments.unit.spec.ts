@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest'
 import { parseCliArguments } from './cli-arguments'
 
 describe('application CLI arguments', () => {
-  it('parses the supported commands', () => {
+  it('parses help and supported commands', () => {
+    expect(parseCliArguments(['help'])).toEqual({ command: 'help' })
+    expect(parseCliArguments(['--help'])).toEqual({ command: 'help' })
+    expect(parseCliArguments(['-h'])).toEqual({ command: 'help' })
     expect(parseCliArguments(['build'])).toEqual({ command: 'build' })
     expect(parseCliArguments(['test', 'browser', '--watch'])).toEqual({
       command: 'test',
@@ -79,6 +82,9 @@ describe('application CLI arguments', () => {
   })
 
   it('rejects unknown commands, test projects, and malformed lint/format options', () => {
+    expect(() => parseCliArguments(['help', 'extra'])).toThrow(/Unexpected help arguments/u)
+    expect(() => parseCliArguments(['--help', 'extra'])).toThrow(/Unexpected help arguments/u)
+    expect(() => parseCliArguments(['-h', 'extra'])).toThrow(/Unexpected help arguments/u)
     expect(() => parseCliArguments(['deploy'])).toThrow(/Unknown command/u)
     expect(() => parseCliArguments(['test', 'e2e'])).toThrow(
       /Unknown test project/u,

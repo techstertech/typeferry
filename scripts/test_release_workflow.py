@@ -313,6 +313,7 @@ def test_package_validator_checks_the_actual_pack_report(
     files = [
         "README.md",
         "package.json",
+        "dist/AGENTS.md",
         "dist/minimongo/NOTICE.md",
         "dist/minimongo/README.md",
     ]
@@ -462,3 +463,46 @@ def test_active_code_has_no_temporary_package_imports() -> None:
                 stale_files.append(str(source_file.relative_to(ROOT)))
 
     assert stale_files == []
+
+
+def test_prepare_dist_renders_packaged_agent_guide_with_pinned_links() -> None:
+    prepare_dist = ROOT / "typeferry-ts/scripts/prepare-dist.mjs"
+    selected_node = subprocess.run(
+        ["mise", "exec", "--", "node", "-p", "process.execPath"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+    probe_script = f"""
+import assert from 'node:assert/strict'
+import {{ renderPackagedAgentGuide }} from {json.dumps(prepare_dist.as_uri())}
+
+const sample = [
+  '# Guide',
+  '',
+  'See [Router](README.md), [Template](../../template/), [Anchor](#section), [Doc](../typescript/client.md#usage), and [External](https://example.test).',
+].join('\\n')
+
+const rendered = renderPackagedAgentGuide(sample, '0.26.0')
+assert.match(rendered, /https:\\/\\/github\\.com\\/techstertech\\/typeferry\\/tree\\/v0\\.26\\.0\\/template/u)
+assert.match(rendered, /node_modules\\/typeferry\\/dist\\/AGENTS\\.md/u)
+assert.ok(rendered.includes('[Router](https://github.com/techstertech/typeferry/blob/v0.26.0/docs/agents/README.md)'))
+assert.ok(rendered.includes('[Template](https://github.com/techstertech/typeferry/tree/v0.26.0/template)'))
+assert.ok(rendered.includes('[Anchor](#section)'))
+assert.ok(rendered.includes('[Doc](https://github.com/techstertech/typeferry/blob/v0.26.0/docs/typescript/client.md#usage)'))
+assert.ok(rendered.includes('[External](https://example.test)'))
+assert.throws(() => renderPackagedAgentGuide('[Escape](../../../outside.md)', '0.26.0'), /escapes repository root/u)
+assert.throws(() => renderPackagedAgentGuide('# Guide', 'not-semver'), /Invalid package version/u)
+"""
+
+    result = subprocess.run(
+        [selected_node, "--input-type=module", "-e", probe_script],
+        cwd=ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stderr

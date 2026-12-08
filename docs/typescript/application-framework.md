@@ -485,7 +485,12 @@ they import directly.
   application still requires.
 
 The [application template](../../template/README.md) is the canonical runnable
-example. The [toolchain architecture](../architecture/application-framework-toolchain.md)
+example. Installed packages also ship an offline copy of the consumer guide at
+`node_modules/typeferry/dist/AGENTS.md`, and `npx typeferry --help` prints the
+CLI usage and version-pinned template reference. Set
+`TYPEFERRY_NO_TEMPLATE_NOTICE=1` (or `CI=true`) to suppress non-error CLI
+reference notices during `typeferry develop` and `typeferry hooks install`. The
+[toolchain architecture](../architecture/application-framework-toolchain.md)
 explains ownership and implementation boundaries in greater depth.
 
 ## Route-specific HTTP body ceilings

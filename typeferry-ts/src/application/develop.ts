@@ -8,6 +8,11 @@ import { createServer, type ViteDevServer } from 'vite'
 
 import type { ResolvedApplicationConfig } from './config'
 import { createServerBuildOptions } from './server-build'
+import {
+  assertRequiredEntryPoints,
+  formatTemplateReferenceNotice,
+  shouldEmitTemplateReferenceNotice,
+} from './template-reference'
 import { createViteConfig } from './vite-config'
 
 interface ManagedProcess {
@@ -39,6 +44,8 @@ export async function runDevelop(
   config: ResolvedApplicationConfig,
   serverArguments: readonly string[],
 ): Promise<void> {
+  await assertRequiredEntryPoints(config)
+
   const logStream = createWriteStream(path.join(config.root, 'dev.log'), {
     flags: 'w',
   })
@@ -50,6 +57,9 @@ export async function runDevelop(
   process.stdout.write(
     `TypeFerry application running at http://localhost:${config.development.clientPort}/\n`,
   )
+  if (shouldEmitTemplateReferenceNotice()) {
+    process.stdout.write(`${formatTemplateReferenceNotice()}\n`)
+  }
 
   let shuttingDown = false
   const shutdown = async (signal: string): Promise<void> => {

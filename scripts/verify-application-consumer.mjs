@@ -1,4 +1,4 @@
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import os from 'node:os'
@@ -31,13 +31,17 @@ async function main() {
 
     await writeFixture(applicationRoot, packageFile)
     run('npm', ['install', '--no-audit', '--no-fund'], applicationRoot)
-    run('npm', ['run', 'format:check'], applicationRoot)
-    run('npm', ['run', 'lint'], applicationRoot)
+    await verifyTemplateReferenceSurface(applicationRoot)
+    const formatCheckOutput = run('npm', ['run', 'format:check'], applicationRoot)
+    assert.equal(formatCheckOutput.includes('node_modules/typeferry/dist/AGENTS.md'), false)
+    const lintOutput = run('npm', ['run', 'lint'], applicationRoot)
+    assert.equal(lintOutput.includes('node_modules/typeferry/dist/AGENTS.md'), false)
     await verifyZeroConfigFailureModes(applicationRoot)
     await verifyOverrideMode(applicationRoot)
     await verifyManagedGitHooks(applicationRoot)
     run('npm', ['run', 'build'], applicationRoot)
-    run('npm', ['run', 'test'], applicationRoot)
+    const testOutput = run('npm', ['run', 'test'], applicationRoot)
+    assert.equal(testOutput.includes('node_modules/typeferry/dist/AGENTS.md'), false)
     run('npm', ['run', 'runtime-smoke'], applicationRoot)
 
     await Promise.all([
@@ -184,6 +188,28 @@ async function verifyManagedGitHooks(applicationRoot) {
   assert.equal(
     run('git', ['config', '--local', '--get', 'core.hooksPath'], applicationRoot, false).trim(),
     '.git/typeferry-hooks',
+  )
+
+  const hooksNoticeEnv = { ...process.env }
+  delete hooksNoticeEnv['CI']
+  delete hooksNoticeEnv['TYPEFERRY_NO_TEMPLATE_NOTICE']
+  const hooksInstallResult = runWithEnv(
+    'npx',
+    ['typeferry', 'hooks', 'install'],
+    applicationRoot,
+    hooksNoticeEnv,
+  )
+  assert.match(hooksInstallResult.stdout, /node_modules\/typeferry\/dist\/AGENTS\.md/u)
+
+  const hooksSuppressedResult = runWithEnv(
+    'npx',
+    ['typeferry', 'hooks', 'install'],
+    applicationRoot,
+    { ...hooksNoticeEnv, CI: 'true' },
+  )
+  assert.equal(
+    hooksSuppressedResult.stdout.includes('node_modules/typeferry/dist/AGENTS.md'),
+    false,
   )
 
   await writeFile(
@@ -353,6 +379,66 @@ function run(command, arguments_, cwd, showOutput = true) {
   if (showOutput && result.stdout) process.stdout.write(result.stdout)
   if (showOutput && result.stderr) process.stderr.write(result.stderr)
   return result.stdout
+}
+
+function runWithEnv(command, arguments_, cwd, env) {
+  const result = spawnSync(command, arguments_, {
+    cwd,
+    encoding: 'utf8',
+    env,
+  })
+
+  if (result.status !== 0) {
+    throw new Error(
+      [
+        `${command} ${arguments_.join(' ')} failed in ${cwd}`,
+        result.stdout,
+        result.stderr,
+      ].join('\n'),
+    )
+  }
+
+  return result
+}
+
+async function verifyTemplateReferenceSurface(applicationRoot) {
+  const installedManifest = JSON.parse(
+    await readFile(
+      path.join(applicationRoot, 'node_modules/typeferry/package.json'),
+      'utf8',
+    ),
+  )
+  const expectedTemplateUrl = `https://github.com/techstertech/typeferry/tree/v${installedManifest.version}/template`
+
+  const packagedAgents = await readFile(
+    path.join(applicationRoot, 'node_modules/typeferry/dist/AGENTS.md'),
+    'utf8',
+  )
+  assert.ok(packagedAgents.includes(expectedTemplateUrl))
+  assert.equal(/\]\((?:\.\.?\/|README\.md)/u.test(packagedAgents), false)
+
+  const helpOutput = run('npx', ['typeferry', '--help'], applicationRoot, false)
+  assert.match(helpOutput, /Usage: typeferry/u)
+  assert.ok(helpOutput.includes(expectedTemplateUrl))
+  assert.ok(helpOutput.includes('node_modules/typeferry/dist/AGENTS.md'))
+
+  const clientEntryPath = path.join(applicationRoot, 'client/index.html')
+  const parkedEntryPath = path.join(applicationRoot, 'client/index.html.parked')
+  await rename(clientEntryPath, parkedEntryPath)
+  try {
+    const missingEntryResult = spawnSync('npx', ['typeferry', 'build'], {
+      cwd: applicationRoot,
+      encoding: 'utf8',
+      env: process.env,
+    })
+    assert.notEqual(missingEntryResult.status, 0)
+    assert.match(missingEntryResult.stderr, /client\/index\.html/u)
+    assert.ok(
+      missingEntryResult.stderr.includes('node_modules/typeferry/dist/AGENTS.md'),
+    )
+  } finally {
+    await rename(parkedEntryPath, clientEntryPath)
+  }
 }
 
 main().catch(error => {
