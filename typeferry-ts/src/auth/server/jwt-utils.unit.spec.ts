@@ -122,6 +122,16 @@ describe('signAccessToken', () => {
     expect(() => signAccessToken(makePayload(), config)).toThrow()
   })
 
+  it('throws for non-object payloads', () => {
+    const config = makeConfig()
+    expect(() =>
+      signAccessToken(null as unknown as AccessTokenPayload, config),
+    ).toThrow('JWT payload must be a plain object')
+    expect(() =>
+      signAccessToken(['not-an-object'] as unknown as AccessTokenPayload, config),
+    ).toThrow('JWT payload must be a plain object')
+  })
+
   it('embeds payload claims in the token', () => {
     const config = makeConfig()
     const payload = makePayload({ userId: 'alice', sessionId: 'sess-1' })

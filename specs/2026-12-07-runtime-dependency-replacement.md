@@ -9,7 +9,7 @@ decision:
 supersedes:
 superseded-by:
 implementation:
-  commits: []
+  commits: [eefd3c9]
   pull-request:
 ---
 
@@ -258,7 +258,7 @@ This work touches **authentication, cryptography, network parsing, and subproces
 
 ### Wave 1 (`jsonwebtoken`, `@types/jsonwebtoken`, `google-auth-library`)
 
-- **Lockfile & install**: `npm uninstall jsonwebtoken @types/jsonwebtoken google-auth-library` removed 29 lock entries (570 -> 541; runtime graph 400 -> 371), removed `node-domexception` and all Node 24 fetch/stream polyfills, and kept all retained package versions and integrity digests unchanged. `npm ci --no-audit --no-fund` and `just audit-npm-dependencies` (0 vulnerabilities in `typeferry-ts` and `template`) passed.
+- **Lockfile & install**: `npm uninstall jsonwebtoken @types/jsonwebtoken google-auth-library` removed 29 runtime graph entries (400 -> 371) and 29 lockfile entries (570 -> 541: 27 runtime-only packages plus `@types/jsonwebtoken` and `@types/ms`, while `base64-js` and `safe-buffer` remain under `devDependencies` only). It removed `node-domexception` and all Node 24 fetch/stream polyfills, and kept all retained package versions and integrity digests unchanged. `npm ci --no-audit --no-fund` and `just audit-npm-dependencies` (0 vulnerabilities in `typeferry-ts` and `template`) passed.
 - **Bundle & `dist/` checks**: Zero references to `jsonwebtoken` or `google-auth-library` in `typeferry-ts/dist/`. Server + auth + OAuth `esbuild` bundle dropped from 783.5 KB min / 221.9 KB gz to **460.1 KB min / 125.0 KB gz** (-323.4 KB min / -41.3%, -96.8 KB gz / -43.6%).
 - **TypeScript suites** (Node `v24.19.0`, npm `11.17.0`):
   - `npm run lint` (`eslint src/`): passed (0 errors).
@@ -268,4 +268,5 @@ This work touches **authentication, cryptography, network parsing, and subproces
   - `npm run test:browser`: 5 files, 25 Chromium tests passed.
   - `npm run build`, `npm run verify:consumer`, and `node ../scripts/verify-release-package.mjs` (706 allowed files, 466,972 bytes packed): all passed.
 - **Cross-language verification**: `typeferry-py/.venv/bin/python -m pytest tests/conformance` passed 69/69 tests, and live `HS384` JWT round-trip verification between built `typeferry-ts/dist/auth/server/jwt-utils.js` and `typeferry-py` passed in both directions.
+- **Post-Wave-1 `rrf` hardening**: Added `alg: 'RS256'` JWK filtering, `Age`-header-adjusted JWKS TTL calculation, non-empty `clientId` audience guard, multiline JSDoc on `JWT_CLOCK_SKEW_SECONDS`, plain-object payload validation in `signAccessToken`, and matching unit tests in `google.unit.spec.ts` and `jwt-utils.unit.spec.ts`.
 - **Remaining waves**: Waves 0 and 2–6 are not yet executed (`status: in-progress`).

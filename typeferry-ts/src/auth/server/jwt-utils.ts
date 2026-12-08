@@ -2,7 +2,9 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 
 import type { AccessTokenPayload, AuthConfig } from '../types'
 
-/** Maximum clock skew tolerated for token `iat` claims in seconds. */
+/**
+ * Maximum clock skew tolerated for token `iat` claims in seconds.
+ */
 export const JWT_CLOCK_SKEW_SECONDS = 5
 
 type JwtAlgorithm = NonNullable<AuthConfig['algorithm']>
@@ -90,6 +92,10 @@ export function signAccessToken(
   payload: AccessTokenPayload,
   config: AuthConfig,
 ): string {
+  if (!isPlainObject(payload)) {
+    throw new Error('JWT payload must be a plain object')
+  }
+
   if (typeof config.secret !== 'string' || config.secret.length === 0) {
     throw new Error('JWT secret must not be empty')
   }

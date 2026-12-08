@@ -90,6 +90,7 @@ interface MockFetchOptions {
   jwksKeys?: Record<string, unknown>[]
   jwksStatus?: number
   jwksCacheControl?: string
+  jwksAge?: string
   tokenError?: Error
 }
 
@@ -125,6 +126,7 @@ function installFetchMock(options: MockFetchOptions = {}) {
             ...(options.jwksCacheControl
               ? { 'cache-control': options.jwksCacheControl }
               : {}),
+            ...(options.jwksAge ? { age: options.jwksAge } : {}),
           },
         })
       }
@@ -464,5 +466,164 @@ describe('GoogleOAuthProvider', () => {
         provider.exchangeCode(testCase.name),
       ).rejects.toThrow(testCase.msg)
     }
+  })
+
+  it('deduplicates concurrent JWKS fetches on cold cache', async () => {
+    const key = createRsaKey('kid-concurrent')
+    const idToken = signRs256Token(validClaims(), key)
+    const { calls } = installFetchMock({
+      idToken,
+      jwksKeys: [key.jwk],
+      jwksCacheControl: 'max-age=600',
+    })
+
+    const provider = new GoogleOAuthProvider({
+      clientId: CLIENT_ID,
+      clientSecret: CLIENT_SECRET,
+    })
+
+    const [p1, p2] = await Promise.all([
+      provider.exchangeCode('code-1'),
+      provider.exchangeCode('code-2'),
+    ])
+
+    expect(p1.providerId).toBe('google-user-1')
+    expect(p2.providerId).toBe('google-user-1')
+    expect(calls.filter(call => call.url === JWKS_URI)).toHaveLength(1)
+  })
+
+  it('accounts for Age header and clamps JWKS TTL to minimum 60s floor', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-07T12:00:00Z'))
+
+    const key = createRsaKey('kid-age')
+    const idToken = signRs256Token(validClaims(), key)
+    const { calls } = installFetchMock({
+      idToken,
+      jwksKeys: [key.jwk],
+      jwksCacheControl: 'public, max-age=600',
+      jwksAge: '500',
+    })
+
+    const provider = new GoogleOAuthProvider({
+      clientId: CLIENT_ID,
+      clientSecret: CLIENT_SECRET,
+    })
+
+    await provider.exchangeCode('initial')
+    vi.advanceTimersByTime(99_000)
+    await provider.exchangeCode('still-fresh')
+    expect(calls.filter(call => call.url === JWKS_URI)).toHaveLength(1)
+
+    vi.advanceTimersByTime(1_000)
+    await provider.exchangeCode('expired-after-100s')
+    expect(calls.filter(call => call.url === JWKS_URI)).toHaveLength(2)
+
+    const clampedProvider = new GoogleOAuthProvider({
+      clientId: CLIENT_ID,
+      clientSecret: CLIENT_SECRET,
+    })
+    const { calls: clampedCalls } = installFetchMock({
+      idToken,
+      jwksKeys: [key.jwk],
+      jwksCacheControl: 'max-age=600',
+      jwksAge: '700',
+    })
+
+    await clampedProvider.exchangeCode('clamped-initial')
+    vi.advanceTimersByTime(59_000)
+    await clampedProvider.exchangeCode('clamped-still-fresh')
+    expect(clampedCalls.filter(call => call.url === JWKS_URI)).toHaveLength(1)
+
+    vi.advanceTimersByTime(1_000)
+    await clampedProvider.exchangeCode('clamped-expired')
+    expect(clampedCalls.filter(call => call.url === JWKS_URI)).toHaveLength(2)
+  })
+
+  it('filters malformed and non-RS256 JWKs while rejecting empty or failed JWKS responses', async () => {
+    const validKey = createRsaKey('kid-valid')
+    const nonRs256Key = createRsaKey('kid-rs384')
+    const idTokenValid = signRs256Token(validClaims(), validKey)
+    const idTokenRs384Kid = signRs256Token(validClaims(), nonRs256Key)
+
+    installFetchMock({
+      idToken: idTokenValid,
+      jwksKeys: [
+        { kty: 'EC', kid: 'ec-key' },
+        { ...nonRs256Key.jwk, alg: 'RS384' },
+        validKey.jwk,
+      ],
+    })
+
+    const provider = new GoogleOAuthProvider({
+      clientId: CLIENT_ID,
+      clientSecret: CLIENT_SECRET,
+    })
+    const profile = await provider.exchangeCode('valid')
+    expect(profile.providerId).toBe('google-user-1')
+
+    installFetchMock({
+      idToken: idTokenRs384Kid,
+      jwksKeys: [{ ...nonRs256Key.jwk, alg: 'RS384' }, validKey.jwk],
+    })
+    const strictProvider = new GoogleOAuthProvider({
+      clientId: CLIENT_ID,
+      clientSecret: CLIENT_SECRET,
+    })
+    await expect(strictProvider.exchangeCode('filtered-alg')).rejects.toThrow(
+      'Unknown Google ID token signing key',
+    )
+
+    installFetchMock({ idToken: idTokenValid, jwksKeys: [] })
+    const emptyProvider = new GoogleOAuthProvider({
+      clientId: CLIENT_ID,
+      clientSecret: CLIENT_SECRET,
+    })
+    await expect(emptyProvider.exchangeCode('empty-jwks')).rejects.toThrow(
+      'Google JWKS response contained no valid RSA signing keys',
+    )
+
+    installFetchMock({ idToken: idTokenValid, jwksStatus: 503 })
+    const failedProvider = new GoogleOAuthProvider({
+      clientId: CLIENT_ID,
+      clientSecret: CLIENT_SECRET,
+    })
+    await expect(failedProvider.exchangeCode('jwks-503')).rejects.toThrow(
+      'Failed to fetch Google JWKS: 503',
+    )
+  })
+
+  it('rejects empty clientId, missing exp, and non-canonical base64url signature', async () => {
+    const key = createRsaKey('kid-guards')
+
+    const emptyClientProvider = new GoogleOAuthProvider({
+      clientId: '',
+      clientSecret: CLIENT_SECRET,
+    })
+    const emptyAudToken = signRs256Token(validClaims({ aud: '' }), key)
+    installFetchMock({ idToken: emptyAudToken, jwksKeys: [key.jwk] })
+    await expect(emptyClientProvider.exchangeCode('empty-aud')).rejects.toThrow(
+      'Invalid Google ID token audience',
+    )
+
+    const provider = new GoogleOAuthProvider({
+      clientId: CLIENT_ID,
+      clientSecret: CLIENT_SECRET,
+    })
+    const claimsWithoutExp = validClaims()
+    delete claimsWithoutExp.exp
+    const missingExpToken = signRs256Token(claimsWithoutExp, key)
+    installFetchMock({ idToken: missingExpToken, jwksKeys: [key.jwk] })
+    await expect(provider.exchangeCode('no-exp')).rejects.toThrow(
+      'Google ID token missing expiration',
+    )
+
+    const goodToken = signRs256Token(validClaims(), key)
+    const [h, p, s] = goodToken.split('.') as [string, string, string]
+    const nonCanonicalToken = `${h}.${p}.${s}=`
+    installFetchMock({ idToken: nonCanonicalToken, jwksKeys: [key.jwk] })
+    await expect(provider.exchangeCode('padded-sig')).rejects.toThrow(
+      'Malformed Google ID token signature',
+    )
   })
 })

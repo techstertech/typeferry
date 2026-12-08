@@ -21,6 +21,7 @@ const JWKS_REFRESH_COOLDOWN_MS = 30_000
 
 const BASE64URL_SEGMENT_PATTERN = /^[A-Za-z0-9_-]+$/
 const CACHE_CONTROL_MAX_AGE_PATTERN = /(?:^|,)\s*max-age\s*=\s*(\d+)/i
+const AGE_HEADER_PATTERN = /^\s*(\d+)\s*$/
 
 /**
  * Configuration for {@link GoogleOAuthProvider}.
@@ -37,6 +38,7 @@ export interface GoogleOAuthConfig {
 
 interface GoogleJwkEntry {
   kty?: unknown
+  alg?: unknown
   kid?: unknown
   n?: unknown
   e?: unknown
@@ -65,22 +67,36 @@ function decodeJwtJsonSegment(segment: string): Record<string, unknown> {
   return parsed
 }
 
-function parseCacheControlMaxAgeMs(cacheControl: string | null): number {
+function parseJwksCacheTtlMs(
+  cacheControl: string | null,
+  ageHeader: string | null,
+): number {
   if (!cacheControl) {
     return DEFAULT_JWKS_CACHE_TTL_MS
   }
 
-  const match = CACHE_CONTROL_MAX_AGE_PATTERN.exec(cacheControl)
-  if (!match?.[1]) {
+  const maxAgeMatch = CACHE_CONTROL_MAX_AGE_PATTERN.exec(cacheControl)
+  if (!maxAgeMatch?.[1]) {
     return DEFAULT_JWKS_CACHE_TTL_MS
   }
 
-  const seconds = Number(match[1])
-  if (!Number.isFinite(seconds)) {
+  const maxAgeSeconds = Number(maxAgeMatch[1])
+  if (!Number.isFinite(maxAgeSeconds)) {
     return DEFAULT_JWKS_CACHE_TTL_MS
   }
 
-  const ttlMs = seconds * 1000
+  let remainingSeconds = maxAgeSeconds
+  if (ageHeader) {
+    const ageMatch = AGE_HEADER_PATTERN.exec(ageHeader)
+    if (ageMatch?.[1]) {
+      const ageSeconds = Number(ageMatch[1])
+      if (Number.isFinite(ageSeconds)) {
+        remainingSeconds = Math.max(0, maxAgeSeconds - ageSeconds)
+      }
+    }
+  }
+
+  const ttlMs = remainingSeconds * 1000
   return Math.min(
     MAX_JWKS_CACHE_TTL_MS,
     Math.max(MIN_JWKS_CACHE_TTL_MS, ttlMs),
@@ -98,6 +114,7 @@ function parseGoogleJwks(payload: unknown): Map<string, KeyObject> {
     if (
       !isPlainObject(entry) ||
       entry.kty !== 'RSA' ||
+      (entry.alg !== undefined && entry.alg !== 'RS256') ||
       typeof entry.kid !== 'string' ||
       entry.kid.length === 0 ||
       typeof entry.n !== 'string' ||
@@ -326,6 +343,10 @@ export class GoogleOAuthProvider implements OAuthProvider {
   }
 
   private matchesAudience(payload: Record<string, unknown>): boolean {
+    if (typeof this.clientId !== 'string' || this.clientId.length === 0) {
+      return false
+    }
+
     if (typeof payload.aud === 'string') {
       return payload.aud === this.clientId
     }
@@ -389,8 +410,9 @@ export class GoogleOAuthProvider implements OAuthProvider {
 
       const payload: unknown = await response.json()
       const keys = parseGoogleJwks(payload)
-      const ttlMs = parseCacheControlMaxAgeMs(
+      const ttlMs = parseJwksCacheTtlMs(
         response.headers.get('cache-control'),
+        response.headers.get('age'),
       )
 
       this.jwksKeys = keys
