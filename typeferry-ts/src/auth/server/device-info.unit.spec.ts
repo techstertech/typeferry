@@ -161,4 +161,78 @@ describe('parseDeviceInfo', () => {
     expect(result.userAgent).toBeDefined()
     expect(result.deviceType).toBeDefined()
   })
+
+  it('parses Android mobile, Android tablet, macOS Safari, Edge, and Linux Firefox', () => {
+    expect(
+      parseDeviceInfo({
+        headers: {
+          'user-agent':
+            'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
+        },
+      }),
+    ).toMatchObject({
+      deviceType: 'mobile',
+      os: 'Android 14',
+      browser: 'Chrome 124.0.0.0',
+    })
+
+    expect(
+      parseDeviceInfo({
+        headers: {
+          'user-agent':
+            'Mozilla/5.0 (Linux; Android 14; Pixel Tablet) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        },
+      }),
+    ).toMatchObject({
+      deviceType: 'tablet',
+      os: 'Android 14',
+      browser: 'Chrome 124.0.0.0',
+    })
+
+    expect(
+      parseDeviceInfo({
+        headers: {
+          'user-agent':
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15',
+        },
+      }),
+    ).toMatchObject({
+      deviceType: 'desktop',
+      os: 'macOS 14.5',
+      browser: 'Safari 17.5',
+    })
+
+    expect(
+      parseDeviceInfo({
+        headers: {
+          'user-agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 Edg/124.0.0.0',
+        },
+      }),
+    ).toMatchObject({
+      deviceType: 'desktop',
+      os: 'Windows 10.0',
+      browser: 'Edge 124.0.0.0',
+    })
+
+    expect(
+      parseDeviceInfo({
+        headers: {
+          'user-agent':
+            'Mozilla/5.0 (X11; Linux x86_64; rv:126.0) Gecko/20100101 Firefox/126.0',
+        },
+      }),
+    ).toMatchObject({
+      deviceType: 'desktop',
+      os: 'Linux',
+      browser: 'Firefox 126.0',
+    })
+  })
+
+  it('truncates user agents longer than 512 characters', () => {
+    const longUa = `Mozilla/5.0 (Windows NT 10.0) ${'x'.repeat(600)}`
+    const result = parseDeviceInfo({ headers: { 'user-agent': longUa } })
+
+    expect(result.userAgent).toHaveLength(512)
+  })
 })
