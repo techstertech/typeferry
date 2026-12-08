@@ -61,6 +61,16 @@ const PRETTIER_ACTION_FLAGS = [
   '-l',
 ]
 
+const PRETTIER_INFO_FLAGS = [
+  '--version',
+  '-v',
+  '--help',
+  '-h',
+  '--support-info',
+  '--find-config-path',
+  '--file-info',
+]
+
 /**
  * Constructs the Prettier CLI argument list while respecting local configs,
  * ignore files, and explicit positional targets passed after `--`.
@@ -78,6 +88,8 @@ export function buildFormatArguments(
     '--no-ignore-path',
   ])
 
+  const isInfoOnly = hasCliFlag(input.prettierArguments, PRETTIER_INFO_FLAGS)
+
   if (!input.useLocalConfig && !hasExplicitConfig) {
     arguments_.push('--config', input.defaultConfigPath)
   }
@@ -86,13 +98,16 @@ export function buildFormatArguments(
     arguments_.push('--ignore-path', input.ignorePath)
   }
 
-  if (!hasCliFlag(input.prettierArguments, PRETTIER_ACTION_FLAGS)) {
+  if (!isInfoOnly && !hasCliFlag(input.prettierArguments, PRETTIER_ACTION_FLAGS)) {
     arguments_.push(input.check ? '--check' : '--write')
   }
 
   arguments_.push(...input.prettierArguments)
 
-  if (!hasPositionalArgument(input.prettierArguments, PRETTIER_VALUE_FLAGS)) {
+  if (
+    !isInfoOnly &&
+    !hasPositionalArgument(input.prettierArguments, PRETTIER_VALUE_FLAGS)
+  ) {
     arguments_.push('.')
   }
 

@@ -106,6 +106,26 @@ describe('application ESLint configuration', () => {
       'stylish',
       '.',
     ])
+
+    expect(
+      buildLintArguments({
+        cache: false,
+        defaultConfigPath: '/tmp/default-eslint.js',
+        eslintArguments: ['--print-config', 'client/app.tsx'],
+        fix: false,
+        useLocalConfig: true,
+      }),
+    ).toEqual(['--print-config', 'client/app.tsx'])
+
+    expect(
+      buildLintArguments({
+        cache: false,
+        defaultConfigPath: '/tmp/default-eslint.js',
+        eslintArguments: ['--version'],
+        fix: false,
+        useLocalConfig: true,
+      }),
+    ).toEqual(['--version'])
   })
 
   it('enforces TypeFerry baseline rules and allows overrides via defineEslintConfig', async () => {

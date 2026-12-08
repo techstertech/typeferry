@@ -30,6 +30,7 @@ describe('application Prettier configuration', () => {
     })
     expect(DEFAULT_PRETTIER_IGNORES).toContain('node_modules')
     expect(DEFAULT_PRETTIER_IGNORES).toContain('dist')
+    expect(DEFAULT_PRETTIER_IGNORES).toContain('ios/**/output')
 
     const plugins = defaultPrettierConfig.plugins
     expect(Array.isArray(plugins)).toBe(true)
@@ -145,5 +146,30 @@ describe('application Prettier configuration', () => {
         useLocalConfig: false,
       }),
     ).toEqual(['--write', '--config', 'custom.js', '.'])
+
+    expect(
+      buildFormatArguments({
+        check: false,
+        defaultConfigPath: '/tmp/default-prettier.js',
+        ignorePath: '/tmp/default-ignore',
+        prettierArguments: ['--find-config-path', 'client/app.tsx'],
+        useLocalConfig: true,
+      }),
+    ).toEqual([
+      '--ignore-path',
+      '/tmp/default-ignore',
+      '--find-config-path',
+      'client/app.tsx',
+    ])
+
+    expect(
+      buildFormatArguments({
+        check: true,
+        defaultConfigPath: '/tmp/default-prettier.js',
+        ignorePath: undefined,
+        prettierArguments: ['--version'],
+        useLocalConfig: true,
+      }),
+    ).toEqual(['--version'])
   })
 })

@@ -39,6 +39,7 @@ export const DEFAULT_PRETTIER_IGNORES: readonly string[] = [
   'package-lock.json',
   'ios/App/App/public',
   'ios/**/build',
+  'ios/**/output',
   'ios/DerivedData',
 ]
 

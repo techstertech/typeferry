@@ -42,7 +42,17 @@ const ESLINT_VALUE_FLAGS = new Set([
   '--report-unused-disable-directives-severity',
   '--suppress-rules',
   '--suppressions-location',
+  '--print-config',
 ])
+
+const ESLINT_INFO_FLAGS = [
+  '-v',
+  '--version',
+  '-h',
+  '--help',
+  '--print-config',
+  '--inspect-config',
+]
 
 const DEFAULT_MAX_WARNINGS = '0'
 
@@ -60,6 +70,8 @@ export function buildLintArguments(
     '--no-config-lookup',
   ])
 
+  const isInfoOnly = hasCliFlag(input.eslintArguments, ESLINT_INFO_FLAGS)
+
   if (!input.useLocalConfig && !hasExplicitConfig) {
     arguments_.push('--config', input.defaultConfigPath)
   }
@@ -72,13 +84,16 @@ export function buildLintArguments(
     arguments_.push('--cache')
   }
 
-  if (!hasCliFlag(input.eslintArguments, ['--max-warnings'])) {
+  if (!isInfoOnly && !hasCliFlag(input.eslintArguments, ['--max-warnings'])) {
     arguments_.push('--max-warnings', DEFAULT_MAX_WARNINGS)
   }
 
   arguments_.push(...input.eslintArguments)
 
-  if (!hasPositionalArgument(input.eslintArguments, ESLINT_VALUE_FLAGS)) {
+  if (
+    !isInfoOnly &&
+    !hasPositionalArgument(input.eslintArguments, ESLINT_VALUE_FLAGS)
+  ) {
     arguments_.push('.')
   }
 
