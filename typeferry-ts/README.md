@@ -2,7 +2,7 @@
 
 The TypeScript implementation of TypeFerry provides the reference Node.js server, browser/Node client, React hooks, authentication helpers, EJSON, and an optional MongoDB extension.
 
-Install the verified TypeScript release tarball from GitHub Releases with `npm install https://github.com/techstertech/typeferry/releases/download/v0.25.0/typeferry-0.25.0.tgz`. Repository contributors can use the local [`template/`](../template/) workflow described in the [quickstart](../docs/getting-started.md).
+Install the verified TypeScript release tarball from GitHub Releases with `npm install https://github.com/techstertech/typeferry/releases/download/v0.26.0/typeferry-0.26.0.tgz`. Repository contributors can use the local [`template/`](../template/) workflow described in the [quickstart](../docs/getting-started.md).
 
 AI coding agents building consumer applications should begin with the
 [agent application guide](https://github.com/techstertech/typeferry/blob/main/docs/agents/application-development.md).

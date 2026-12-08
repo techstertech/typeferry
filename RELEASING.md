@@ -6,7 +6,7 @@ The TypeScript implementation (`typeferry-ts/`) is marked `"private": true` to p
 
 | Implementation | Distribution identity | Version | Status |
 |---|---|---|---|
-| TypeScript | [`techstertech/typeferry` GitHub Releases](https://github.com/techstertech/typeferry/releases) (`typeferry-<version>.tgz`) | `0.25.0` | Published at [`v0.25.0`](https://github.com/techstertech/typeferry/releases/tag/v0.25.0); npm publication retired |
+| TypeScript | [`techstertech/typeferry` GitHub Releases](https://github.com/techstertech/typeferry/releases) (`typeferry-<version>.tgz`) | `0.26.0` | Published at [`v0.26.0`](https://github.com/techstertech/typeferry/releases/tag/v0.26.0); npm publication retired |
 | Python | `typeferry-py` | `0.2.0` | Temporary identity; publication disabled |
 | Go | `github.com/leonardoventurini/typeferry/typeferry-go` | Untagged | Approved API; local and remote parity passed; no release tag |
 
@@ -40,6 +40,17 @@ adapter dependencies. MongoDB live views, a Go client and extra OAuth providers
 are outside the accepted shared server scope.
 
 ## TypeScript release
+
+### `v0.26.0` GitHub Release
+
+`v0.26.0` replaces 11 direct TypeScript runtime dependencies and removes unused `@lukeed/uuid` with standard-library and internal implementations (`node:crypto` + `fetch` for JWT/Google OAuth, `esbuild` + `node:child_process` for decorator transforms/config/process termination, internal `useDebouncedCallback` + `deepEqual` yielding a zero-dependency browser bundle, internal `TokenBucketRateLimiter` replacing `limiter`, and internal `Resp2RedisClient` over `node:net`/`node:tls` replacing `redis`, cutting the server + auth bundle by 76%), updates `ClientNode.limiter` and `RedisTransportOptions`/`pub`/`sub` types as documented in `decisions/2026-12-07-internal-rate-limiter-and-resp2-redis-client.md`, and replaces `ua-parser` and `pyjwt` in `typeferry-py` with Python standard library alongside signed SLSA build provenance and SPDX SBOM attestations via [GitHub Release `v0.26.0`](https://github.com/techstertech/typeferry/releases/tag/v0.26.0) on tag commit `7026e42` (workflow run `47984078686`).
+
+- Tarball URL: `https://github.com/techstertech/typeferry/releases/download/v0.26.0/typeferry-0.26.0.tgz`
+- Size: `481,484` bytes
+- SHA-256: `a40448dfe95ae66d334d12a70e91a688598a71c2932a31024c5a8338a8623c1f`
+- Provenance bundle URL: `https://github.com/techstertech/typeferry/releases/download/v0.26.0/typeferry-0.26.0.tgz.intoto.jsonl`
+- SBOM URL: `https://github.com/techstertech/typeferry/releases/download/v0.26.0/typeferry-0.26.0.tgz.spdx.json`
+- Attestations: `gh attestation verify` passed for both `https://slsa.dev/provenance/v1` (online and offline `--bundle`) and `https://spdx.dev/Document`.
 
 ### `v0.25.0` GitHub Release
 
