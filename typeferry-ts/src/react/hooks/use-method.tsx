@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useDebouncedCallback } from 'use-debounce'
 
-import type { CallOptions } from '../../utils'
 import type { Client } from '../../client'
-import { TypeFerryEvents, ClientEvents, NO_CHANNEL } from '../../utils'
+import type { CallOptions } from '../../utils'
+import { ClientEvents, NO_CHANNEL, TypeFerryEvents } from '../../utils'
 import { useCaller } from './use-caller'
 import { useCircuitBreaker } from './use-circuit-breaker'
 import { useClient } from './use-client'
+import { useDebouncedCallback } from './use-debounced-callback'
 import { useLocalEvent, useRemoteEvent } from './use-local-event'
 import { useMethodRefresh } from './use-method-refresh'
 
@@ -170,7 +170,7 @@ function useMethodState(lazy: boolean) {
 
 function useRefreshCallback(
   refresh: () => void,
-  debouncedRefresh: ReturnType<typeof useDebouncedCallback>,
+  debouncedRefresh: () => void,
   debounced: number | null,
 ) {
   return useMemo(

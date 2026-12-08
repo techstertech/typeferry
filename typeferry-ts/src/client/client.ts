@@ -1,5 +1,4 @@
-import isEqual from 'fast-deep-equal'
-
+import { deepEqual } from '../utils/deep-equal'
 import { isEmpty, isPlainObject, merge } from '../utils/lodash'
 
 import type { CallOptions, MethodParams, ServerMethods } from '../utils'
@@ -328,7 +327,7 @@ export class Client<
    * opens a fresh connection with the new context (token in query params).
    */
   async setContextAndReInit(context: Record<string, unknown>): Promise<void> {
-    if (!isEqual(this.context, context)) {
+    if (!deepEqual(this.context, context)) {
       this.setContext(context)
     }
 

@@ -1,6 +1,6 @@
-import isEqual from 'fast-deep-equal'
 import { useEffect, useRef, useState } from 'react'
 
+import { deepEqual } from '../../utils/deep-equal'
 import { useCreation } from './use-creation'
 
 export function useLastChangedTimestamp(obj: unknown): number {
@@ -10,7 +10,7 @@ export function useLastChangedTimestamp(obj: unknown): number {
   const lastTimestamp = useRef(timestamp)
 
   useEffect(() => {
-    if (!isEqual(previousObj.current, obj)) {
+    if (!deepEqual(previousObj.current, obj)) {
       previousObj.current = obj
       const nextTimestamp = Math.max(Date.now(), lastTimestamp.current + 1)
       lastTimestamp.current = nextTimestamp

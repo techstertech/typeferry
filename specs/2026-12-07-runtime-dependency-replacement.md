@@ -9,7 +9,7 @@ decision:
 supersedes:
 superseded-by:
 implementation:
-  commits: [eefd3c9, faecbec, 5c4b398]
+  commits: [eefd3c9, faecbec, 5c4b398, 075feb3]
   pull-request:
 ---
 
@@ -248,7 +248,7 @@ This work touches **authentication, cryptography, network parsing, and subproces
 - [x] **Wave 0**: Remove unused `@lukeed/uuid` from `typeferry-ts` and unused `authlib` + `joserfc` pin from `typeferry-py`; verify lockfiles and suites.
 - [x] **Wave 1**: Replace `jsonwebtoken` (+ `@types/jsonwebtoken`) and `google-auth-library` in `typeferry-ts` with `node:crypto` + native `fetch`; add characterization and mock-JWKS tests; verify lockfile drops 29 packages and `node-domexception`.
 - [x] **Wave 2**: Replace `@babel/plugin-proposal-decorators`, `@rollup/plugin-babel`, direct `@babel/core`, `tree-kill`, and `jiti` in `typeferry-ts`; verify decorator, config (`@/` alias), and dev-shutdown tests plus packed consumer.
-- [ ] **Wave 3**: Replace `use-debounce` and `fast-deep-equal` in `typeferry-ts`; verify unit + Chromium suites and confirm zero third-party imports in the browser bundle.
+- [x] **Wave 3**: Replace `use-debounce` and `fast-deep-equal` in `typeferry-ts`; verify unit + Chromium suites and confirm zero third-party imports in the browser bundle.
 - [ ] **Wave 4**: Replace `limiter` with internal `TokenBucketRateLimiter`; verify WebSocket rate-limit unit and integration tests.
 - [ ] **Wave 5**: Implement internal `Resp2RedisClient` and migrate `RedisTransport`, `Server`, `RedisTestUtility`, and conformance `wire-driver`; verify chunk-framing unit tests, live Redis integration, and cross-language conformance fixtures.
 - [ ] **Wave 6**: Replace `ua-parser` and `pyjwt` in `typeferry-py` with stdlib implementations; remove mypy overrides, regenerate `requirements-ci.txt`, and verify `pytest`, `ruff`, and `mypy`.
@@ -280,4 +280,10 @@ This work touches **authentication, cryptography, network parsing, and subproces
 - **Lockfile**: `npm uninstall @babel/core @babel/plugin-proposal-decorators @rollup/plugin-babel tree-kill jiti` removed 14 lock entries (539 -> 525) and dropped 15 runtime graph entries (369 -> 354; `@babel/core`, `jiti`, and `tree-kill` remain only transitively via `eslint-plugin-react-hooks`, `@tailwindcss/vite`, and dev-only `@capacitor/cli`), with zero retained version or integrity changes.
 - **TypeScript verification**: `npm run lint` (0 errors), `npm run typecheck` (0 errors), targeted unit suite (`src/application/`, `decorators.unit.spec.ts`, `mongodb/decorators.unit.spec.ts`: 23 files, 233 tests passed), targeted integration suite (`live-views.integration.spec.ts`, `proxy.integration.spec.ts`: 2 files, 8 tests passed), `npm run build`, and `npm run verify:consumer` (265 consumer packages installed, down from 281) all passed.
 
-- **Remaining waves**: Waves 3–6 are not yet executed (`status: in-progress`).
+### Wave 3 (`use-debounce`, `fast-deep-equal`)
+
+- **Lockfile**: `npm uninstall use-debounce fast-deep-equal` removed `use-debounce` (525 -> 524; runtime graph 354 -> 353; `fast-deep-equal` remains only transitively via `eslint` -> `ajv`), with zero retained version or integrity changes.
+- **Browser bundle**: `esbuild` browser bundle (`client`, `react`, `ejson`, `minimongo`, `auth/client`, peer deps external) has **0** `node_modules` inputs at **95.4 KB min (97,673 B) / 29.8 KB gz (30,487 B)** (down from 97.4 KB / 30.7 KB).
+- **TypeScript verification**: `npm ci --no-audit --no-fund`, `npm audit --audit-level=low`, `just audit-npm-dependencies` (0 vulnerabilities in `typeferry-ts` and `template`), `npm run lint`, `npm run typecheck`, `npm run test:unit` (172 files, 2,137 tests), `../scripts/run-with-mongodb.sh ../scripts/run-with-redis.sh ... npm run test:integration` (18 files, 125 tests), `npm run test:browser` (5 files, 25 Chromium tests), `npm run build` (zero removed imports in `dist/`), `npm run verify:consumer` (263 consumer packages installed), and `node ../scripts/verify-release-package.mjs` (715 allowed files, 471,079 bytes packed) all passed.
+
+- **Remaining waves**: Waves 4–6 are not yet executed (`status: in-progress`).

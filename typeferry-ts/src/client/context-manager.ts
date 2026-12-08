@@ -1,5 +1,4 @@
-import isEqual from 'fast-deep-equal'
-
+import { deepEqual } from '../utils/deep-equal'
 import { merge } from '../utils/lodash'
 
 import { EJSON } from '../ejson'
@@ -45,7 +44,7 @@ export class ContextManager extends EventEmitter2 {
     if (!raw) return
 
     const stored = EJSON.parse(raw) as Record<string, unknown>
-    if (isEqual(this.context, stored)) return
+    if (deepEqual(this.context, stored)) return
 
     this.updateContext(stored)
   }
@@ -77,7 +76,7 @@ export class ContextManager extends EventEmitter2 {
   updateContext(context: Record<string, unknown>): void {
     const newContext = merge({}, this.context, context)
 
-    if (isEqual(this.context, newContext)) return
+    if (deepEqual(this.context, newContext)) return
 
     this.setContext(newContext)
   }
