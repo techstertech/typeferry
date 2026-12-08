@@ -46,6 +46,7 @@ TypeFerry owns:
 - `typeferry develop`.
 - `typeferry build`.
 - `typeferry lint` and `typeferry format`.
+- `typeferry hooks` and `typeferry pre-commit`.
 - `typeferry test` and its unit, integration, and browser projects.
 - Vite development and client-build configuration.
 - Server bundling and development watch behavior.

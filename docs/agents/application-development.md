@@ -64,15 +64,18 @@ dist/                 generated build output
 The `@/` alias resolves to the application root. Keep portable contracts in
 `common/`; browser code must not import Node-only `server/` modules. TypeFerry
 provides zero-config `typeferry lint` and `typeferry format` commands alongside
-`typeferry/eslint` and `typeferry/prettier` for optional local override files.
-TypeFerry does not currently scaffold these files or own the application's
-TypeScript, runtime-manager, environment, Docker, or Compose setup.
+`typeferry/eslint` and `typeferry/prettier` for optional local override files, as
+well as managed Git hooks (`typeferry hooks install`, `typeferry pre-commit`,
+and `hooks` configuration in `typeferry.config.ts`). TypeFerry does not own
+the application's TypeScript, runtime-manager, environment, Docker, or Compose
+setup.
 
 Use these scripts unless the application already has equivalent wrappers:
 
 ```json
 {
   "scripts": {
+    "prepare": "typeferry hooks install",
     "develop": "typeferry develop",
     "build": "typeferry build",
     "lint": "typeferry lint",

@@ -35,8 +35,11 @@ Compose development service.
 > Note (2026-12-06): ESLint and Prettier ownership moved into the `typeferry`
 > package (`typeferry lint`, `typeferry format`, `typeferry/eslint`,
 > `typeferry/prettier`) under [2026-12-06-managed-eslint-and-prettier.md](2026-12-06-managed-eslint-and-prettier.md).
-> TypeScript, Mise, production Docker, and MongoDB Compose remain
-> application-owned.
+>
+> Note (2026-12-07): Managed Git hooks (`typeferry hooks`, `typeferry pre-commit`,
+> and `typeferry.config.ts` `hooks`) were added under
+> [2026-12-07-managed-git-hooks.md](2026-12-07-managed-git-hooks.md). TypeScript,
+> Mise, production Docker, and MongoDB Compose remain application-owned.
 
 Keep application tooling isolated in package application and CLI modules.
 Existing runtime exports must not import those modules. Use Vite `7.3.6`, the

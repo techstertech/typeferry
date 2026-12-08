@@ -50,6 +50,7 @@ Applications using the conventional root-level `client/`, `common/`,
 ```json
 {
   "scripts": {
+    "prepare": "typeferry hooks install",
     "develop": "typeferry develop",
     "build": "typeferry build",
     "lint": "typeferry lint",
@@ -62,7 +63,9 @@ Applications using the conventional root-level `client/`, `common/`,
 
 `typeferry lint` and `typeferry format` run zero-config by default and defer to
 local `eslint.config.*` / Prettier config files when present (extendable via
-`typeferry/eslint` and `typeferry/prettier`).
+`typeferry/eslint` and `typeferry/prettier`). `typeferry hooks install` and
+`typeferry pre-commit` manage Git hooks (`pre-commit`, `post-commit`, `pre-push`)
+declaratively through `typeferry.config.ts`.
 
 `typeferry test unit`, `typeferry test integration`, and
 `typeferry test browser` select one project. Add `--watch` for watch mode.

@@ -16,6 +16,7 @@ Expose the package-owned commands through the application manifest:
 ```json
 {
   "scripts": {
+    "prepare": "typeferry hooks install",
     "develop": "typeferry develop",
     "build": "typeferry build",
     "lint": "typeferry lint",
@@ -249,6 +250,52 @@ exists at the application root, `typeferry lint` and `typeferry format` defer to
 it automatically, and `defineEslintConfig` respects the local Prettier settings
 without overriding them. Pass `prettier: false` to `defineEslintConfig` to
 disable `prettier/prettier` inside ESLint.
+
+## Git hooks
+
+TypeFerry manages `pre-commit`, `post-commit`, and `pre-push` Git hooks without
+requiring `husky`, `lint-staged`, or a `.husky/` directory:
+
+```sh
+typeferry hooks install
+typeferry hooks uninstall
+typeferry pre-commit
+typeferry pre-commit --no-format --no-lint --no-typecheck
+typeferry hooks run post-commit
+```
+
+Add `"prepare": "typeferry hooks install"` in `package.json` to install executable
+shims in `<git-common-dir>/typeferry-hooks` and configure `core.hooksPath`
+automatically after `npm install` (set `TYPEFERRY_SKIP_HOOKS=1` to skip in
+containers or CI). By default, `typeferry pre-commit` formats staged files with
+`typeferry format`, runs `typeferry lint --fix --cache`, preserves any unstaged
+hunks on partially staged files, and runs `npm run typecheck` (or `tsc --noEmit`).
+
+Configure hook behavior, container runners, or `post-commit` / `pre-push` commands
+in `typeferry.config.ts`:
+
+```ts
+import { defineConfig } from "typeferry/config";
+
+export default defineConfig({
+  hooks: {
+    runner: ["just", "app"],
+    preCommit: {
+      format: true,
+      lint: true,
+      typecheck: true,
+      commands: [],
+    },
+    postCommit: ["git rev-parse HEAD > commit"],
+    prePush: ["./scripts/audit.sh"],
+  },
+});
+```
+
+When `hooks.runner` is set, the installed POSIX shim automatically forwards
+`GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, and
+`GIT_COMMITTER_EMAIL` through `env` so nested containers preserve commit
+identity.
 
 ## Optional configuration
 
