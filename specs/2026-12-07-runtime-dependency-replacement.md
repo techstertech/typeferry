@@ -245,7 +245,7 @@ This work touches **authentication, cryptography, network parsing, and subproces
 ## Execution checklist
 
 - [ ] Record an accepted decision under `decisions/` authorizing the public TypeScript type changes for `RedisTransportOptions`/`pub`/`sub` and `ClientNode.limiter`.
-- [ ] **Wave 0**: Remove unused `@lukeed/uuid` from `typeferry-ts` and unused `authlib` + `joserfc` pin from `typeferry-py`; verify lockfiles and suites.
+- [x] **Wave 0**: Remove unused `@lukeed/uuid` from `typeferry-ts` and unused `authlib` + `joserfc` pin from `typeferry-py`; verify lockfiles and suites.
 - [x] **Wave 1**: Replace `jsonwebtoken` (+ `@types/jsonwebtoken`) and `google-auth-library` in `typeferry-ts` with `node:crypto` + native `fetch`; add characterization and mock-JWKS tests; verify lockfile drops 29 packages and `node-domexception`.
 - [ ] **Wave 2**: Replace `@babel/plugin-proposal-decorators`, `@rollup/plugin-babel`, direct `@babel/core`, `tree-kill`, and `jiti` in `typeferry-ts`; verify decorator, config (`@/` alias), and dev-shutdown tests plus packed consumer.
 - [ ] **Wave 3**: Replace `use-debounce` and `fast-deep-equal` in `typeferry-ts`; verify unit + Chromium suites and confirm zero third-party imports in the browser bundle.
@@ -255,6 +255,11 @@ This work touches **authentication, cryptography, network parsing, and subproces
 - [ ] Run full repository verification gates, measure final lockfile and bundle deltas, update `Verification results` below, and transition spec status to `shipped`.
 
 ## Verification results
+
+### Wave 0 (Unused `@lukeed/uuid` and `authlib` / `joserfc`)
+
+- **TypeScript (`typeferry-ts`)**: `npm uninstall @lukeed/uuid` removed 2 lock entries (`@lukeed/uuid`, `@lukeed/csprng`; 541 -> 539; runtime graph 371 -> 369) with zero retained version or integrity changes.
+- **Python (`typeferry-py`)**: Removed `authlib>=1.9.1` and `joserfc>=1.7.6` from `pyproject.toml`, regenerated `requirements-ci.txt` via `uv pip compile --no-upgrade --generate-hashes --universal --python-version 3.12 --extra all --extra dev`, and verified `.venv/bin/python -m pytest` (358 passed), `.venv/bin/python -m ruff check .` (passed), and `.venv/bin/python -m mypy` (54 source files, 0 issues).
 
 ### Wave 1 (`jsonwebtoken`, `@types/jsonwebtoken`, `google-auth-library`)
 
