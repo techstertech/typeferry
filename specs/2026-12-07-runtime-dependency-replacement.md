@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: in-progress
 project: typeferry
 project-root: /Users/leonardo/Repositories/typeferry
 created: 2026-12-07
@@ -246,7 +246,7 @@ This work touches **authentication, cryptography, network parsing, and subproces
 
 - [ ] Record an accepted decision under `decisions/` authorizing the public TypeScript type changes for `RedisTransportOptions`/`pub`/`sub` and `ClientNode.limiter`.
 - [ ] **Wave 0**: Remove unused `@lukeed/uuid` from `typeferry-ts` and unused `authlib` + `joserfc` pin from `typeferry-py`; verify lockfiles and suites.
-- [ ] **Wave 1**: Replace `jsonwebtoken` (+ `@types/jsonwebtoken`) and `google-auth-library` in `typeferry-ts` with `node:crypto` + native `fetch`; add characterization and mock-JWKS tests; verify lockfile drops 29 packages and `node-domexception`.
+- [x] **Wave 1**: Replace `jsonwebtoken` (+ `@types/jsonwebtoken`) and `google-auth-library` in `typeferry-ts` with `node:crypto` + native `fetch`; add characterization and mock-JWKS tests; verify lockfile drops 29 packages and `node-domexception`.
 - [ ] **Wave 2**: Replace `@babel/plugin-proposal-decorators`, `@rollup/plugin-babel`, direct `@babel/core`, `tree-kill`, and `jiti` in `typeferry-ts`; verify decorator, config (`@/` alias), and dev-shutdown tests plus packed consumer.
 - [ ] **Wave 3**: Replace `use-debounce` and `fast-deep-equal` in `typeferry-ts`; verify unit + Chromium suites and confirm zero third-party imports in the browser bundle.
 - [ ] **Wave 4**: Replace `limiter` with internal `TokenBucketRateLimiter`; verify WebSocket rate-limit unit and integration tests.
@@ -256,4 +256,16 @@ This work touches **authentication, cryptography, network parsing, and subproces
 
 ## Verification results
 
-Not yet executed (`status: proposed`). Baseline measurements were collected on 2026-12-07 against commit `HEAD` via lockfile graph analysis, `esbuild` bundle builds, and `typeferry-py/.venv` metadata inspection.
+### Wave 1 (`jsonwebtoken`, `@types/jsonwebtoken`, `google-auth-library`)
+
+- **Lockfile & install**: `npm uninstall jsonwebtoken @types/jsonwebtoken google-auth-library` removed 29 lock entries (570 -> 541; runtime graph 400 -> 371), removed `node-domexception` and all Node 24 fetch/stream polyfills, and kept all retained package versions and integrity digests unchanged. `npm ci --no-audit --no-fund` and `just audit-npm-dependencies` (0 vulnerabilities in `typeferry-ts` and `template`) passed.
+- **Bundle & `dist/` checks**: Zero references to `jsonwebtoken` or `google-auth-library` in `typeferry-ts/dist/`. Server + auth + OAuth `esbuild` bundle dropped from 783.5 KB min / 221.9 KB gz to **460.1 KB min / 125.0 KB gz** (-323.4 KB min / -41.3%, -96.8 KB gz / -43.6%).
+- **TypeScript suites** (Node `v24.19.0`, npm `11.17.0`):
+  - `npm run lint` (`eslint src/`): passed (0 errors).
+  - `npm run typecheck` (`tsc --noEmit`): passed (0 errors).
+  - `npm run test:unit`: 168 files, 2,114 tests passed (including 31 in `jwt-utils.unit.spec.ts`, 12 in `google.unit.spec.ts`, 43 in `session-manager.unit.spec.ts`, 69 in `ir-unit-tables.unit.spec.ts`).
+  - `../scripts/run-with-mongodb.sh ../scripts/run-with-redis.sh ... npm run test:integration`: 18 files, 125 tests passed.
+  - `npm run test:browser`: 5 files, 25 Chromium tests passed.
+  - `npm run build`, `npm run verify:consumer`, and `node ../scripts/verify-release-package.mjs` (706 allowed files, 466,972 bytes packed): all passed.
+- **Cross-language verification**: `typeferry-py/.venv/bin/python -m pytest tests/conformance` passed 69/69 tests, and live `HS384` JWT round-trip verification between built `typeferry-ts/dist/auth/server/jwt-utils.js` and `typeferry-py` passed in both directions.
+- **Remaining waves**: Waves 0 and 2–6 are not yet executed (`status: in-progress`).
