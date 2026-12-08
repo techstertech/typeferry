@@ -5,8 +5,10 @@ import type { DeviceInfo } from '../types'
  */
 interface RequestLike {
   headers?: {
-    'user-agent'?: string
-    'x-forwarded-for'?: string
+    'user-agent'?: string | string[]
+    'User-Agent'?: string | string[]
+    'x-forwarded-for'?: string | string[]
+    [header: string]: string | string[] | undefined
   }
   socket?: { remoteAddress?: string }
   ip?: string
@@ -25,10 +27,13 @@ const MAX_USER_AGENT_LENGTH = 512
 const SMART_DEVICE_PATTERN =
   /\b(?:SMART-TV|SmartTV|Tizen|Web0S|PlayStation|Xbox|Nintendo)\b/i
 const TIZEN_PATTERN = /\bTizen (\d[\d.]*)/
-const IOS_PHONE_PATTERN = /\b(?:iPhone|iPod)\b[^)]*\bOS (\d[\d_]*)/
-const IOS_TABLET_PATTERN = /\biPad\b[^)]*\bOS (\d[\d_]*)/
+const IOS_PHONE_DEVICE_PATTERN = /\b(?:iPhone|iPod)\b/
+const IOS_TABLET_DEVICE_PATTERN = /\biPad\b/
+const IOS_OS_VERSION_PATTERN = /\bOS (\d[\d_]*)/
+const WINDOWS_PHONE_PATTERN = /\bWindows Phone(?: (\d[\d.]*))?/
 const ANDROID_PATTERN = /\bAndroid (\d[\d.]*)/
-const WINDOWS_PATTERN = /\bWindows NT (\d[\d.]*)/
+const WINDOWS_NT_PATTERN = /\bWindows NT (\d[\d.]*)/
+const WINDOWS_PATTERN = /\bWindows\b/
 const MACOS_PATTERN = /\bMac OS X (\d[\d_]*)/
 const LINUX_PATTERN = /\bLinux\b/
 
@@ -61,7 +66,7 @@ export function parseDeviceInfo(req: RequestLike): DeviceInfo {
     return {}
   }
 
-  const rawUa = req.headers?.['user-agent']
+  const rawUa = getHeader(req.headers, 'user-agent')
   const uaString = rawUa ? rawUa.slice(0, MAX_USER_AGENT_LENGTH) : undefined
   const ip = getIpFromRequest(req)
 
@@ -85,6 +90,39 @@ export function parseDeviceInfo(req: RequestLike): DeviceInfo {
  * Uses the socket address or adapter-provided IP. Forwarding headers are
  * untrusted; proxy identity must be resolved by the host before this boundary.
  */
+function getHeader(
+  headers: RequestLike['headers'],
+  targetName: string,
+): string | undefined {
+  if (!headers) {
+    return undefined
+  }
+
+  const directValue = normalizeHeaderValue(headers[targetName])
+  if (directValue !== undefined) {
+    return directValue
+  }
+
+  const normalizedTarget = targetName.toLowerCase()
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === normalizedTarget) {
+      return normalizeHeaderValue(value)
+    }
+  }
+
+  return undefined
+}
+
+function normalizeHeaderValue(value: string | string[] | undefined): string | undefined {
+  if (typeof value === 'string') {
+    return value
+  }
+  if (Array.isArray(value)) {
+    return typeof value[0] === 'string' ? value[0] : undefined
+  }
+  return undefined
+}
+
 function getIpFromRequest(req: RequestLike): string | undefined {
   return req.socket?.remoteAddress ?? req.ip
 }
@@ -107,21 +145,41 @@ function parseUserAgent(userAgent: string): ParsedUserAgent {
     }
   }
 
-  const iosPhoneVersion = capture(IOS_PHONE_PATTERN, userAgent)
-  if (iosPhoneVersion !== undefined) {
+  if (IOS_PHONE_DEVICE_PATTERN.test(userAgent)) {
+    const iosVersion = capture(IOS_OS_VERSION_PATTERN, userAgent)
     return {
       deviceType: 'mobile',
-      os: `iOS ${iosPhoneVersion.replaceAll('_', '.')}`,
+      os:
+        iosVersion === undefined
+          ? 'iOS'
+          : `iOS ${iosVersion.replaceAll('_', '.')}`,
       browser: parseIosBrowser(userAgent),
     }
   }
 
-  const iosTabletVersion = capture(IOS_TABLET_PATTERN, userAgent)
-  if (iosTabletVersion !== undefined) {
+  if (IOS_TABLET_DEVICE_PATTERN.test(userAgent)) {
+    const iosVersion = capture(IOS_OS_VERSION_PATTERN, userAgent)
     return {
       deviceType: 'tablet',
-      os: `iOS ${iosTabletVersion.replaceAll('_', '.')}`,
+      os:
+        iosVersion === undefined
+          ? 'iOS'
+          : `iOS ${iosVersion.replaceAll('_', '.')}`,
       browser: parseIosBrowser(userAgent),
+    }
+  }
+
+  const windowsPhoneMatch = WINDOWS_PHONE_PATTERN.exec(userAgent)
+  if (windowsPhoneMatch) {
+    const windowsPhoneVersion = windowsPhoneMatch[1]
+    const browser = parseDesktopBrowser(userAgent)
+    return {
+      deviceType: 'mobile',
+      os:
+        windowsPhoneVersion === undefined
+          ? 'Windows Phone'
+          : `Windows Phone ${windowsPhoneVersion}`,
+      ...(browser === undefined ? {} : { browser }),
     }
   }
 
@@ -131,7 +189,7 @@ function parseUserAgent(userAgent: string): ParsedUserAgent {
 
     return {
       deviceType: userAgent.includes('Mobile') ? 'mobile' : 'tablet',
-      ...(androidVersion === undefined ? {} : { os: `Android ${androidVersion}` }),
+      os: androidVersion === undefined ? 'Android' : `Android ${androidVersion}`,
       ...(browser === undefined ? {} : { browser }),
     }
   }
@@ -147,8 +205,10 @@ function parseUserAgent(userAgent: string): ParsedUserAgent {
 }
 
 function parseDesktopOs(userAgent: string): string | undefined {
-  const windowsVersion = capture(WINDOWS_PATTERN, userAgent)
-  if (windowsVersion !== undefined) return `Windows ${windowsVersion}`
+  const windowsNtVersion = capture(WINDOWS_NT_PATTERN, userAgent)
+  if (windowsNtVersion !== undefined) return `Windows ${windowsNtVersion}`
+
+  if (WINDOWS_PATTERN.test(userAgent)) return 'Windows'
 
   const macosVersion = capture(MACOS_PATTERN, userAgent)
   if (macosVersion !== undefined) {

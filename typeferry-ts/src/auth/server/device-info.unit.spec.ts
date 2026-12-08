@@ -64,7 +64,7 @@ describe('parseDeviceInfo', () => {
     expect(result.deviceType).toBe('tablet')
   })
 
-  it('returns desktop when ua-parser reports no device type', () => {
+  it('returns desktop when desktop browser user agent has no device token', () => {
     const req = {
       headers: {
         'user-agent':
@@ -72,12 +72,12 @@ describe('parseDeviceInfo', () => {
       },
     }
     const result = parseDeviceInfo(req)
-    // Desktop UAs typically have no device type in ua-parser
+    // Desktop UAs carry no mobile/tablet/smart device token
     expect(result.deviceType).toBe('desktop')
   })
 
   it('returns unknown for unrecognized device types', () => {
-    // Smarttv or console user agents may map to unknown
+    // Smarttv or console user agents map to unknown
     const req = {
       headers: {
         'user-agent':
@@ -85,8 +85,7 @@ describe('parseDeviceInfo', () => {
       },
     }
     const result = parseDeviceInfo(req)
-    // ua-parser may classify this as 'smarttv' which maps to 'unknown'
-    expect(['desktop', 'unknown']).toContain(result.deviceType)
+    expect(result.deviceType).toBe('unknown')
   })
 
   describe('IP extraction priority', () => {
@@ -139,7 +138,7 @@ describe('parseDeviceInfo', () => {
   })
 
   it('handles user agent with browser name but no version', () => {
-    // A minimal user agent that ua-parser may parse with name but no version
+    // A minimal user agent without recognizable browser or OS tokens
     const req = {
       headers: {
         'user-agent': 'CustomBrowser',
@@ -234,5 +233,113 @@ describe('parseDeviceInfo', () => {
     const result = parseDeviceInfo({ headers: { 'user-agent': longUa } })
 
     expect(result.userAgent).toHaveLength(512)
+  })
+
+  it('reads User-Agent header case-insensitively and handles array values', () => {
+    expect(
+      parseDeviceInfo({
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (X11; Linux x86_64; rv:126.0) Gecko/20100101 Firefox/126.0',
+        },
+      }),
+    ).toMatchObject({
+      deviceType: 'desktop',
+      os: 'Linux',
+      browser: 'Firefox 126.0',
+    })
+
+    expect(
+      parseDeviceInfo({
+        headers: {
+          'User-Agent': [
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) Version/17.5 Safari/605.1.15',
+            'ignored-duplicate',
+          ],
+        },
+      }),
+    ).toMatchObject({
+      deviceType: 'desktop',
+      os: 'macOS 14.5',
+      browser: 'Safari 17.5',
+    })
+  })
+
+  it('handles Android, iPhone/iPod, iPad, Windows Phone, and desktop Windows without version numbers', () => {
+    expect(
+      parseDeviceInfo({
+        headers: {
+          'user-agent':
+            'Mozilla/5.0 (Linux; Android; Mobile) AppleWebKit/537.36 Chrome/124.0.0.0',
+        },
+      }),
+    ).toMatchObject({
+      deviceType: 'mobile',
+      os: 'Android',
+      browser: 'Chrome 124.0.0.0',
+    })
+
+    expect(
+      parseDeviceInfo({
+        headers: {
+          'user-agent':
+            'Mozilla/5.0 (iPhone; CPU iPhone like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148',
+        },
+      }),
+    ).toMatchObject({
+      deviceType: 'mobile',
+      os: 'iOS',
+      browser: 'Mobile Safari',
+    })
+
+    expect(
+      parseDeviceInfo({
+        headers: {
+          'user-agent':
+            'Mozilla/5.0 (iPad; CPU like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148',
+        },
+      }),
+    ).toMatchObject({
+      deviceType: 'tablet',
+      os: 'iOS',
+      browser: 'Mobile Safari',
+    })
+
+    expect(
+      parseDeviceInfo({
+        headers: {
+          'user-agent':
+            'Mozilla/5.0 (Windows Phone 10.0; Android 6.0.1; Microsoft; Lumia 950) Chrome/52.0.2743.116 Mobile',
+        },
+      }),
+    ).toMatchObject({
+      deviceType: 'mobile',
+      os: 'Windows Phone 10.0',
+      browser: 'Chrome 52.0.2743.116',
+    })
+
+    expect(
+      parseDeviceInfo({
+        headers: {
+          'user-agent': 'Mozilla/5.0 (Windows Phone; U) Firefox/50.0',
+        },
+      }),
+    ).toMatchObject({
+      deviceType: 'mobile',
+      os: 'Windows Phone',
+      browser: 'Firefox 50.0',
+    })
+
+    expect(
+      parseDeviceInfo({
+        headers: {
+          'user-agent': 'Mozilla/5.0 (Windows; U) Firefox/126.0',
+        },
+      }),
+    ).toMatchObject({
+      deviceType: 'desktop',
+      os: 'Windows',
+      browser: 'Firefox 126.0',
+    })
   })
 })
