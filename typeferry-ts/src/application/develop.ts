@@ -1,9 +1,9 @@
-import { type ChildProcess, spawn } from 'node:child_process'
+import { type ChildProcess, execFile, spawn } from 'node:child_process'
 import { createWriteStream, type WriteStream } from 'node:fs'
 import path from 'node:path'
+import { promisify } from 'node:util'
 
 import { context, type BuildContext } from 'esbuild'
-import kill from 'tree-kill'
 import { createServer, type ViteDevServer } from 'vite'
 
 import type { ResolvedApplicationConfig } from './config'
@@ -102,6 +102,52 @@ async function startBackendCompiler(
   return compiler
 }
 
+const execFileAsync = promisify(execFile)
+
+/**
+ * Terminates a child process and its descendant process tree across POSIX
+ * process groups and Windows `taskkill`.
+ */
+export async function terminateProcessTree(
+  pid: number,
+  signal: NodeJS.Signals,
+): Promise<void> {
+  if (process.platform === 'win32') {
+    try {
+      await execFileAsync('taskkill', ['/pid', String(pid), '/T', '/F'])
+    } catch (error: unknown) {
+      const code = (error as { code?: string | number }).code
+      // Exit code 128 indicates the process tree already exited.
+      if (code !== 128 && code !== '128') {
+        throw error
+      }
+    }
+    return
+  }
+
+  try {
+    process.kill(-pid, signal)
+  } catch (error: unknown) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'ESRCH') {
+      return
+    }
+
+    try {
+      process.kill(pid, signal)
+    } catch (fallbackError: unknown) {
+      if ((fallbackError as NodeJS.ErrnoException).code === 'ESRCH') {
+        return
+      }
+      throw fallbackError
+    }
+
+    if (code !== 'EPERM') {
+      throw error
+    }
+  }
+}
+
 function startBackend(
   config: ResolvedApplicationConfig,
   arguments_: readonly string[],
@@ -112,7 +158,7 @@ function startBackend(
     buildServerArguments(config, arguments_),
     {
       cwd: config.root,
-      detached: false,
+      detached: process.platform !== 'win32',
       stdio: ['inherit', 'pipe', 'pipe'],
     },
   )
@@ -148,37 +194,41 @@ function stopProcess(
     }
 
     let completed = false
-    const finish = (): void => {
+    const killTimer = setTimeout(() => {
+      void terminateProcessTree(processId, 'SIGKILL').finally(finish)
+    }, 2_000)
+    killTimer.unref()
+    const hardTimer = setTimeout(finish, 10_000)
+    hardTimer.unref()
+
+    function finish(): void {
       if (!completed) {
         completed = true
+        clearTimeout(killTimer)
+        clearTimeout(hardTimer)
         resolveStop()
       }
     }
 
     child.once('exit', finish)
-    kill(processId, 'SIGTERM', error => {
-      if (!error) return
-
+    void terminateProcessTree(processId, 'SIGTERM').catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error)
       writeTaggedOutput(
         logStream,
         'develop',
-        `${name} SIGTERM failed: ${error.message}\n`,
+        `${name} SIGTERM failed: ${message}\n`,
       )
-      kill(processId, 'SIGKILL', killError => {
-        if (killError) {
+      void terminateProcessTree(processId, 'SIGKILL')
+        .catch((killError: unknown) => {
+          const killMessage =
+            killError instanceof Error ? killError.message : String(killError)
           writeTaggedOutput(
             logStream,
             'develop',
-            `${name} SIGKILL failed: ${killError.message}\n`,
+            `${name} SIGKILL failed: ${killMessage}\n`,
           )
-        }
-        finish()
-      })
+        })
+        .finally(finish)
     })
-
-    setTimeout(() => {
-      kill(processId, 'SIGKILL', () => finish())
-    }, 2_000).unref()
-    setTimeout(finish, 10_000).unref()
   })
 }

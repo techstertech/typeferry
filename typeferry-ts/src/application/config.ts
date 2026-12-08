@@ -1,8 +1,13 @@
-import { access, readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { access, readFile, rm } from "node:fs/promises";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
-import { createJiti } from "jiti";
-import type { BuildOptions } from "esbuild";
+import {
+  build as buildConfig,
+  type BuildOptions,
+  type Plugin as EsbuildPlugin,
+} from "esbuild";
 import type { InlineConfig } from "vite";
 import type {
   TestProjectConfiguration,
@@ -516,15 +521,45 @@ export async function loadApplicationConfig(
     return resolveApplicationConfig(root, withEnvironmentFile({}));
   }
 
-  const jiti = createJiti(import.meta.url, {
-    alias: { "@": root },
-    interopDefault: true,
-  });
-  const loaded: unknown = await jiti.import(configPath, { default: true });
-  const parsed = configSchema.parse(loaded);
-  const resolved = resolveApplicationConfig(root, withEnvironmentFile(parsed));
-  await validateServerExternalDependencies(resolved);
-  return resolved;
+  const compiledPath = path.join(root, `.typeferry-config-${randomUUID()}.mjs`);
+
+  try {
+    await buildConfig({
+      entryPoints: [configPath],
+      outfile: compiledPath,
+      bundle: true,
+      format: "esm",
+      platform: "node",
+      packages: "external",
+      plugins: [createRootAliasPlugin(root)],
+      write: true,
+    });
+
+    const loadedModule = (await import(pathToFileURL(compiledPath).href)) as {
+      default?: unknown;
+    };
+    const loaded: unknown = loadedModule.default ?? loadedModule;
+    const parsed = configSchema.parse(loaded);
+    const resolved = resolveApplicationConfig(root, withEnvironmentFile(parsed));
+    await validateServerExternalDependencies(resolved);
+    return resolved;
+  } finally {
+    await rm(compiledPath, { force: true });
+  }
+}
+
+function createRootAliasPlugin(root: string): EsbuildPlugin {
+  return {
+    name: "typeferry-config-root-alias",
+    setup(build) {
+      build.onResolve({ filter: /^@\// }, (args) =>
+        build.resolve(`./${args.path.slice(2)}`, {
+          resolveDir: root,
+          kind: args.kind,
+        }),
+      );
+    },
+  };
 }
 
 async function validateServerExternalDependencies(

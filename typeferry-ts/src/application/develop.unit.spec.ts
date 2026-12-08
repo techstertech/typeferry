@@ -1,0 +1,124 @@
+import { spawn } from 'node:child_process'
+import path from 'node:path'
+
+import { describe, expect, it } from 'vitest'
+
+import { resolveApplicationConfig } from './config'
+import { buildServerArguments, terminateProcessTree } from './develop'
+
+function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error: unknown) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
+describe('application develop orchestration', () => {
+  it('builds server watch arguments with environment file and trailing args', () => {
+    const config = resolveApplicationConfig('/workspace/app')
+    expect(buildServerArguments(config, ['--port', '4000'])).toEqual([
+      '--watch',
+      '--env-file=.env.server',
+      path.join('dist', 'server', 'index.cjs'),
+      '--port',
+      '4000',
+    ])
+  })
+
+  it('resolves cleanly when terminating an already-exited PID', async () => {
+    const child = spawn(process.execPath, ['-e', 'process.exit(0)'], {
+      detached: process.platform !== 'win32',
+      stdio: 'ignore',
+    })
+    await new Promise<void>(resolve => child.once('exit', () => resolve()))
+
+    await expect(
+      terminateProcessTree(child.pid!, 'SIGTERM'),
+    ).resolves.toBeUndefined()
+  })
+
+  it('terminates a detached child and its grandchild process tree', async () => {
+    const childScript = [
+      "const { spawn } = require('node:child_process');",
+      "const grand = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });",
+      "console.log(JSON.stringify({ child: process.pid, grand: grand.pid }));",
+      'setInterval(() => {}, 1000);',
+    ].join(' ')
+
+    const child = spawn(process.execPath, ['-e', childScript], {
+      detached: process.platform !== 'win32',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+
+    let childPid: number | undefined
+    let grandPid: number | undefined
+
+    try {
+      const pids = await new Promise<{ child: number; grand: number }>(
+        (resolve, reject) => {
+          let buffer = ''
+          const timer = setTimeout(
+            () => reject(new Error('Timed out waiting for child/grandchild PIDs')),
+            5_000,
+          )
+          child.stdout?.on('data', (chunk: Buffer) => {
+            buffer += chunk.toString('utf8')
+            const newline = buffer.indexOf('\n')
+            if (newline !== -1) {
+              clearTimeout(timer)
+              resolve(
+                JSON.parse(buffer.slice(0, newline)) as {
+                  child: number
+                  grand: number
+                },
+              )
+            }
+          })
+          child.once('error', error => {
+            clearTimeout(timer)
+            reject(error)
+          })
+        },
+      )
+
+      childPid = pids.child
+      grandPid = pids.grand
+      expect(isProcessAlive(childPid)).toBe(true)
+      expect(isProcessAlive(grandPid)).toBe(true)
+
+      const exited = new Promise<void>(resolve =>
+        child.once('exit', () => resolve()),
+      )
+      await terminateProcessTree(childPid, 'SIGTERM')
+      await exited
+
+      const deadline = Date.now() + 2_000
+      while (
+        (isProcessAlive(childPid) || isProcessAlive(grandPid)) &&
+        Date.now() < deadline
+      ) {
+        await new Promise(resolve => setTimeout(resolve, 25))
+      }
+
+      expect(isProcessAlive(childPid)).toBe(false)
+      expect(isProcessAlive(grandPid)).toBe(false)
+    } finally {
+      if (grandPid && isProcessAlive(grandPid)) {
+        try {
+          process.kill(grandPid, 'SIGKILL')
+        } catch {
+          // Ignore cleanup race.
+        }
+      }
+      if (childPid && isProcessAlive(childPid)) {
+        try {
+          process.kill(childPid, 'SIGKILL')
+        } catch {
+          // Ignore cleanup race.
+        }
+      }
+    }
+  }, 10_000)
+})

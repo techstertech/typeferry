@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -180,6 +180,24 @@ describe("application configuration", () => {
     await expect(loadApplicationConfig(root)).resolves.toMatchObject({
       development: { clientPort: 4100 },
     });
+
+    const entries = await readdir(root);
+    expect(entries.filter((name) => name.startsWith(".typeferry-config-"))).toEqual([]);
+  });
+
+  it("cleans up temporary compiled config files even when config loading fails", async () => {
+    const root = await writeApplication({
+      dependencies: {},
+      devDependencies: {},
+    });
+    await writeFile(
+      path.join(root, "typeferry.config.ts"),
+      "export default { unknownKey: true }\n",
+    );
+
+    await expect(loadApplicationConfig(root)).rejects.toThrow();
+    const entries = await readdir(root);
+    expect(entries.filter((name) => name.startsWith(".typeferry-config-"))).toEqual([]);
   });
 
   it("resolves default and custom declarative hooks configuration", () => {

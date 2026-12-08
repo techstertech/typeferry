@@ -1,7 +1,6 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 
-import { babel } from '@rollup/plugin-babel'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { playwright } from '@vitest/browser-playwright'
@@ -9,6 +8,7 @@ import type {} from 'vitest/config'
 import type { InlineConfig } from 'vite'
 
 import type { ResolvedApplicationConfig } from './config'
+import { createDecoratorTransformPlugin } from './decorator-transform'
 
 export type ApplicationTestConfig = InlineConfig
 
@@ -38,20 +38,7 @@ export function createTestConfig(
           },
         },
         {
-          plugins: [
-            babel({
-              babelHelpers: 'bundled',
-              babelrc: false,
-              configFile: false,
-              extensions: ['.ts', '.tsx'],
-              plugins: [
-                [
-                  '@babel/plugin-proposal-decorators',
-                  { version: '2023-11' },
-                ],
-              ],
-            }),
-          ],
+          plugins: [createDecoratorTransformPlugin()],
           resolve: { alias },
           test: {
             name: 'integration',
