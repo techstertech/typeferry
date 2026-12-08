@@ -39,6 +39,40 @@ describe('application develop orchestration', () => {
     ).resolves.toBeUndefined()
   })
 
+  it('rejects invalid process IDs with RangeError', async () => {
+    for (const badPid of [0, -1, 1.5, Number.NaN]) {
+      await expect(
+        terminateProcessTree(badPid, 'SIGTERM'),
+      ).rejects.toThrow(RangeError)
+    }
+  })
+
+  it('terminates a non-detached child process via fallback PID signaling', async () => {
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+      detached: false,
+      stdio: 'ignore',
+    })
+    const childPid = child.pid!
+
+    try {
+      expect(isProcessAlive(childPid)).toBe(true)
+      const exited = new Promise<void>(resolve =>
+        child.once('exit', () => resolve()),
+      )
+      await terminateProcessTree(childPid, 'SIGTERM')
+      await exited
+      expect(isProcessAlive(childPid)).toBe(false)
+    } finally {
+      if (isProcessAlive(childPid)) {
+        try {
+          process.kill(childPid, 'SIGKILL')
+        } catch {
+          // Ignore cleanup race.
+        }
+      }
+    }
+  }, 10_000)
+
   it('terminates a detached child and its grandchild process tree', async () => {
     const childScript = [
       "const { spawn } = require('node:child_process');",

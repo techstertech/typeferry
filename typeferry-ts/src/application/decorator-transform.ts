@@ -2,7 +2,9 @@ import { transform } from 'esbuild'
 import type { PluginOption } from 'vite'
 
 const TS_FILE_PATTERN = /\.(?:ts|tsx)$/u
-const DECORATOR_LINE_PATTERN = /(?:^|\n)[ \t]*@[A-Za-z_$]/u
+const NODE_MODULES_PATTERN = /(?:^|[\\/])node_modules(?:[\\/]|$)/u
+const DECORATOR_LINE_PATTERN =
+  /(?:^|[\n;{])[ \t]*(?:export[ \t]+(?:default[ \t]+)?)?@[A-Za-z_$]/u
 
 /**
  * Transforms TC39 `2023-11` decorators in `.ts`/`.tsx` modules using `esbuild`
@@ -17,7 +19,7 @@ export function createDecoratorTransformPlugin(): PluginOption {
 
       if (
         !TS_FILE_PATTERN.test(cleanId) ||
-        cleanId.includes('/node_modules/') ||
+        NODE_MODULES_PATTERN.test(cleanId) ||
         !DECORATOR_LINE_PATTERN.test(code)
       ) {
         return null

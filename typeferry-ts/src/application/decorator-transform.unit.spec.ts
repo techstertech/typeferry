@@ -75,6 +75,12 @@ describe('createDecoratorTransformPlugin', () => {
         '/app/node_modules/pkg/index.ts',
       ),
     ).toBeNull()
+    expect(
+      await plugin.transform(
+        '@dec class A {}',
+        'C:\\app\\node_modules\\pkg\\index.ts',
+      ),
+    ).toBeNull()
     const directiveComment = `// @vitest-${'environment jsdom'}`
     expect(
       await plugin.transform(
@@ -100,5 +106,34 @@ describe('createDecoratorTransformPlugin', () => {
     expect(transformed).not.toBeNull()
     expect(transformed?.code).toContain('react/jsx-runtime')
     expect(transformed?.code).not.toContain('@track')
+  })
+
+  it('transforms inline export @decorator class syntax into runnable ESM', async () => {
+    const plugin = getTransformPlugin()
+    const source = [
+      'const events: string[] = []',
+      'function tag(name: string) {',
+      '  return function <T>(_target: T, context: DecoratorContext) {',
+      '    events.push(`${context.kind}:${name}`)',
+      '  }',
+      '}',
+      "export @tag('cls') class InlineExport {",
+      "  value = events.join(',')",
+      '}',
+    ].join('\n')
+
+    const transformed = await plugin.transform(source, '/app/inline-export.ts')
+    expect(transformed).not.toBeNull()
+    expect(transformed?.code).not.toContain('@tag')
+
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'typeferry-dec-export-'))
+    temporaryDirectories.push(dir)
+    const outFile = path.join(dir, 'inline-export.mjs')
+    await writeFile(outFile, transformed!.code)
+
+    const mod = (await import(pathToFileURL(outFile).href)) as {
+      InlineExport: new () => { value: string }
+    }
+    expect(new mod.InlineExport().value).toBe('class:cls')
   })
 })

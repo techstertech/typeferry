@@ -112,6 +112,10 @@ export async function terminateProcessTree(
   pid: number,
   signal: NodeJS.Signals,
 ): Promise<void> {
+  if (!Number.isInteger(pid) || pid <= 0) {
+    throw new RangeError(`Invalid process ID: ${String(pid)}`)
+  }
+
   if (process.platform === 'win32') {
     try {
       await execFileAsync('taskkill', ['/pid', String(pid), '/T', '/F'])
@@ -129,8 +133,8 @@ export async function terminateProcessTree(
     process.kill(-pid, signal)
   } catch (error: unknown) {
     const code = (error as NodeJS.ErrnoException).code
-    if (code === 'ESRCH') {
-      return
+    if (code !== 'ESRCH' && code !== 'EPERM') {
+      throw error
     }
 
     try {
@@ -140,10 +144,6 @@ export async function terminateProcessTree(
         return
       }
       throw fallbackError
-    }
-
-    if (code !== 'EPERM') {
-      throw error
     }
   }
 }

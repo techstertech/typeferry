@@ -9,7 +9,7 @@ decision:
 supersedes:
 superseded-by:
 implementation:
-  commits: [eefd3c9, faecbec, 5c4b398, 075feb3]
+  commits: [eefd3c9, faecbec, 5c4b398, 075feb3, 4db59d9]
   pull-request:
 ---
 
@@ -285,5 +285,6 @@ This work touches **authentication, cryptography, network parsing, and subproces
 - **Lockfile**: `npm uninstall use-debounce fast-deep-equal` removed `use-debounce` (525 -> 524; runtime graph 354 -> 353; `fast-deep-equal` remains only transitively via `eslint` -> `ajv`), with zero retained version or integrity changes.
 - **Browser bundle**: `esbuild` browser bundle (`client`, `react`, `ejson`, `minimongo`, `auth/client`, peer deps external) has **0** `node_modules` inputs at **95.4 KB min (97,673 B) / 29.8 KB gz (30,487 B)** (down from 97.4 KB / 30.7 KB).
 - **TypeScript verification**: `npm ci --no-audit --no-fund`, `npm audit --audit-level=low`, `just audit-npm-dependencies` (0 vulnerabilities in `typeferry-ts` and `template`), `npm run lint`, `npm run typecheck`, `npm run test:unit` (172 files, 2,137 tests), `../scripts/run-with-mongodb.sh ../scripts/run-with-redis.sh ... npm run test:integration` (18 files, 125 tests), `npm run test:browser` (5 files, 25 Chromium tests), `npm run build` (zero removed imports in `dist/`), `npm run verify:consumer` (263 consumer packages installed), and `node ../scripts/verify-release-package.mjs` (715 allowed files, 471,079 bytes packed) all passed.
+- **Post-Wave-2/3 `rrf` hardening**: Added `export @decorator` detection and cross-platform `node_modules` path filtering in `decorator-transform.ts`, PID validation and non-detached fallback signaling in `terminateProcessTree`, matching unit tests in `decorator-transform.unit.spec.ts` and `develop.unit.spec.ts`, and removed external package reference from `deepEqual` JSDoc.
 
 - **Remaining waves**: Waves 4–6 are not yet executed (`status: in-progress`).
