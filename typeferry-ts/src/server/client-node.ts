@@ -1,9 +1,8 @@
-import { RateLimiter } from 'limiter'
-
 import { MessageType, NO_CHANNEL, Presentation, ServerEvents } from '../utils'
 import EventEmitter2 from '../utils/event-emitter'
 import type { TypeFerryRequest, TypeFerryResponse } from './request-types'
 import type { RateLimit, Server } from './server'
+import { TokenBucketRateLimiter } from './token-bucket'
 import type { TypeFerrySendState, TypeFerrySocket } from './types'
 import { SocketState } from './types'
 
@@ -30,7 +29,7 @@ export class ClientNode extends EventEmitter2 {
   /** Framework-agnostic response exposed by the Hono adapter. */
   res: TypeFerryResponse | undefined
   isServer = false
-  limiter: RateLimiter | null | undefined
+  limiter: TokenBucketRateLimiter | null | undefined
   server: Server
   headers: Record<string, string> = {}
   remoteAddress: string | string[] = ''
@@ -51,7 +50,7 @@ export class ClientNode extends EventEmitter2 {
     this.res = res
 
     if (limit) {
-      this.limiter = new RateLimiter(
+      this.limiter = new TokenBucketRateLimiter(
         limit === true
           ? {
               tokensPerInterval: 60,
