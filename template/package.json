@@ -42,7 +42,7 @@
     "mongodb": "^7.9.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "typeferry": "https://github.com/techstertech/typeferry/releases/download/v0.24.0/typeferry-0.24.0.tgz",
+    "typeferry": "https://github.com/techstertech/typeferry/releases/download/v0.25.0/typeferry-0.25.0.tgz",
     "zod": "4.6.7"
   },
   "devDependencies": {
