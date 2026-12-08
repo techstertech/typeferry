@@ -9,7 +9,7 @@ superseded-by:
 related-specs:
   - specs/2026-12-07-runtime-dependency-replacement.md
 implementation:
-  commits: []
+  commits: [06dcda0, 403fe56, dbd9f59]
   pull-request:
 ---
 
