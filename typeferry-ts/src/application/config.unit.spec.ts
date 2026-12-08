@@ -181,6 +181,84 @@ describe("application configuration", () => {
       development: { clientPort: 4100 },
     });
   });
+
+  it("resolves default and custom declarative hooks configuration", () => {
+    expect(resolveApplicationConfig("/workspace/application").hooks).toEqual({
+      runner: [],
+      preCommit: {
+        enabled: true,
+        format: true,
+        lint: true,
+        typecheck: true,
+        formatExtensions: [],
+        lintExtensions: [],
+        commands: [],
+      },
+      postCommit: [],
+      prePush: [],
+    });
+
+    const disabledPreCommit = resolveApplicationConfig(
+      "/workspace/application",
+      defineConfig({ hooks: { preCommit: false } }),
+    );
+    expect(disabledPreCommit.hooks.preCommit).toEqual({
+      enabled: false,
+      format: false,
+      lint: false,
+      typecheck: false,
+      formatExtensions: [],
+      lintExtensions: [],
+      commands: [],
+    });
+
+    const configured = resolveApplicationConfig(
+      "/workspace/application",
+      defineConfig({
+        hooks: {
+          runner: ["just", "app"],
+          preCommit: {
+            format: false,
+            lint: true,
+            typecheck: ["npm", "run", "check"],
+            formatExtensions: [".YAML"],
+            lintExtensions: [".MTS"],
+            commands: ["echo ok"],
+          },
+          postCommit: ["git rev-parse HEAD > commit"],
+          prePush: [["./scripts/audit.sh"]],
+        },
+      }),
+    );
+
+    expect(configured.hooks).toEqual({
+      runner: ["just", "app"],
+      preCommit: {
+        enabled: true,
+        format: false,
+        lint: true,
+        typecheck: ["npm", "run", "check"],
+        formatExtensions: [".yaml"],
+        lintExtensions: [".mts"],
+        commands: ["echo ok"],
+      },
+      postCommit: ["git rev-parse HEAD > commit"],
+      prePush: [["./scripts/audit.sh"]],
+    });
+  });
+
+  it.each([
+    { hooks: { runner: [] } },
+    { hooks: { postCommit: [""] } },
+    { hooks: { prePush: [["echo", "a\0b"]] } },
+    { hooks: { preCommit: { formatExtensions: ["yaml"] } } },
+    { hooks: { extraKey: true } },
+    { hooks: { preCommit: { extraKey: true } } },
+  ])("rejects invalid hooks configuration: %j", (invalidConfig) => {
+    expect(() =>
+      resolveApplicationConfig("/workspace/application", invalidConfig),
+    ).toThrow();
+  });
 });
 
 async function writeApplication(manifest: {

@@ -1,3 +1,5 @@
+import type { ManagedHookName } from './config'
+
 export type TestProjectName = 'unit' | 'integration' | 'browser'
 
 /**
@@ -27,6 +29,26 @@ export type CliArguments =
       readonly prettierArguments: readonly string[]
     }
   | {
+      readonly command: 'hooks'
+      readonly action: 'install' | 'uninstall'
+    }
+  | {
+      readonly command: 'hooks'
+      readonly action: 'run'
+      readonly hook: ManagedHookName
+      readonly format: boolean
+      readonly lint: boolean
+      readonly typecheck: boolean
+      readonly hookArguments: readonly string[]
+    }
+  | {
+      readonly command: 'pre-commit'
+      readonly format: boolean
+      readonly lint: boolean
+      readonly typecheck: boolean
+      readonly hookArguments: readonly string[]
+    }
+  | {
       readonly command: 'test'
       readonly project?: TestProjectName
       readonly testArguments: readonly string[]
@@ -39,8 +61,14 @@ const TEST_PROJECTS = new Set<TestProjectName>([
   'browser',
 ])
 
+const MANAGED_HOOKS = new Set<ManagedHookName>([
+  'pre-commit',
+  'post-commit',
+  'pre-push',
+])
+
 export const CLI_USAGE =
-  'Usage: typeferry <develop [-- server-args...]|build [--target ios]|native <add|sync|open|devices|doctor|run|logs|screenshot> ios [--device name-or-UDID] [--json] [--output path] [--headless]|lint [--fix] [--cache] [-- eslint-args...]|format [--check] [-- prettier-args...]|test [unit|integration|browser] [--watch] [-- vitest-args...]>'
+  'Usage: typeferry <develop [-- server-args...]|build [--target ios]|native <add|sync|open|devices|doctor|run|logs|screenshot> ios [--device name-or-UDID] [--json] [--output path] [--headless]|lint [--fix] [--cache] [-- eslint-args...]|format [--check] [-- prettier-args...]|hooks <install|uninstall|run <pre-commit|post-commit|pre-push>> [-- hook-args...]|pre-commit [--no-format] [--no-lint] [--no-typecheck]|test [unit|integration|browser] [--watch] [-- vitest-args...]>'
 
 export function parseCliArguments(arguments_: readonly string[]): CliArguments {
   const [command, ...rest] = arguments_
@@ -62,6 +90,8 @@ export function parseCliArguments(arguments_: readonly string[]): CliArguments {
 
   if (command === 'lint') return parseLintArguments(rest)
   if (command === 'format') return parseFormatArguments(rest)
+  if (command === 'hooks') return parseHooksArguments(rest)
+  if (command === 'pre-commit') return parseStandalonePreCommitArguments(rest)
   if (command === 'test') return parseTestArguments(rest)
 
   throw new Error(`Unknown command: ${command ?? '(missing)'}. ${CLI_USAGE}`)
@@ -133,6 +163,101 @@ function parseFormatArguments(arguments_: readonly string[]): CliArguments {
     command: 'format',
     check,
     prettierArguments: forwardedArguments,
+  }
+}
+
+function parseHooksArguments(arguments_: readonly string[]): CliArguments {
+  const [action, ...rest] = arguments_
+
+  if (action === 'install' || action === 'uninstall') {
+    if (rest.length > 0) {
+      throw new Error(`Unexpected arguments for hooks ${action}. ${CLI_USAGE}`)
+    }
+    return { command: 'hooks', action }
+  }
+
+  if (action === 'run') {
+    const [hookName, ...hookRest] = rest
+    if (!hookName || !MANAGED_HOOKS.has(hookName as ManagedHookName)) {
+      throw new Error(
+        `Unknown managed hook: ${hookName ?? '(missing)'}. ${CLI_USAGE}`,
+      )
+    }
+
+    const hook = hookName as ManagedHookName
+    const parsed = parsePreCommitFlags(hookRest, hook === 'pre-commit')
+    return {
+      command: 'hooks',
+      action: 'run',
+      hook,
+      ...parsed,
+    }
+  }
+
+  throw new Error(
+    `Unknown hooks action: ${action ?? '(missing)'}. ${CLI_USAGE}`,
+  )
+}
+
+function parseStandalonePreCommitArguments(
+  arguments_: readonly string[],
+): CliArguments {
+  return {
+    command: 'pre-commit',
+    ...parsePreCommitFlags(arguments_, true),
+  }
+}
+
+function parsePreCommitFlags(
+  arguments_: readonly string[],
+  allowSkipFlags: boolean,
+): {
+  readonly format: boolean
+  readonly lint: boolean
+  readonly typecheck: boolean
+  readonly hookArguments: readonly string[]
+} {
+  const { ownArguments, forwardedArguments } =
+    splitForwardedArguments(arguments_)
+  let format = true
+  let lint = true
+  let typecheck = true
+
+  for (const argument of ownArguments) {
+    if (allowSkipFlags && argument === '--no-format') {
+      if (!format) {
+        throw new Error(`Duplicate hook option: --no-format. ${CLI_USAGE}`)
+      }
+      format = false
+      continue
+    }
+
+    if (allowSkipFlags && argument === '--no-lint') {
+      if (!lint) {
+        throw new Error(`Duplicate hook option: --no-lint. ${CLI_USAGE}`)
+      }
+      lint = false
+      continue
+    }
+
+    if (allowSkipFlags && argument === '--no-typecheck') {
+      if (!typecheck) {
+        throw new Error(`Duplicate hook option: --no-typecheck. ${CLI_USAGE}`)
+      }
+      typecheck = false
+      continue
+    }
+
+    throw new Error(
+      `Unknown hook argument: ${argument}. Place hook arguments after --. ${CLI_USAGE}`,
+    )
+  }
+
+  return {
+    format,
+    lint,
+    typecheck,
+    hookArguments: forwardedArguments,
   }
 }
 

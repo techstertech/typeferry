@@ -35,6 +35,41 @@ export interface ResolvedDevelopmentProxyRoute {
 }
 
 export type ApplicationTarget = 'web' | 'ios';
+export type ManagedHookName = 'pre-commit' | 'post-commit' | 'pre-push';
+export type HookCommand = string | readonly string[];
+
+export interface PreCommitHookConfig {
+  readonly format?: boolean | undefined;
+  readonly lint?: boolean | undefined;
+  readonly typecheck?: boolean | HookCommand | undefined;
+  readonly formatExtensions?: readonly string[] | undefined;
+  readonly lintExtensions?: readonly string[] | undefined;
+  readonly commands?: readonly HookCommand[] | undefined;
+}
+
+export interface HooksConfig {
+  readonly runner?: readonly string[] | undefined;
+  readonly preCommit?: boolean | PreCommitHookConfig | undefined;
+  readonly postCommit?: readonly HookCommand[] | undefined;
+  readonly prePush?: readonly HookCommand[] | undefined;
+}
+
+export interface ResolvedPreCommitHookConfig {
+  readonly enabled: boolean;
+  readonly format: boolean;
+  readonly lint: boolean;
+  readonly typecheck: boolean | HookCommand;
+  readonly formatExtensions: readonly string[];
+  readonly lintExtensions: readonly string[];
+  readonly commands: readonly HookCommand[];
+}
+
+export interface ResolvedHooksConfig {
+  readonly runner: readonly string[];
+  readonly preCommit: ResolvedPreCommitHookConfig;
+  readonly postCommit: readonly HookCommand[];
+  readonly prePush: readonly HookCommand[];
+}
 
 /**
  * Optional Xcode build selection. Paths resolve from the application root;
@@ -85,6 +120,7 @@ export interface TypeFerryConfig {
   readonly application?: ApplicationIdentity | undefined;
   readonly client?: { readonly targets?: { readonly ios?: IosApplicationTarget | undefined } | undefined } | undefined;
   readonly extensions?: ApplicationToolingExtensions | undefined;
+  readonly hooks?: HooksConfig | undefined;
   readonly development?: {
     readonly clientPort?: number | undefined;
     readonly serverPort?: number | undefined;
@@ -140,6 +176,7 @@ export interface ResolvedApplicationConfig {
       readonly browser: BrowserName;
     };
   };
+  readonly hooks: ResolvedHooksConfig;
   readonly extensions: ApplicationToolingExtensions;
 }
 
@@ -207,6 +244,36 @@ const iosXcodeSchema = z.object({
   derivedDataPath: nativeOptionStringSchema.optional(),
 }).strict().refine(value => value.project === undefined || value.workspace === undefined, 'Select either an Xcode project or workspace, not both');
 const iosSimulatorSchema = z.object({ device: nativeOptionStringSchema.optional() }).strict();
+const hookCommandTokenSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .refine((value) => !value.includes("\0"), "Hook commands must not contain null bytes");
+const hookCommandSchema = z.union([
+  hookCommandTokenSchema,
+  z.array(hookCommandTokenSchema).min(1),
+]);
+const hookExtensionSchema = z
+  .string()
+  .regex(/^\.[a-z0-9]+$/iu, 'Expected a file extension starting with "."');
+const preCommitHookSchema = z
+  .object({
+    format: z.boolean().optional(),
+    lint: z.boolean().optional(),
+    typecheck: z.union([z.boolean(), hookCommandSchema]).optional(),
+    formatExtensions: z.array(hookExtensionSchema).optional(),
+    lintExtensions: z.array(hookExtensionSchema).optional(),
+    commands: z.array(hookCommandSchema).optional(),
+  })
+  .strict();
+const hooksSchema = z
+  .object({
+    runner: z.array(hookCommandTokenSchema).min(1).optional(),
+    preCommit: z.union([z.boolean(), preCommitHookSchema]).optional(),
+    postCommit: z.array(hookCommandSchema).optional(),
+    prePush: z.array(hookCommandSchema).optional(),
+  })
+  .strict();
 const configSchema = z
   .object({
     application: z.object({
@@ -254,6 +321,7 @@ const configSchema = z
       })
       .strict()
       .optional(),
+    hooks: hooksSchema.optional(),
   })
   .strict();
 
@@ -303,6 +371,20 @@ export const DEFAULT_APPLICATION_CONFIG = {
   test: {
     integration: { timeout: 30_000 },
     browser: { browser: "chromium" as BrowserName },
+  },
+  hooks: {
+    runner: [] as readonly string[],
+    preCommit: {
+      enabled: true,
+      format: true,
+      lint: true,
+      typecheck: true,
+      formatExtensions: [] as readonly string[],
+      lintExtensions: [] as readonly string[],
+      commands: [] as readonly HookCommand[],
+    },
+    postCommit: [] as readonly HookCommand[],
+    prePush: [] as readonly HookCommand[],
   },
   extensions: {},
 } as const;
@@ -374,7 +456,52 @@ export function resolveApplicationConfig(
           DEFAULT_APPLICATION_CONFIG.test.browser.browser,
       },
     },
+    hooks: resolveHooksConfig(config.hooks),
     extensions: config.extensions ?? {},
+  };
+}
+
+function resolveHooksConfig(hooks: HooksConfig | undefined): ResolvedHooksConfig {
+  return {
+    runner: hooks?.runner ?? DEFAULT_APPLICATION_CONFIG.hooks.runner,
+    preCommit: resolvePreCommitHookConfig(hooks?.preCommit),
+    postCommit: hooks?.postCommit ?? DEFAULT_APPLICATION_CONFIG.hooks.postCommit,
+    prePush: hooks?.prePush ?? DEFAULT_APPLICATION_CONFIG.hooks.prePush,
+  };
+}
+
+function resolvePreCommitHookConfig(
+  preCommit: HooksConfig["preCommit"],
+): ResolvedPreCommitHookConfig {
+  if (preCommit === false) {
+    return {
+      enabled: false,
+      format: false,
+      lint: false,
+      typecheck: false,
+      formatExtensions: [],
+      lintExtensions: [],
+      commands: [],
+    };
+  }
+
+  if (preCommit === true || preCommit === undefined) {
+    return { ...DEFAULT_APPLICATION_CONFIG.hooks.preCommit };
+  }
+
+  return {
+    enabled: true,
+    format: preCommit.format ?? DEFAULT_APPLICATION_CONFIG.hooks.preCommit.format,
+    lint: preCommit.lint ?? DEFAULT_APPLICATION_CONFIG.hooks.preCommit.lint,
+    typecheck:
+      preCommit.typecheck ?? DEFAULT_APPLICATION_CONFIG.hooks.preCommit.typecheck,
+    formatExtensions: (preCommit.formatExtensions ?? []).map((extension) =>
+      extension.toLowerCase(),
+    ),
+    lintExtensions: (preCommit.lintExtensions ?? []).map((extension) =>
+      extension.toLowerCase(),
+    ),
+    commands: preCommit.commands ?? [],
   };
 }
 

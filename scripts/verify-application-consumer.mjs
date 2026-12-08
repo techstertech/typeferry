@@ -1,5 +1,6 @@
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -34,6 +35,7 @@ async function main() {
     run('npm', ['run', 'lint'], applicationRoot)
     await verifyZeroConfigFailureModes(applicationRoot)
     await verifyOverrideMode(applicationRoot)
+    await verifyManagedGitHooks(applicationRoot)
     run('npm', ['run', 'build'], applicationRoot)
     run('npm', ['run', 'test'], applicationRoot)
     run('npm', ['run', 'runtime-smoke'], applicationRoot)
@@ -134,6 +136,97 @@ async function verifyOverrideMode(applicationRoot) {
 
   run('npm', ['run', 'format:check'], applicationRoot)
   run('npm', ['run', 'lint'], applicationRoot)
+}
+
+async function verifyManagedGitHooks(applicationRoot) {
+  await writeFile(
+    path.join(applicationRoot, '.gitignore'),
+    'node_modules/\ndist/\n.last-commit\n',
+  )
+  run('git', ['init'], applicationRoot, false)
+  run('git', ['config', 'user.name', 'TypeFerry Consumer'], applicationRoot, false)
+  run(
+    'git',
+    ['config', 'user.email', 'consumer@typeferry.invalid'],
+    applicationRoot,
+    false,
+  )
+
+  const manifestPath = path.join(applicationRoot, 'package.json')
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+  manifest.scripts = {
+    ...manifest.scripts,
+    typecheck: 'node -e "process.exit(0)"',
+  }
+  await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
+
+  await writeFile(
+    path.join(applicationRoot, 'typeferry.config.ts'),
+    [
+      "import { defineConfig } from 'typeferry/config'",
+      '',
+      'export default defineConfig({',
+      '  build: {',
+      '    sourceMaps: false,',
+      '    server: {',
+      `      external: ['${EXTERNAL_PACKAGE}'],`,
+      '    },',
+      '  },',
+      '  hooks: {',
+      "    postCommit: ['git rev-parse HEAD > .last-commit'],",
+      '  },',
+      '})',
+      '',
+    ].join('\n'),
+  )
+
+  run('npx', ['typeferry', 'hooks', 'install'], applicationRoot)
+  assert.equal(
+    run('git', ['config', '--local', '--get', 'core.hooksPath'], applicationRoot, false).trim(),
+    '.git/typeferry-hooks',
+  )
+
+  await writeFile(
+    path.join(applicationRoot, 'client/hook-check.ts'),
+    'export const hookFormatted = 1;\n',
+  )
+  run('git', ['add', '-A'], applicationRoot, false)
+  run('git', ['commit', '-m', 'verify managed hooks'], applicationRoot)
+
+  const committedHookCheck = run(
+    'git',
+    ['show', 'HEAD:client/hook-check.ts'],
+    applicationRoot,
+    false,
+  )
+  assert.equal(committedHookCheck, 'export const hookFormatted = 1\n')
+
+  const headRevision = run('git', ['rev-parse', 'HEAD'], applicationRoot, false).trim()
+  const lastCommitFile = (
+    await readFile(path.join(applicationRoot, '.last-commit'), 'utf8')
+  ).trim()
+  assert.equal(lastCommitFile, headRevision)
+
+  const badHookPath = path.join(applicationRoot, 'client/hook-bad.ts')
+  await writeFile(
+    badHookPath,
+    'export function bad(x: any): unknown {\n  return x\n}\n',
+  )
+  try {
+    run('git', ['add', 'client/hook-bad.ts'], applicationRoot, false)
+    runExpectFailure('git', ['commit', '-m', 'should fail'], applicationRoot)
+  } finally {
+    run('git', ['reset', '-q', 'HEAD', '--', 'client/hook-bad.ts'], applicationRoot, false)
+    await rm(badHookPath, { force: true })
+  }
+
+  run('npx', ['typeferry', 'hooks', 'uninstall'], applicationRoot)
+  runExpectFailure(
+    'git',
+    ['config', '--local', '--get', 'core.hooksPath'],
+    applicationRoot,
+  )
+  assert.equal(existsSync(path.join(applicationRoot, '.git/typeferry-hooks')), false)
 }
 
 async function writeFixture(applicationRoot, packageFile) {

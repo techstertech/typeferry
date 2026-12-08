@@ -132,3 +132,102 @@ describe('native headless run', () => {
     expect(() => parseCliArguments(['native', 'logs', 'ios', '--headless'])).toThrow()
   })
 })
+
+describe('managed Git hooks and pre-commit CLI arguments', () => {
+  it('parses hooks install, uninstall, run, and pre-commit commands', () => {
+    expect(parseCliArguments(['hooks', 'install'])).toEqual({
+      command: 'hooks',
+      action: 'install',
+    })
+    expect(parseCliArguments(['hooks', 'uninstall'])).toEqual({
+      command: 'hooks',
+      action: 'uninstall',
+    })
+    expect(parseCliArguments(['hooks', 'run', 'pre-commit'])).toEqual({
+      command: 'hooks',
+      action: 'run',
+      hook: 'pre-commit',
+      format: true,
+      lint: true,
+      typecheck: true,
+      hookArguments: [],
+    })
+    expect(
+      parseCliArguments([
+        'hooks',
+        'run',
+        'pre-commit',
+        '--no-format',
+        '--no-typecheck',
+        '--',
+        'extra',
+      ]),
+    ).toEqual({
+      command: 'hooks',
+      action: 'run',
+      hook: 'pre-commit',
+      format: false,
+      lint: true,
+      typecheck: false,
+      hookArguments: ['extra'],
+    })
+    expect(parseCliArguments(['hooks', 'run', 'post-commit'])).toEqual({
+      command: 'hooks',
+      action: 'run',
+      hook: 'post-commit',
+      format: true,
+      lint: true,
+      typecheck: true,
+      hookArguments: [],
+    })
+    expect(
+      parseCliArguments([
+        'hooks',
+        'run',
+        'pre-push',
+        '--',
+        'origin',
+        'https://example.test/repo.git',
+      ]),
+    ).toEqual({
+      command: 'hooks',
+      action: 'run',
+      hook: 'pre-push',
+      format: true,
+      lint: true,
+      typecheck: true,
+      hookArguments: ['origin', 'https://example.test/repo.git'],
+    })
+    expect(parseCliArguments(['pre-commit'])).toEqual({
+      command: 'pre-commit',
+      format: true,
+      lint: true,
+      typecheck: true,
+      hookArguments: [],
+    })
+    expect(
+      parseCliArguments(['pre-commit', '--no-lint', '--no-typecheck']),
+    ).toEqual({
+      command: 'pre-commit',
+      format: true,
+      lint: false,
+      typecheck: false,
+      hookArguments: [],
+    })
+  })
+
+  it.each([
+    ['hooks'],
+    ['hooks', 'unknown'],
+    ['hooks', 'install', '--extra'],
+    ['hooks', 'uninstall', '--extra'],
+    ['hooks', 'run'],
+    ['hooks', 'run', 'commit-msg'],
+    ['hooks', 'run', 'post-commit', '--no-lint'],
+    ['pre-commit', '--no-lint', '--no-lint'],
+    ['pre-commit', '--unknown'],
+    ['pre-commit', 'foo'],
+  ])('rejects malformed hook arguments: %j', (...arguments_) => {
+    expect(() => parseCliArguments(arguments_)).toThrow()
+  })
+})

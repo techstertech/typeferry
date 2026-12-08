@@ -1,0 +1,357 @@
+import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { promisify } from 'node:util'
+
+import { afterEach, describe, expect, it } from 'vitest'
+
+import { resolveApplicationConfig } from './config'
+import { runPreCommit } from './pre-commit'
+
+const executeFile = promisify(execFile)
+const temporaryRoots: string[] = []
+
+afterEach(async () => {
+  await Promise.all(
+    temporaryRoots
+      .splice(0)
+      .map(root => rm(root, { force: true, recursive: true })),
+  )
+})
+
+async function createPreCommitRepo(
+  overrides: Parameters<typeof resolveApplicationConfig>[1] = {},
+): Promise<{
+  readonly root: string
+  readonly config: ReturnType<typeof resolveApplicationConfig>
+}> {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'typeferry-pre-commit-'))
+  temporaryRoots.push(root)
+
+  await mkdir(path.join(root, 'client'), { recursive: true })
+  await writeFile(
+    path.join(root, 'package.json'),
+    JSON.stringify({
+      name: 'pre-commit-fixture',
+      private: true,
+      type: 'module',
+      scripts: {
+        typecheck: `${JSON.stringify(process.execPath)} -e "require('node:fs').writeFileSync('.typecheck-ran', 'yes')"`,
+      },
+    }),
+  )
+  await runGit(['init'], root)
+  await runGit(['config', 'user.name', 'TypeFerry Test'], root)
+  await runGit(['config', 'user.email', 'test@typeferry.invalid'], root)
+
+  return {
+    root,
+    config: resolveApplicationConfig(root, overrides),
+  }
+}
+
+async function runGit(args: readonly string[], cwd: string): Promise<string> {
+  const { stdout } = await executeFile('git', args, { cwd })
+  return stdout
+}
+
+describe('typeferry pre-commit runner', () => {
+  it('formats and re-stages staged files on an unborn branch and subsequent commits', async () => {
+    const { root, config } = await createPreCommitRepo()
+    const targetFile = path.join(root, 'client/unborn.ts')
+    await writeFile(targetFile, 'export const initialValue = 1;\n')
+    await runGit(['add', 'client/unborn.ts'], root)
+
+    expect(await runPreCommit(config)).toBe(0)
+    expect(await readFile(targetFile, 'utf8')).toBe('export const initialValue = 1\n')
+    expect(await runGit(['show', ':client/unborn.ts'], root)).toBe(
+      'export const initialValue = 1\n',
+    )
+    expect(existsSync(path.join(root, '.typecheck-ran'))).toBe(true)
+
+    await runGit(['commit', '-m', 'initial commit'], root)
+
+    await writeFile(targetFile, 'export const nextValue = 2;\n')
+    await runGit(['add', 'client/unborn.ts'], root)
+
+    expect(await runPreCommit(config)).toBe(0)
+    expect(await runGit(['show', ':client/unborn.ts'], root)).toBe(
+      'export const nextValue = 2\n',
+    )
+  })
+
+  it('fixes auto-fixable ESLint issues, ignores ignored files, and fails on lint errors', async () => {
+    const { root, config } = await createPreCommitRepo()
+    await writeFile(path.join(root, 'client/a.ts'), 'export const a = 1\n')
+    await writeFile(path.join(root, 'client/b.ts'), 'export const b = 2\n')
+    const unsortedFile = path.join(root, 'client/unsorted.ts')
+    await writeFile(
+      unsortedFile,
+      "import { b } from './b'\nimport { a } from './a'\n\nexport const sum = a + b\n",
+    )
+
+    // Staged files inside ignored output directories must not fail ESLint.
+    await mkdir(path.join(root, 'dist'), { recursive: true })
+    await writeFile(path.join(root, 'dist/ignored.ts'), 'export const x = 1;\n')
+    await runGit(['add', 'client/a.ts', 'client/b.ts', 'client/unsorted.ts', 'dist/ignored.ts'], root)
+
+    expect(await runPreCommit(config)).toBe(0)
+    expect(await runGit(['show', ':client/unsorted.ts'], root)).toBe(
+      "import { a } from './a'\nimport { b } from './b'\n\nexport const sum = a + b\n",
+    )
+
+    // Unfixable ESLint error blocks commit.
+    await writeFile(
+      path.join(root, 'client/bad.ts'),
+      'export function leak(value: any): unknown {\n  return value\n}\n',
+    )
+    await runGit(['add', 'client/bad.ts'], root)
+    expect(await runPreCommit(config)).not.toBe(0)
+  })
+
+  it('exits zero when only ignored files are staged', async () => {
+    const { root, config } = await createPreCommitRepo()
+    await mkdir(path.join(root, 'dist'), { recursive: true })
+    await writeFile(path.join(root, 'dist/only-ignored.ts'), 'export const x = 1;\n')
+    await runGit(['add', 'dist/only-ignored.ts'], root)
+
+    expect(await runPreCommit(config)).toBe(0)
+  })
+
+  it('preserves unstaged hunks on partially staged files while formatting only staged hunks', async () => {
+    const { root, config } = await createPreCommitRepo()
+    const filePath = path.join(root, 'client/partial.ts')
+    await writeFile(
+      filePath,
+      [
+        'export const first = 1',
+        'export const line2 = 2',
+        'export const line3 = 3',
+        'export const line4 = 4',
+        'export const line5 = 5',
+        'export const line6 = 6',
+        'export const line7 = 7',
+        'export const line8 = 8',
+        'export const last = 9',
+        '',
+      ].join('\n'),
+    )
+    await runGit(['add', 'client/partial.ts'], root)
+    await runGit(['commit', '-m', 'base'], root)
+
+    // Stage an unformatted top edit first.
+    await writeFile(
+      filePath,
+      [
+        'export const first = 100;',
+        'export const line2 = 2',
+        'export const line3 = 3',
+        'export const line4 = 4',
+        'export const line5 = 5',
+        'export const line6 = 6',
+        'export const line7 = 7',
+        'export const line8 = 8',
+        'export const last = 9',
+        '',
+      ].join('\n'),
+    )
+    await runGit(['add', 'client/partial.ts'], root)
+
+    // Then add an unrelated unstaged edit at the bottom.
+    await writeFile(
+      filePath,
+      [
+        'export const first = 100;',
+        'export const line2 = 2',
+        'export const line3 = 3',
+        'export const line4 = 4',
+        'export const line5 = 5',
+        'export const line6 = 6',
+        'export const line7 = 7',
+        'export const line8 = 8',
+        'export const last = 900;',
+        '',
+      ].join('\n'),
+    )
+
+    expect(await runPreCommit(config)).toBe(0)
+
+    const stagedContents = await runGit(['show', ':client/partial.ts'], root)
+    expect(stagedContents).toContain('export const first = 100\n')
+    expect(stagedContents).toContain('export const last = 9\n')
+    expect(stagedContents).not.toContain('900')
+
+    const workingTreeContents = await readFile(filePath, 'utf8')
+    expect(workingTreeContents).toContain('export const first = 100\n')
+    expect(workingTreeContents).toContain('export const last = 900;')
+    expect((await runGit(['diff', '--name-only'], root)).trim()).toBe(
+      'client/partial.ts',
+    )
+  })
+
+  it('restores unstaged edits when lint fails on a partially staged file', async () => {
+    const { root, config } = await createPreCommitRepo()
+    const filePath = path.join(root, 'client/fail-partial.ts')
+    await writeFile(
+      filePath,
+      [
+        'export function ok(value: number): number {',
+        '  return value',
+        '}',
+        'export const k1 = 1',
+        'export const k2 = 2',
+        'export const k3 = 3',
+        'export const k4 = 4',
+        'export const k5 = 5',
+        'export const bottom = 10',
+        '',
+      ].join('\n'),
+    )
+    await runGit(['add', 'client/fail-partial.ts'], root)
+    await runGit(['commit', '-m', 'base'], root)
+
+    // Stage an unfixable lint violation at the top.
+    await writeFile(
+      filePath,
+      [
+        'export function ok(value: any): unknown {',
+        '  return value',
+        '}',
+        'export const k1 = 1',
+        'export const k2 = 2',
+        'export const k3 = 3',
+        'export const k4 = 4',
+        'export const k5 = 5',
+        'export const bottom = 10',
+        '',
+      ].join('\n'),
+    )
+    await runGit(['add', 'client/fail-partial.ts'], root)
+
+    // Add unstaged working-tree edits at the bottom.
+    const workingTreeWithUnstaged = [
+      'export function ok(value: any): unknown {',
+      '  return value',
+      '}',
+      'export const k1 = 1',
+      'export const k2 = 2',
+      'export const k3 = 3',
+      'export const k4 = 4',
+      'export const k5 = 5',
+      'export const bottom = 999',
+      '',
+    ].join('\n')
+    await writeFile(filePath, workingTreeWithUnstaged)
+
+    expect(await runPreCommit(config)).not.toBe(0)
+    expect(await readFile(filePath, 'utf8')).toBe(workingTreeWithUnstaged)
+  })
+
+  it('rolls back cleanly without conflict markers when reapplying overlapping unstaged edits fails', async () => {
+    const { root, config } = await createPreCommitRepo({
+      hooks: { preCommit: { lint: false, typecheck: false } },
+    })
+    const filePath = path.join(root, 'client/conflict.ts')
+    await writeFile(filePath, 'export const values = [1, 2]\n')
+    await runGit(['add', 'client/conflict.ts'], root)
+    await runGit(['commit', '-m', 'base'], root)
+
+    // Stage a multi-line edit that Prettier collapses onto one line.
+    const stagedBefore = 'export const values = [\n  1,\n  2,\n];\n'
+    await writeFile(filePath, stagedBefore)
+    await runGit(['add', 'client/conflict.ts'], root)
+
+    // Leave an unstaged edit touching the exact same line inside the collapsed region.
+    const workingBefore = 'export const values = [\n  1,\n  999,\n];\n'
+    await writeFile(filePath, workingBefore)
+
+    expect(await runPreCommit(config)).toBe(1)
+    expect(await runGit(['show', ':client/conflict.ts'], root)).toBe(
+      stagedBefore,
+    )
+    const workingAfter = await readFile(filePath, 'utf8')
+    expect(workingAfter).toBe(workingBefore)
+    expect(workingAfter).not.toContain('<<<<<<<')
+  })
+
+  it('respects --no-* flags, config toggles, custom typecheck, and custom commands', async () => {
+    const { root } = await createPreCommitRepo({
+      hooks: {
+        preCommit: {
+          format: true,
+          lint: true,
+          typecheck: [
+            process.execPath,
+            '-e',
+            "require('node:fs').writeFileSync('.custom-typecheck', 'ok')",
+          ],
+          commands: [
+            [
+              process.execPath,
+              '-e',
+              "require('node:fs').writeFileSync('.custom-cmd', 'ok')",
+            ],
+          ],
+        },
+      },
+    })
+
+    const appConfig = resolveApplicationConfig(root, {
+      hooks: {
+        preCommit: {
+          format: true,
+          lint: true,
+          typecheck: [
+            process.execPath,
+            '-e',
+            "require('node:fs').writeFileSync('.custom-typecheck', 'ok')",
+          ],
+          commands: [
+            [
+              process.execPath,
+              '-e',
+              "require('node:fs').writeFileSync('.custom-cmd', 'ok')",
+            ],
+          ],
+        },
+      },
+    })
+
+    await writeFile(
+      path.join(root, 'client/skip.ts'),
+      'export const leak = (x: any): unknown => x;\n',
+    )
+    await runGit(['add', 'client/skip.ts'], root)
+
+    // Skipping format, lint, and typecheck runs only custom commands.
+    expect(
+      await runPreCommit(appConfig, {
+        format: false,
+        lint: false,
+        typecheck: false,
+      }),
+    ).toBe(0)
+    expect(existsSync(path.join(root, '.custom-typecheck'))).toBe(false)
+    expect(existsSync(path.join(root, '.custom-cmd'))).toBe(true)
+
+    // Running with typecheck enabled executes custom typecheck command.
+    expect(
+      await runPreCommit(appConfig, {
+        format: false,
+        lint: false,
+        typecheck: true,
+      }),
+    ).toBe(0)
+    expect(existsSync(path.join(root, '.custom-typecheck'))).toBe(true)
+
+    // preCommit: false exits 0 immediately without touching files or running commands.
+    await rm(path.join(root, '.custom-cmd'), { force: true })
+    const disabledConfig = resolveApplicationConfig(root, {
+      hooks: { preCommit: false },
+    })
+    expect(await runPreCommit(disabledConfig)).toBe(0)
+    expect(existsSync(path.join(root, '.custom-cmd'))).toBe(false)
+  })
+})

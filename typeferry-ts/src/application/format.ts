@@ -5,6 +5,7 @@ import path from 'node:path'
 import type { ResolvedApplicationConfig } from './config'
 import {
   DEFAULT_PRETTIER_IGNORES,
+  defaultPrettierConfig,
   hasLocalPrettierConfig,
   hasLocalPrettierIgnore,
 } from './prettier-config'
@@ -125,11 +126,6 @@ export async function runFormat(
   },
 ): Promise<number> {
   const prettierBinary = resolvePackageBinary('prettier', 'bin/prettier.cjs')
-  const defaultConfigPath = resolveSiblingModule(
-    'default-prettier-config',
-    import.meta.dirname,
-    import.meta.filename,
-  )
   const useLocalConfig = hasLocalPrettierConfig(config.root)
   const needsTempIgnore =
     !hasLocalPrettierIgnore(config.root) &&
@@ -137,19 +133,40 @@ export async function runFormat(
       '--ignore-path',
       '--no-ignore-path',
     ])
+  const needsTempConfig =
+    !useLocalConfig &&
+    !hasCliFlag(options.prettierArguments, ['--config', '--no-config']) &&
+    path.extname(import.meta.filename) === '.ts'
 
-  let temporaryIgnoreDirectory: string | undefined
+  let defaultConfigPath = resolveSiblingModule(
+    'default-prettier-config',
+    import.meta.dirname,
+    import.meta.filename,
+  )
+  let temporaryDirectory: string | undefined
   let ignorePath: string | undefined
 
   try {
-    if (needsTempIgnore) {
-      temporaryIgnoreDirectory = await mkdtemp(
-        path.join(os.tmpdir(), 'typeferry-prettier-ignore-'),
+    if (needsTempIgnore || needsTempConfig) {
+      temporaryDirectory = await mkdtemp(
+        path.join(os.tmpdir(), 'typeferry-prettier-'),
       )
-      ignorePath = path.join(temporaryIgnoreDirectory, '.prettierignore')
+    }
+
+    if (needsTempIgnore && temporaryDirectory !== undefined) {
+      ignorePath = path.join(temporaryDirectory, '.prettierignore')
       await writeFile(
         ignorePath,
         `${DEFAULT_PRETTIER_IGNORES.join('\n')}\n`,
+        'utf8',
+      )
+    }
+
+    if (needsTempConfig && temporaryDirectory !== undefined) {
+      defaultConfigPath = path.join(temporaryDirectory, '.prettierrc.json')
+      await writeFile(
+        defaultConfigPath,
+        `${JSON.stringify(defaultPrettierConfig)}\n`,
         'utf8',
       )
     }
@@ -164,8 +181,8 @@ export async function runFormat(
 
     return await runNodeScript(prettierBinary, arguments_, config.root)
   } finally {
-    if (temporaryIgnoreDirectory !== undefined) {
-      await rm(temporaryIgnoreDirectory, { force: true, recursive: true })
+    if (temporaryDirectory !== undefined) {
+      await rm(temporaryDirectory, { force: true, recursive: true })
     }
   }
 }
