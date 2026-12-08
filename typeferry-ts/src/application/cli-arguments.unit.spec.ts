@@ -138,6 +138,12 @@ describe('managed Git hooks and pre-commit CLI arguments', () => {
     expect(parseCliArguments(['hooks', 'install'])).toEqual({
       command: 'hooks',
       action: 'install',
+      force: false,
+    })
+    expect(parseCliArguments(['hooks', 'install', '--force'])).toEqual({
+      command: 'hooks',
+      action: 'install',
+      force: true,
     })
     expect(parseCliArguments(['hooks', 'uninstall'])).toEqual({
       command: 'hooks',
@@ -219,6 +225,9 @@ describe('managed Git hooks and pre-commit CLI arguments', () => {
   it.each([
     ['hooks'],
     ['hooks', 'unknown'],
+    ['hooks', 'install', '--force', '--force'],
+    ['hooks', 'install', '--unknown'],
+    ['hooks', 'uninstall', '--force'],
     ['hooks', 'install', '--extra'],
     ['hooks', 'uninstall', '--extra'],
     ['hooks', 'run'],

@@ -27,6 +27,7 @@ implementation:
 3. Install POSIX shims into `<git-common-dir>/typeferry-hooks` via `git config --local core.hooksPath` without adding `husky` or `.husky/` directories.
 4. Implement staged-file filtering, batched `typeferry format` / `typeferry lint --fix --cache`, index re-staging, and partial-staging backup/patch/rollback directly using Node built-ins and `git` without adding `lint-staged`.
 5. Support `hooks.runner` (such as `['just', 'app']`) natively inside generated hook shims, automatically forwarding `GIT_AUTHOR_*` and `GIT_COMMITTER_*` environment variables when a runner is configured.
+6. Coordinate multiple nested monorepo applications via `<git-common-dir>/typeferry-hooks/registry.json`, dispatching each app in a subshell scoped to changes touching its directory, and preserve pre-existing non-TypeFerry `core.hooksPath` settings unless `--force` is passed.
 
 ## Rejected alternatives
 

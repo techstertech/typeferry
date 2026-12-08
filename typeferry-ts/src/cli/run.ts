@@ -62,7 +62,7 @@ export async function runCli(arguments_: readonly string[]): Promise<void> {
   if (parsed.command === 'hooks') {
     switch (parsed.action) {
       case 'install':
-        await installHooks(config)
+        await installHooks(config, { force: parsed.force })
         break
       case 'uninstall':
         await uninstallHooks(config)

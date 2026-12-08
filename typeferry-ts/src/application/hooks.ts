@@ -34,6 +34,7 @@ export const MANAGED_HOOK_NAMES: readonly ManagedHookName[] = [
 
 const SKIP_HOOKS_ENV_VAR = 'TYPEFERRY_SKIP_HOOKS'
 const TYPEFERRY_HOOKS_DIRNAME = 'typeferry-hooks'
+const REGISTRY_FILENAME = 'registry.json'
 
 interface GitContext {
   readonly topLevelReal: string
@@ -42,10 +43,25 @@ interface GitContext {
   readonly configuredHooksPath: string
 }
 
+export interface HookRegistryEntry {
+  readonly hooks: readonly ManagedHookName[]
+  readonly runner: readonly string[]
+}
+
+export interface HookRegistry {
+  readonly version: 1
+  readonly apps: Readonly<Record<string, HookRegistryEntry>>
+}
+
+export interface InstallHooksOptions {
+  readonly force?: boolean | undefined
+}
+
 export interface InstallHooksResult {
   readonly installed: boolean
   readonly hooksPath?: string | undefined
   readonly hooks: readonly ManagedHookName[]
+  readonly preservedHooksPath?: string | undefined
 }
 
 export interface UninstallHooksResult {
@@ -56,9 +72,14 @@ export interface RunHookOptions extends RunPreCommitOptions {
   readonly hook: ManagedHookName
 }
 
+export interface DispatcherAppTarget {
+  readonly relativeAppDirectory: string
+  readonly runner: readonly string[]
+}
+
 /**
- * Renders an executable POSIX `/bin/sh` Git hook shim that runs TypeFerry's
- * hook runner locally or prefixed through `runner` (such as `just app`).
+ * Renders an executable POSIX `/bin/sh` Git hook shim for a single application
+ * that runs TypeFerry's hook runner locally or prefixed through `runner`.
  */
 export function renderHookShim(
   hookName: ManagedHookName,
@@ -66,6 +87,18 @@ export function renderHookShim(
     readonly runner: readonly string[]
     readonly relativeAppDirectory: string
   },
+): string {
+  return renderHookDispatcherShim(hookName, [options])
+}
+
+/**
+ * Renders an executable POSIX `/bin/sh` dispatcher shim covering one or more
+ * registered applications inside a repository, scoping nested apps to changes
+ * inside their directories.
+ */
+export function renderHookDispatcherShim(
+  hookName: ManagedHookName,
+  apps: readonly DispatcherAppTarget[],
 ): string {
   const lines = [
     '#!/bin/sh',
@@ -78,16 +111,110 @@ export function renderHookShim(
     '',
   ]
 
-  if (
-    options.relativeAppDirectory !== '' &&
-    options.relativeAppDirectory !== '.'
-  ) {
-    lines.push(`cd ${quotePosixShell(options.relativeAppDirectory)}`, '')
+  if (apps.length === 0) {
+    lines.push('exit 0', '')
+    return lines.join('\n')
   }
 
-  if (options.runner.length > 0) {
-    const quotedRunner = options.runner.map(quotePosixShell).join(' ')
+  const singleRootApp =
+    apps.length === 1 &&
+    (apps[0]?.relativeAppDirectory === '.' ||
+      apps[0]?.relativeAppDirectory === '')
+
+  if (singleRootApp && apps[0] !== undefined) {
+    lines.push(...renderAppInvocationLines(hookName, apps[0].runner, false), '')
+    return lines.join('\n')
+  }
+
+  const hasPrePushStdin = hookName === 'pre-push'
+  lines.push('repo_root="$(pwd)"', '')
+
+  if (hasPrePushStdin) {
     lines.push(
+      'pre_push_stdin="$(mktemp "${TMPDIR:-/tmp}/typeferry-pre-push.XXXXXX")"',
+      'trap \'rm -f "$pre_push_stdin"\' EXIT',
+      'cat > "$pre_push_stdin"',
+      '',
+      'typeferry_push_touches_path() {',
+      '  target_path="$1"',
+      '  while IFS=\' \' read -r _local_ref local_oid _remote_ref remote_oid; do',
+      '    case "${local_oid}" in',
+      '      \'\'|*[!0]*) ;;',
+      '      *) continue ;;',
+      '    esac',
+      '    case "${remote_oid}" in',
+      '      *[!0]*)',
+      '        changed="$(git -C "${repo_root}" log -n 1 --format= --name-only "${remote_oid}..${local_oid}" -- "${target_path}")"',
+      '        ;;',
+      '      *)',
+      '        changed="$(git -C "${repo_root}" log -n 1 --format= --name-only "${local_oid}" --not --remotes -- "${target_path}")"',
+      '        ;;',
+      '    esac',
+      '    if [ -n "${changed}" ]; then',
+      '      return 0',
+      '    fi',
+      '  done < "$pre_push_stdin"',
+      '  return 1',
+      '}',
+      '',
+    )
+  }
+
+  for (const app of apps) {
+    const isRoot =
+      app.relativeAppDirectory === '' || app.relativeAppDirectory === '.'
+    const invocation = renderAppInvocationLines(
+      hookName,
+      app.runner,
+      hasPrePushStdin,
+    )
+
+    if (isRoot) {
+      lines.push('(', '  cd "${repo_root}"')
+      lines.push(...invocation.map(line => (line ? `  ${line}` : '')))
+      lines.push(')', '')
+      continue
+    }
+
+    const quotedApp = quotePosixShell(app.relativeAppDirectory)
+    const scopeGuard = renderNestedScopeCondition(hookName, quotedApp)
+    lines.push(
+      `if [ -d "\${repo_root}/"${quotedApp} ] && ${scopeGuard}; then`,
+      '  (',
+      `    cd "\${repo_root}/"${quotedApp}`,
+      ...invocation.map(line => (line ? `    ${line}` : '')),
+      '  )',
+      'fi',
+      '',
+    )
+  }
+
+  return lines.join('\n')
+}
+
+function renderNestedScopeCondition(
+  hookName: ManagedHookName,
+  quotedApp: string,
+): string {
+  if (hookName === 'pre-commit') {
+    return `[ -n "$(git -C "\${repo_root}" diff --cached --name-only -- ${quotedApp})" ]`
+  }
+  if (hookName === 'post-commit') {
+    return `[ -n "$(git -C "\${repo_root}" diff-tree -m --first-parent --no-commit-id --name-only -r --root HEAD -- ${quotedApp})" ]`
+  }
+  return `typeferry_push_touches_path ${quotedApp}`
+}
+
+function renderAppInvocationLines(
+  hookName: ManagedHookName,
+  runner: readonly string[],
+  redirectPrePushStdin: boolean,
+): string[] {
+  const stdinSuffix = redirectPrePushStdin ? ' < "$pre_push_stdin"' : ''
+
+  if (runner.length > 0) {
+    const quotedRunner = runner.map(quotePosixShell).join(' ')
+    return [
       'hook_author_name="${GIT_AUTHOR_NAME:-$(git config user.name 2>/dev/null || true)}"',
       'hook_author_email="${GIT_AUTHOR_EMAIL:-$(git config user.email 2>/dev/null || true)}"',
       'hook_committer_name="${GIT_COMMITTER_NAME:-$(git config user.name 2>/dev/null || true)}"',
@@ -98,28 +225,27 @@ export function renderHookShim(
       'if [ -n "${hook_committer_name}" ]; then set -- "GIT_COMMITTER_NAME=${hook_committer_name}" "$@"; fi',
       'if [ -n "${hook_author_email}" ]; then set -- "GIT_AUTHOR_EMAIL=${hook_author_email}" "$@"; fi',
       'if [ -n "${hook_author_name}" ]; then set -- "GIT_AUTHOR_NAME=${hook_author_name}" "$@"; fi',
-      `exec ${quotedRunner} env "$@"`,
-      '',
-    )
-    return lines.join('\n')
+      `exec ${quotedRunner} env "$@"${stdinSuffix}`,
+    ]
   }
 
-  lines.push(
+  return [
     'if [ -x ./node_modules/.bin/typeferry ]; then',
-    `  exec ./node_modules/.bin/typeferry hooks run ${hookName} -- \${1+"$@"}`,
+    `  exec ./node_modules/.bin/typeferry hooks run ${hookName} -- \${1+"$@"}${stdinSuffix}`,
     'fi',
-    `exec npx --no-install typeferry hooks run ${hookName} -- \${1+"$@"}`,
-    '',
-  )
-  return lines.join('\n')
+    `exec npx --no-install typeferry hooks run ${hookName} -- \${1+"$@"}${stdinSuffix}`,
+  ]
 }
 
 /**
- * Installs TypeFerry-managed Git hook shims and configures `core.hooksPath`
- * for the enclosing Git repository.
+ * Installs or updates TypeFerry-managed Git hook shims and configures
+ * `core.hooksPath` for the enclosing Git repository, coordinating multiple
+ * nested applications via `registry.json` and preserving non-TypeFerry
+ * `core.hooksPath` unless `force` is passed.
  */
 export async function installHooks(
   config: ResolvedApplicationConfig,
+  options: InstallHooksOptions = {},
 ): Promise<InstallHooksResult> {
   if (process.env[SKIP_HOOKS_ENV_VAR] === '1') {
     return { installed: false, hooks: [] }
@@ -130,61 +256,75 @@ export async function installHooks(
     return { installed: false, hooks: [] }
   }
 
-  const enabledHooks = new Set<ManagedHookName>()
+  const currentHooksPath = await readLocalHooksPath(gitContext)
+  const shouldSetHooksPath =
+    currentHooksPath === undefined ||
+    isTypeFerryHooksPath(currentHooksPath, gitContext) ||
+    options.force === true
+
+  const enabledHookSet = new Set<ManagedHookName>()
   if (config.hooks.preCommit.enabled) {
-    enabledHooks.add('pre-commit')
+    enabledHookSet.add('pre-commit')
   }
   if (config.hooks.postCommit.length > 0) {
-    enabledHooks.add('post-commit')
+    enabledHookSet.add('post-commit')
   }
   if (config.hooks.prePush.length > 0) {
-    enabledHooks.add('pre-push')
+    enabledHookSet.add('pre-push')
   }
 
-  if (enabledHooks.size === 0) {
-    await uninstallHooks(config)
+  const enabledHooks = MANAGED_HOOK_NAMES.filter(hook =>
+    enabledHookSet.has(hook),
+  )
+  const relativeAppDirectory = toRelativeAppDirectory(gitContext)
+  const apps = await readPrunedRegistryApps(gitContext)
+
+  if (enabledHooks.length > 0) {
+    apps[relativeAppDirectory] = {
+      hooks: enabledHooks,
+      runner: [...config.hooks.runner],
+    }
+  } else {
+    delete apps[relativeAppDirectory]
+  }
+
+  const sortedApps = sortRegistryApps(apps)
+  if (Object.keys(sortedApps).length === 0) {
+    await cleanupAllTypeFerryHooks(gitContext, currentHooksPath)
     return { installed: false, hooks: [] }
   }
 
   await mkdir(gitContext.hooksDirectory, { recursive: true })
+  await writeRegistryAndShims(gitContext, sortedApps)
 
-  const relativeApp = path.relative(
-    gitContext.topLevelReal,
-    gitContext.appRootReal,
-  )
-  const relativeAppDirectory =
-    relativeApp === '' ? '.' : relativeApp.split(path.sep).join('/')
-
-  for (const hookName of MANAGED_HOOK_NAMES) {
-    const hookFilePath = path.join(gitContext.hooksDirectory, hookName)
-    if (enabledHooks.has(hookName)) {
-      const script = renderHookShim(hookName, {
-        runner: config.hooks.runner,
-        relativeAppDirectory,
-      })
-      await writeFile(hookFilePath, script, 'utf8')
-      await chmod(hookFilePath, 0o755)
-      continue
+  if (shouldSetHooksPath) {
+    await runGitStrict(
+      ['config', '--local', 'core.hooksPath', gitContext.configuredHooksPath],
+      gitContext.topLevelReal,
+    )
+    return {
+      installed: true,
+      hooksPath: gitContext.configuredHooksPath,
+      hooks: enabledHooks,
     }
-
-    await removeTypeFerryManagedFile(hookFilePath)
   }
 
-  await runGitStrict(
-    ['config', '--local', 'core.hooksPath', gitContext.configuredHooksPath],
-    gitContext.topLevelReal,
+  process.stderr.write(
+    `TypeFerry hooks install: updated "${gitContext.configuredHooksPath}" while keeping existing core.hooksPath "${currentHooksPath}". Call "${gitContext.configuredHooksPath}/<hook>" from your existing hook or pass --force to replace core.hooksPath.\n`,
   )
 
   return {
     installed: true,
     hooksPath: gitContext.configuredHooksPath,
-    hooks: MANAGED_HOOK_NAMES.filter(hook => enabledHooks.has(hook)),
+    hooks: enabledHooks,
+    preservedHooksPath: currentHooksPath,
   }
 }
 
 /**
- * Removes TypeFerry-managed Git hooks and unsets `core.hooksPath` when it
- * currently points at TypeFerry's hooks directory.
+ * Removes the current application from TypeFerry's Git hooks registry,
+ * regenerating dispatcher shims for any remaining apps or unsetting
+ * `core.hooksPath` and removing `.git/typeferry-hooks` when none remain.
  */
 export async function uninstallHooks(
   config: ResolvedApplicationConfig,
@@ -194,29 +334,19 @@ export async function uninstallHooks(
     return { uninstalled: false }
   }
 
-  const currentResult = await captureGit(
-    ['config', '--local', '--get', 'core.hooksPath'],
-    gitContext.topLevelReal,
-  )
-  if (currentResult.exitCode === 0) {
-    const currentHooksPath = currentResult.stdout.trim()
-    const resolvedCurrent = path.resolve(
-      gitContext.topLevelReal,
-      currentHooksPath,
-    )
-    if (
-      currentHooksPath === gitContext.configuredHooksPath ||
-      currentHooksPath === gitContext.hooksDirectory ||
-      resolvedCurrent === gitContext.hooksDirectory
-    ) {
-      await runGitStrict(
-        ['config', '--local', '--unset', 'core.hooksPath'],
-        gitContext.topLevelReal,
-      )
-    }
+  const currentHooksPath = await readLocalHooksPath(gitContext)
+  const relativeAppDirectory = toRelativeAppDirectory(gitContext)
+  const apps = await readPrunedRegistryApps(gitContext)
+  delete apps[relativeAppDirectory]
+
+  const sortedApps = sortRegistryApps(apps)
+  if (Object.keys(sortedApps).length === 0) {
+    await cleanupAllTypeFerryHooks(gitContext, currentHooksPath)
+    return { uninstalled: true }
   }
 
-  await rm(gitContext.hooksDirectory, { force: true, recursive: true })
+  await mkdir(gitContext.hooksDirectory, { recursive: true })
+  await writeRegistryAndShims(gitContext, sortedApps)
   return { uninstalled: true }
 }
 
@@ -250,6 +380,169 @@ export async function runHook(
   }
 
   return 0
+}
+
+async function writeRegistryAndShims(
+  gitContext: GitContext,
+  sortedApps: Record<string, HookRegistryEntry>,
+): Promise<void> {
+  const registry: HookRegistry = {
+    version: 1,
+    apps: sortedApps,
+  }
+  await writeFile(
+    path.join(gitContext.hooksDirectory, REGISTRY_FILENAME),
+    `${JSON.stringify(registry, null, 2)}\n`,
+    'utf8',
+  )
+
+  const appEntries = Object.entries(sortedApps)
+  for (const hookName of MANAGED_HOOK_NAMES) {
+    const hookFilePath = path.join(gitContext.hooksDirectory, hookName)
+    const targets: DispatcherAppTarget[] = appEntries
+      .filter(([, entry]) => entry.hooks.includes(hookName))
+      .map(([relativeAppDirectory, entry]) => ({
+        relativeAppDirectory,
+        runner: entry.runner,
+      }))
+
+    if (targets.length > 0) {
+      const script = renderHookDispatcherShim(hookName, targets)
+      await writeFile(hookFilePath, script, 'utf8')
+      await chmod(hookFilePath, 0o755)
+      continue
+    }
+
+    await removeTypeFerryManagedFile(hookFilePath)
+  }
+}
+
+async function cleanupAllTypeFerryHooks(
+  gitContext: GitContext,
+  currentHooksPath: string | undefined,
+): Promise<void> {
+  if (
+    currentHooksPath !== undefined &&
+    isTypeFerryHooksPath(currentHooksPath, gitContext)
+  ) {
+    await runGitStrict(
+      ['config', '--local', '--unset', 'core.hooksPath'],
+      gitContext.topLevelReal,
+    )
+  }
+
+  await rm(gitContext.hooksDirectory, { force: true, recursive: true })
+}
+
+async function readLocalHooksPath(
+  gitContext: GitContext,
+): Promise<string | undefined> {
+  const currentResult = await captureGit(
+    ['config', '--local', '--get', 'core.hooksPath'],
+    gitContext.topLevelReal,
+  )
+  if (currentResult.exitCode !== 0) {
+    return undefined
+  }
+  const value = currentResult.stdout.trim()
+  return value ? value : undefined
+}
+
+function isTypeFerryHooksPath(
+  hooksPathValue: string,
+  gitContext: GitContext,
+): boolean {
+  const resolvedCurrent = path.resolve(gitContext.topLevelReal, hooksPathValue)
+  return (
+    hooksPathValue === gitContext.configuredHooksPath ||
+    hooksPathValue === gitContext.hooksDirectory ||
+    resolvedCurrent === gitContext.hooksDirectory
+  )
+}
+
+async function readPrunedRegistryApps(
+  gitContext: GitContext,
+): Promise<Record<string, HookRegistryEntry>> {
+  const registryPath = path.join(gitContext.hooksDirectory, REGISTRY_FILENAME)
+  if (!existsSync(registryPath)) {
+    return {}
+  }
+
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(await readFile(registryPath, 'utf8'))
+  } catch {
+    return {}
+  }
+
+  if (
+    typeof parsed !== 'object' ||
+    parsed === null ||
+    (parsed as { readonly version?: unknown }).version !== 1
+  ) {
+    return {}
+  }
+
+  const rawApps = (parsed as { readonly apps?: unknown }).apps
+  if (typeof rawApps !== 'object' || rawApps === null || Array.isArray(rawApps)) {
+    return {}
+  }
+
+  const result: Record<string, HookRegistryEntry> = {}
+  for (const [appDirectory, rawEntry] of Object.entries(
+    rawApps as Record<string, unknown>,
+  )) {
+    if (typeof rawEntry !== 'object' || rawEntry === null) {
+      continue
+    }
+    const absoluteDirectory =
+      appDirectory === '.'
+        ? gitContext.topLevelReal
+        : path.resolve(gitContext.topLevelReal, appDirectory)
+    if (!existsSync(absoluteDirectory)) {
+      continue
+    }
+
+    const candidateHooks = (rawEntry as { readonly hooks?: unknown }).hooks
+    const candidateRunner = (rawEntry as { readonly runner?: unknown }).runner
+    if (!Array.isArray(candidateHooks) || !Array.isArray(candidateRunner)) {
+      continue
+    }
+
+    const hooks = candidateHooks.filter((hook): hook is ManagedHookName =>
+      MANAGED_HOOK_NAMES.includes(hook as ManagedHookName),
+    )
+    const runner = candidateRunner.filter(
+      (token): token is string => typeof token === 'string',
+    )
+    if (hooks.length === 0) {
+      continue
+    }
+    result[appDirectory] = { hooks, runner }
+  }
+
+  return result
+}
+
+function sortRegistryApps(
+  apps: Readonly<Record<string, HookRegistryEntry>>,
+): Record<string, HookRegistryEntry> {
+  const sorted: Record<string, HookRegistryEntry> = {}
+  for (const key of Object.keys(apps).sort()) {
+    const entry = apps[key]
+    if (entry !== undefined) {
+      sorted[key] = entry
+    }
+  }
+  return sorted
+}
+
+function toRelativeAppDirectory(gitContext: GitContext): string {
+  const relativeApp = path.relative(
+    gitContext.topLevelReal,
+    gitContext.appRootReal,
+  )
+  return relativeApp === '' ? '.' : relativeApp.split(path.sep).join('/')
 }
 
 async function resolveGitContext(appRoot: string): Promise<GitContext | undefined> {

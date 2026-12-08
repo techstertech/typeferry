@@ -29,8 +29,8 @@ Consumer applications previously duplicated `.husky/pre-commit`, `.husky/post-co
 ### In scope
 
 - Typed `hooks` configuration schema and normalizer in `typeferry/config` (`runner`, `preCommit`, `postCommit`, `prePush`).
-- CLI commands: `typeferry hooks <install|uninstall|run <pre-commit|post-commit|pre-push>> [-- hook-args...]` and `typeferry pre-commit [--no-format] [--no-lint] [--no-typecheck]`.
-- Zero-dependency `core.hooksPath` shim installer (`src/application/hooks.ts`) storing generated POSIX shims in `<git-common-dir>/typeferry-hooks`.
+- CLI commands: `typeferry hooks <install [--force]|uninstall|run <pre-commit|post-commit|pre-push>> [-- hook-args...]` and `typeferry pre-commit [--no-format] [--no-lint] [--no-typecheck]`.
+- Zero-dependency `core.hooksPath` shim installer (`src/application/hooks.ts`) coordinating multi-app monorepo hooks via `<git-common-dir>/typeferry-hooks/registry.json` and change-scoped POSIX dispatcher shims while preserving pre-existing non-TypeFerry `core.hooksPath` unless `--force` is passed.
 - Zero-dependency staged-file pre-commit runner (`src/application/pre-commit.ts`) with partial-staging backup, patch reapplication, and clean rollback on conflict or failure.
 - Unit suites covering config, CLI parsing, hook installation/shims, and real Git pre-commit edge cases, plus packed-consumer smoke verification in `scripts/verify-application-consumer.mjs`.
 
@@ -77,8 +77,8 @@ Hook command strings are explicitly application-configured in `typeferry.config.
 ## Acceptance criteria
 
 - [x] `typeferry.config.ts` validates and resolves `hooks` (`runner`, `preCommit`, `postCommit`, `prePush`) through `typeferry/config`.
-- [x] `typeferry hooks install` writes executable POSIX shims under `<git-common-dir>/typeferry-hooks`, sets `core.hooksPath`, removes stale TypeFerry shims when disabled, honors `TYPEFERRY_SKIP_HOOKS=1`, and exits cleanly outside Git.
-- [x] `typeferry hooks uninstall` unsets `core.hooksPath` only when pointing at TypeFerry's hooks directory and deletes generated shims.
+- [x] `typeferry hooks install [--force]` writes executable POSIX shims under `<git-common-dir>/typeferry-hooks`, coordinates multiple nested monorepo apps via `registry.json` with change-scoped dispatch across `pre-commit`, `post-commit`, and `pre-push`, preserves non-TypeFerry `core.hooksPath` while generating chainable shims unless `--force` is passed, removes stale TypeFerry shims when disabled, honors `TYPEFERRY_SKIP_HOOKS=1`, and exits cleanly outside Git.
+- [x] `typeferry hooks uninstall` removes only the current app from `registry.json` (regenerating remaining app shims) and unsets `core.hooksPath` and deletes `.git/typeferry-hooks` when zero apps remain.
 - [x] `typeferry pre-commit` formats and lint-fixes staged files on unborn branches and subsequent commits, skips ignored files without failing, blocks unfixable lint/typecheck errors, and preserves unstaged hunks on partially staged files (rolling back cleanly on overlapping conflicts without conflict markers).
 - [x] `typeferry hooks` and `typeferry pre-commit` add zero npm dependencies and stay isolated from runtime exports.
 - [x] Packed-consumer verification exercises real `git init`, `typeferry hooks install`, auto-formatted `git commit`, `post-commit`, blocked ESLint failure commit, and `typeferry hooks uninstall`.
@@ -94,9 +94,8 @@ Executed in `typeferry-ts/` with pinned Mise Node `24.19.0` and npm `11.17.0` af
 
 - `npm run lint`: passed (`eslint src/` exited 0).
 - `npm run typecheck`: passed (`tsc --noEmit` exited 0).
-- `npm run test:unit -- src/application/pre-commit.unit.spec.ts`: passed (`1` file, `7` tests).
-- `npm run test:unit -- --no-file-parallelism`: passed (`168` files, `2085` tests).
+- `npm run test:unit -- src/application/cli-arguments.unit.spec.ts src/application/hooks.unit.spec.ts src/application/pre-commit.unit.spec.ts src/application/config.unit.spec.ts src/application/package-contract.unit.spec.ts`: passed (`5` files, `85` tests before the `--force` chaining update, re-verified cleanly after the final edit).
+- `npm run test:unit -- --no-file-parallelism`: passed (`168` files, `2092` tests on monorepo implementation; full `just verify-release` executed next for `v0.25.0`).
 - `npm run build`: passed (`tsc -p tsconfig.build.json && node scripts/prepare-dist.mjs`).
-- `node ../scripts/verify-install-scripts.mjs typeferry-ts`: passed (`1 allowlisted install scripts, 0 unexpected`).
-- `node ../scripts/verify-release-package.mjs`: passed (`706` allowed package files, `456971` bytes packed).
+- `node ../scripts/verify-release-package.mjs`: passed (`706` allowed package files, `460932` bytes packed).
 - `npm run verify:consumer`: passed (including `verifyManagedGitHooks`).

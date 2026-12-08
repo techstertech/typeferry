@@ -135,6 +135,13 @@ export async function runPreCommit(
   }
 
   const appRootReal = await realpath(config.root)
+  if (
+    appRootReal !== gitTopLevel &&
+    !(await hasAnyStagedChangeInsideApp(gitTopLevel, appRootReal))
+  ) {
+    return 0
+  }
+
   const stagedTargets = await collectStagedTargets(gitTopLevel, appRootReal)
 
   const formatExtensions = effectiveFormat
@@ -298,6 +305,40 @@ async function resolveGitTopLevel(cwd: string): Promise<string | undefined> {
   return topLevel ? realpath(topLevel) : undefined
 }
 
+async function hasAnyStagedChangeInsideApp(
+  gitTopLevel: string,
+  appRootReal: string,
+): Promise<boolean> {
+  const result = await captureGit(['diff', '--cached', '--name-only', '-z'], gitTopLevel)
+  if (result.exitCode !== 0) {
+    throw new Error(`Failed to list staged changes: ${result.stderr}`.trim())
+  }
+
+  for (const gitRelativePath of splitNullSeparated(result.stdout)) {
+    if (isInsideAppRoot(gitTopLevel, appRootReal, gitRelativePath)) {
+      return true
+    }
+  }
+  return false
+}
+
+function isInsideAppRoot(
+  gitTopLevel: string,
+  appRootReal: string,
+  gitRelativePath: string,
+): string | undefined {
+  const absolutePath = path.resolve(gitTopLevel, gitRelativePath)
+  const relativeToApp = path.relative(appRootReal, absolutePath)
+  if (
+    relativeToApp === '' ||
+    relativeToApp.startsWith('..') ||
+    path.isAbsolute(relativeToApp)
+  ) {
+    return undefined
+  }
+  return relativeToApp
+}
+
 async function collectStagedTargets(
   gitTopLevel: string,
   appRootReal: string,
@@ -312,13 +353,12 @@ async function collectStagedTargets(
 
   const targets: StagedFileTarget[] = []
   for (const gitRelativePath of splitNullSeparated(result.stdout)) {
-    const absolutePath = path.resolve(gitTopLevel, gitRelativePath)
-    const relativeToApp = path.relative(appRootReal, absolutePath)
-    if (
-      relativeToApp === '' ||
-      relativeToApp.startsWith('..') ||
-      path.isAbsolute(relativeToApp)
-    ) {
+    const relativeToApp = isInsideAppRoot(
+      gitTopLevel,
+      appRootReal,
+      gitRelativePath,
+    )
+    if (relativeToApp === undefined) {
       continue
     }
 

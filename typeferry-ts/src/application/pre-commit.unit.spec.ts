@@ -392,4 +392,85 @@ describe('typeferry pre-commit runner', () => {
     expect(await runPreCommit(disabledConfig)).toBe(0)
     expect(existsSync(path.join(root, '.custom-cmd'))).toBe(false)
   })
+
+  it('scopes pre-commit checks in nested monorepo apps to staged changes inside that app', async () => {
+    const repoRoot = await mkdtemp(
+      path.join(os.tmpdir(), 'typeferry-pre-commit-monorepo-'),
+    )
+    temporaryRoots.push(repoRoot)
+
+    await runGit(['init'], repoRoot)
+    await runGit(['config', 'user.name', 'TypeFerry Test'], repoRoot)
+    await runGit(['config', 'user.email', 'test@typeferry.invalid'], repoRoot)
+
+    const alphaRoot = path.join(repoRoot, 'apps/alpha')
+    const betaRoot = path.join(repoRoot, 'apps/beta')
+    await mkdir(path.join(alphaRoot, 'client'), { recursive: true })
+    await mkdir(path.join(betaRoot, 'client'), { recursive: true })
+    await writeFile(
+      path.join(alphaRoot, 'package.json'),
+      JSON.stringify({ name: 'alpha', private: true, type: 'module' }),
+    )
+    await writeFile(
+      path.join(betaRoot, 'package.json'),
+      JSON.stringify({ name: 'beta', private: true, type: 'module' }),
+    )
+    await writeFile(path.join(repoRoot, 'README.md'), '# monorepo\n')
+    await writeFile(
+      path.join(alphaRoot, 'client/obsolete.ts'),
+      'export const old = 1\n',
+    )
+    await runGit(['add', '-A'], repoRoot)
+    await runGit(['commit', '-m', 'base'], repoRoot)
+
+    const alphaConfig = resolveApplicationConfig(alphaRoot, {
+      hooks: {
+        preCommit: {
+          typecheck: [
+            process.execPath,
+            '-e',
+            "require('node:fs').writeFileSync('.alpha-typecheck', 'yes')",
+          ],
+          commands: [
+            [
+              process.execPath,
+              '-e',
+              "require('node:fs').writeFileSync('.alpha-cmd', 'yes')",
+            ],
+          ],
+        },
+      },
+    })
+
+    // Unrelated root or sibling app changes skip nested app typecheck & commands.
+    await writeFile(path.join(betaRoot, 'client/other.ts'), 'export const b = 1;\n')
+    await writeFile(path.join(repoRoot, 'README.md'), '# updated\n')
+    await runGit(['add', 'apps/beta/client/other.ts', 'README.md'], repoRoot)
+
+    expect(await runPreCommit(alphaConfig)).toBe(0)
+    expect(existsSync(path.join(alphaRoot, '.alpha-typecheck'))).toBe(false)
+    expect(existsSync(path.join(alphaRoot, '.alpha-cmd'))).toBe(false)
+
+    // Staged deletion inside apps/alpha still counts as a change to apps/alpha.
+    await runGit(['rm', 'apps/alpha/client/obsolete.ts'], repoRoot)
+    expect(await runPreCommit(alphaConfig)).toBe(0)
+    expect(existsSync(path.join(alphaRoot, '.alpha-typecheck'))).toBe(true)
+    expect(existsSync(path.join(alphaRoot, '.alpha-cmd'))).toBe(true)
+
+    // Staged file in apps/alpha formats/re-stages only apps/alpha while leaving apps/beta untouched.
+    await rm(path.join(alphaRoot, '.alpha-typecheck'), { force: true })
+    await rm(path.join(alphaRoot, '.alpha-cmd'), { force: true })
+    await mkdir(path.join(alphaRoot, 'client'), { recursive: true })
+    await writeFile(path.join(alphaRoot, 'client/a.ts'), 'export const a = 1;\n')
+    await runGit(['add', 'apps/alpha/client/a.ts'], repoRoot)
+
+    expect(await runPreCommit(alphaConfig)).toBe(0)
+    expect(await runGit(['show', ':apps/alpha/client/a.ts'], repoRoot)).toBe(
+      'export const a = 1\n',
+    )
+    expect(await runGit(['show', ':apps/beta/client/other.ts'], repoRoot)).toBe(
+      'export const b = 1;\n',
+    )
+    expect(existsSync(path.join(alphaRoot, '.alpha-typecheck'))).toBe(true)
+  })
 })

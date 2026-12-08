@@ -30,7 +30,12 @@ export type CliArguments =
     }
   | {
       readonly command: 'hooks'
-      readonly action: 'install' | 'uninstall'
+      readonly action: 'install'
+      readonly force: boolean
+    }
+  | {
+      readonly command: 'hooks'
+      readonly action: 'uninstall'
     }
   | {
       readonly command: 'hooks'
@@ -68,7 +73,7 @@ const MANAGED_HOOKS = new Set<ManagedHookName>([
 ])
 
 export const CLI_USAGE =
-  'Usage: typeferry <develop [-- server-args...]|build [--target ios]|native <add|sync|open|devices|doctor|run|logs|screenshot> ios [--device name-or-UDID] [--json] [--output path] [--headless]|lint [--fix] [--cache] [-- eslint-args...]|format [--check] [-- prettier-args...]|hooks <install|uninstall|run <pre-commit|post-commit|pre-push>> [-- hook-args...]|pre-commit [--no-format] [--no-lint] [--no-typecheck]|test [unit|integration|browser] [--watch] [-- vitest-args...]>'
+  'Usage: typeferry <develop [-- server-args...]|build [--target ios]|native <add|sync|open|devices|doctor|run|logs|screenshot> ios [--device name-or-UDID] [--json] [--output path] [--headless]|lint [--fix] [--cache] [-- eslint-args...]|format [--check] [-- prettier-args...]|hooks <install [--force]|uninstall|run <pre-commit|post-commit|pre-push>> [-- hook-args...]|pre-commit [--no-format] [--no-lint] [--no-typecheck]|test [unit|integration|browser] [--watch] [-- vitest-args...]>'
 
 export function parseCliArguments(arguments_: readonly string[]): CliArguments {
   const [command, ...rest] = arguments_
@@ -169,7 +174,22 @@ function parseFormatArguments(arguments_: readonly string[]): CliArguments {
 function parseHooksArguments(arguments_: readonly string[]): CliArguments {
   const [action, ...rest] = arguments_
 
-  if (action === 'install' || action === 'uninstall') {
+  if (action === 'install') {
+    let force = false
+    for (const argument of rest) {
+      if (argument === '--force') {
+        if (force) {
+          throw new Error(`Duplicate hook option: --force. ${CLI_USAGE}`)
+        }
+        force = true
+        continue
+      }
+      throw new Error(`Unexpected arguments for hooks install. ${CLI_USAGE}`)
+    }
+    return { command: 'hooks', action, force }
+  }
+
+  if (action === 'uninstall') {
     if (rest.length > 0) {
       throw new Error(`Unexpected arguments for hooks ${action}. ${CLI_USAGE}`)
     }

@@ -257,7 +257,7 @@ TypeFerry manages `pre-commit`, `post-commit`, and `pre-push` Git hooks without
 requiring `husky`, `lint-staged`, or a `.husky/` directory:
 
 ```sh
-typeferry hooks install
+typeferry hooks install [--force]
 typeferry hooks uninstall
 typeferry pre-commit
 typeferry pre-commit --no-format --no-lint --no-typecheck
@@ -296,6 +296,14 @@ When `hooks.runner` is set, the installed POSIX shim automatically forwards
 `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, and
 `GIT_COMMITTER_EMAIL` through `env` so nested containers preserve commit
 identity.
+
+In monorepos with nested applications (for example under `apps/`), each
+installed application registers in `<git-common-dir>/typeferry-hooks/registry.json`
+and runs in a change-scoped subshell when staged changes, commits, or pushed
+commits touch that application directory. `typeferry hooks install` preserves any
+pre-existing non-TypeFerry `core.hooksPath` while still updating
+`<git-common-dir>/typeferry-hooks` so existing repo hooks can chain to it (or
+pass `--force` to replace `core.hooksPath`).
 
 ## Optional configuration
 
