@@ -21,7 +21,7 @@ mise exec -- npm ci
 ```
 
 The template installs the verified `typeferry` release tarball from GitHub Releases. Its lockfile
-pins the `v0.21.0` release archive (`typeferry-0.21.0.tgz`) and its integrity digest.
+pins the `v0.24.0` release archive (`typeferry-0.24.0.tgz`) and its integrity digest.
 
 ## 2. Start MongoDB
 

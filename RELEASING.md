@@ -6,7 +6,7 @@ The TypeScript implementation (`typeferry-ts/`) is marked `"private": true` to p
 
 | Implementation | Distribution identity | Version | Status |
 |---|---|---|---|
-| TypeScript | [`techstertech/typeferry` GitHub Releases](https://github.com/techstertech/typeferry/releases) (`typeferry-<version>.tgz`) | `0.23.0` | Published at [`v0.23.0`](https://github.com/techstertech/typeferry/releases/tag/v0.23.0); npm publication retired |
+| TypeScript | [`techstertech/typeferry` GitHub Releases](https://github.com/techstertech/typeferry/releases) (`typeferry-<version>.tgz`) | `0.24.0` | Published at [`v0.24.0`](https://github.com/techstertech/typeferry/releases/tag/v0.24.0); npm publication retired |
 | Python | `typeferry-py` | `0.2.0` | Temporary identity; publication disabled |
 | Go | `github.com/leonardoventurini/typeferry/typeferry-go` | Untagged | Approved API; local and remote parity passed; no release tag |
 
@@ -40,6 +40,17 @@ adapter dependencies. MongoDB live views, a Go client and extra OAuth providers
 are outside the accepted shared server scope.
 
 ## TypeScript release
+
+### `v0.24.0` GitHub Release
+
+`v0.24.0` adds TypeFerry-managed Git hooks (`typeferry hooks`, `typeferry pre-commit`, and declarative `hooks` configuration in `typeferry.config.ts` with zero external dependencies), replaces AGPL-3.0 `ua-parser-js` with a zero-dependency user-agent parser in `device-info.ts`, adds `.github/CODEOWNERS`, synchronizes default Prettier ignores with `ios/**/output`, and guards CLI info-only flags alongside signed SLSA build provenance and SPDX SBOM attestations via [GitHub Release `v0.24.0`](https://github.com/techstertech/typeferry/releases/tag/v0.24.0) on tag commit `fa75282` (workflow run `47959881229`).
+
+- Tarball URL: `https://github.com/techstertech/typeferry/releases/download/v0.24.0/typeferry-0.24.0.tgz`
+- Size: `457,253` bytes
+- SHA-256: `b47a89ddc70fbd9415e4e5133774398d6c879793072a3b3fead96fbee96b5106`
+- Provenance bundle URL: `https://github.com/techstertech/typeferry/releases/download/v0.24.0/typeferry-0.24.0.tgz.intoto.jsonl`
+- SBOM URL: `https://github.com/techstertech/typeferry/releases/download/v0.24.0/typeferry-0.24.0.tgz.spdx.json`
+- Attestations: `gh attestation verify` passed for both `https://slsa.dev/provenance/v1` (online and offline `--bundle`) and `https://spdx.dev/Document`.
 
 ### `v0.23.0` GitHub Release
 
