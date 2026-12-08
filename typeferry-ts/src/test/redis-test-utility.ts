@@ -1,36 +1,43 @@
-import type { RedisClientOptions } from 'redis'
-import { createClient } from 'redis'
 import { afterAll, beforeAll } from 'vitest'
 
-import { normalizeRedisUrl } from '../server/transports/redis-transport'
+import {
+  createResp2RedisClient,
+  normalizeRedisUrl,
+  type Resp2ClientOptions,
+  type Resp2RedisClient,
+} from '../server/transports/redis-transport'
 
 export class RedisTestUtility {
-  pub: ReturnType<typeof createClient> | undefined
-  sub: ReturnType<typeof createClient> | undefined
+  pub: Resp2RedisClient | undefined
+  sub: Resp2RedisClient | undefined
 
-  constructor(options?: RedisClientOptions) {
+  constructor(options?: Resp2ClientOptions) {
     this.connect(options).catch(console.error)
   }
 
-  async connect(options?: RedisClientOptions): Promise<void> {
-    const defaultOptions: RedisClientOptions = {
+  async connect(options?: Resp2ClientOptions): Promise<void> {
+    const defaultOptions: Resp2ClientOptions = {
       url: normalizeRedisUrl(
         process.env.REDIS_URL ?? 'redis://localhost:6379',
       ),
     }
 
     beforeAll(async () => {
-      const mergedOptions: RedisClientOptions = {
+      const mergedOptions: Resp2ClientOptions = {
         ...defaultOptions,
         ...options,
       }
 
       if (typeof mergedOptions.url === 'string') {
-        mergedOptions.url = normalizeRedisUrl(mergedOptions.url)
+        this.pub = createResp2RedisClient({
+          ...mergedOptions,
+          url: normalizeRedisUrl(mergedOptions.url),
+        })
+      } else {
+        this.pub = createResp2RedisClient(mergedOptions)
       }
 
-      this.pub = createClient(mergedOptions)
-      this.sub = createClient(mergedOptions)
+      this.sub = this.pub.duplicate()
 
       await this.pub.connect()
       await this.sub.connect()

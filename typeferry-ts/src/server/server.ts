@@ -2,7 +2,6 @@ import * as assert from 'assert'
 import type { RequestListener } from 'node:http'
 
 import type { Hono } from 'hono'
-import type { RedisClientOptions } from 'redis'
 import type { z } from 'zod'
 
 import type { MethodParams as MethodParameters, ServerMethods } from '../utils'

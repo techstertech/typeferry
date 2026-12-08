@@ -11,12 +11,12 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
-import { createClient as createRedisClient } from 'redis'
 import WebSocket from 'ws'
 
 import { EJSON } from '../../ejson'
 import {
   buildRedisEnvelope,
+  createResp2RedisClient as createRedisClient,
   normalizeRedisUrl,
 } from '../../server/transports/redis-transport'
 import { Presentation, RedisListeners, TYPEFERRY_WS_PATH } from '../../utils'

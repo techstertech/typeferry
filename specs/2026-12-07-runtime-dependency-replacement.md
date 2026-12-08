@@ -9,7 +9,7 @@ decision: decisions/2026-12-07-internal-rate-limiter-and-resp2-redis-client.md
 supersedes:
 superseded-by:
 implementation:
-  commits: [eefd3c9, faecbec, 5c4b398, 075feb3, 4db59d9, ccd6317]
+  commits: [eefd3c9, faecbec, 5c4b398, 075feb3, 4db59d9, ccd6317, 06dcda0]
   pull-request:
 ---
 
@@ -250,7 +250,7 @@ This work touches **authentication, cryptography, network parsing, and subproces
 - [x] **Wave 2**: Replace `@babel/plugin-proposal-decorators`, `@rollup/plugin-babel`, direct `@babel/core`, `tree-kill`, and `jiti` in `typeferry-ts`; verify decorator, config (`@/` alias), and dev-shutdown tests plus packed consumer.
 - [x] **Wave 3**: Replace `use-debounce` and `fast-deep-equal` in `typeferry-ts`; verify unit + Chromium suites and confirm zero third-party imports in the browser bundle.
 - [x] **Wave 4**: Replace `limiter` with internal `TokenBucketRateLimiter`; verify WebSocket rate-limit unit and integration tests.
-- [ ] **Wave 5**: Implement internal `Resp2RedisClient` and migrate `RedisTransport`, `Server`, `RedisTestUtility`, and conformance `wire-driver`; verify chunk-framing unit tests, live Redis integration, and cross-language conformance fixtures.
+- [x] **Wave 5**: Implement internal `Resp2RedisClient` and migrate `RedisTransport`, `Server`, `RedisTestUtility`, and conformance `wire-driver`; verify chunk-framing unit tests, live Redis integration, and cross-language conformance fixtures.
 - [ ] **Wave 6**: Replace `ua-parser` and `pyjwt` in `typeferry-py` with stdlib implementations; remove mypy overrides, regenerate `requirements-ci.txt`, and verify `pytest`, `ruff`, and `mypy`.
 - [ ] Run full repository verification gates, measure final lockfile and bundle deltas, update `Verification results` below, and transition spec status to `shipped`.
 
@@ -292,4 +292,9 @@ This work touches **authentication, cryptography, network parsing, and subproces
 - **Decision & Lockfile**: Recorded [2026-12-07-internal-rate-limiter-and-resp2-redis-client.md](../decisions/2026-12-07-internal-rate-limiter-and-resp2-redis-client.md). `npm uninstall limiter` removed `limiter` and `just-performance` (524 -> 522; runtime graph 353 -> 351) with zero retained version or integrity changes.
 - **TypeScript verification**: `npm run lint` (0 errors), `npm run typecheck` (0 errors), and targeted unit suite (`token-bucket.unit.spec.ts`, `client-node.unit.spec.ts`, `ws-shared.unit.spec.ts`, `auth.unit.spec.ts`: 4 files, 133 tests passed).
 
-- **Remaining waves**: Waves 5–6 are not yet executed (`status: in-progress`).
+### Wave 5 (`redis` -> internal `Resp2RedisClient`)
+
+- **Lockfile & bundle**: `npm uninstall redis` removed all 10 `redis` packages (`redis`, `@redis/*`, `cluster-key-slot`, `generic-pool`, `yallist`; lockfile 522 -> 512; runtime graph 351 -> 341) with zero retained version or integrity changes. Server + auth + OAuth `esbuild` bundle dropped from 783.5 KB min / 221.9 KB gz to **188.4 KB min (192,923 B) / 60.5 KB gz (61,980 B)** (-595.1 KB min / -76.0%, -161.3 KB gz / -72.7%), leaving only `@hono/node-server`, `hono`, and `ws` in server third-party inputs.
+- **TypeScript verification**: `npm ci --no-audit --no-fund`, `npm audit --audit-level=low`, `just audit-npm-dependencies` (0 vulnerabilities in `typeferry-ts` and `template`), `npm run lint`, `npm run typecheck`, `npm run test:unit` (174 files, 2,151 tests including 7 in `resp2-client.unit.spec.ts`), `../scripts/run-with-mongodb.sh ../scripts/run-with-redis.sh ... npm run test:integration` (18 files, 125 tests including `redis.integration.spec.ts` and `workos.integration.spec.ts`), `npm run test:browser` (5 files, 25 Chromium tests), `npm run build` (zero `limiter` or `redis` imports in `dist/`), `npm run verify:consumer` (251 consumer packages installed), and `node ../scripts/verify-release-package.mjs` (721 allowed files, 480,904 bytes packed) all passed.
+
+- **Remaining waves**: Wave 6 is not yet executed (`status: in-progress`).

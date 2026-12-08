@@ -17,9 +17,13 @@ const { createClientMock } = vi.hoisted(() => ({
   })),
 }))
 
-vi.mock('redis', () => ({
-  createClient: createClientMock,
-}))
+vi.mock('./resp2-client', async importOriginal => {
+  const actual = await importOriginal<typeof import('./resp2-client')>()
+  return {
+    ...actual,
+    createResp2RedisClient: createClientMock,
+  }
+})
 
 import { NO_CHANNEL, Presentation } from '../../utils'
 import { Server } from '../server'

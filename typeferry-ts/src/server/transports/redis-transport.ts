@@ -1,6 +1,4 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import type { RedisClientOptions } from 'redis'
-import { createClient } from 'redis'
 
 import {
   NO_CHANNEL,
@@ -9,6 +7,25 @@ import {
   ServerEvents,
 } from '../../utils'
 import type { Server } from '../server'
+import {
+  createResp2RedisClient,
+  normalizeRedisUrl,
+  type Resp2ClientOptions,
+  type Resp2PubSubListener,
+  type Resp2RedisClient,
+  Resp2ServerError,
+  type Resp2SocketOptions,
+} from './resp2-client'
+
+export {
+  createResp2RedisClient,
+  normalizeRedisUrl,
+  Resp2ServerError,
+  type Resp2ClientOptions,
+  type Resp2PubSubListener,
+  type Resp2RedisClient,
+  type Resp2SocketOptions,
+}
 
 export type RedisMessage = {
   event: string
@@ -18,7 +35,7 @@ export type RedisMessage = {
   sig?: string
 }
 
-export type RedisTransportOptions = RedisClientOptions & {
+export type RedisTransportOptions = Resp2ClientOptions & {
   /** Optional shared secret used to sign and verify cluster Redis envelopes. */
   signingSecret?: string
 }
@@ -28,39 +45,8 @@ export const RedisKey = {
 }
 
 const DEFAULT_REDIS_URL = 'redis://localhost:6379'
-const REDIS_SCHEME_PREFIX = 'redis://'
-const REDISS_SCHEME_PREFIX = 'rediss://'
-const VALKEY_SCHEME_LENGTH = 'valkey://'.length
-const VALKEYS_SCHEME_LENGTH = 'valkeys://'.length
 
-// Non-Unicode `/i` in ECMAScript folds only ASCII `A-Z` <-> `a-z`, preventing
-// non-ASCII characters such as Unicode Kelvin sign (`U+212A`) from matching.
-const VALKEY_SCHEME_PATTERN = /^valkey:\/\//i
-const VALKEYS_SCHEME_PATTERN = /^valkeys:\/\//i
-
-/**
- * Normalizes Valkey connection URL schemes (`valkey://` and `valkeys://`) to
- * the `redis://` and `rediss://` schemes expected by Redis client parsers
- * (`PROTOCOL.md` section 2.3).
- *
- * Matches only an ASCII case-insensitive prefix at index `0` and preserves
- * credentials, IPv6 host literals, ports, database paths, query parameters,
- * and fragments byte-for-byte. Leaves unrecognized or malformed inputs
- * unmodified so `createClient` still fails closed.
- */
-export function normalizeRedisUrl(url: string): string {
-  if (VALKEYS_SCHEME_PATTERN.test(url)) {
-    return `${REDISS_SCHEME_PREFIX}${url.slice(VALKEYS_SCHEME_LENGTH)}`
-  }
-
-  if (VALKEY_SCHEME_PATTERN.test(url)) {
-    return `${REDIS_SCHEME_PREFIX}${url.slice(VALKEY_SCHEME_LENGTH)}`
-  }
-
-  return url
-}
-
-function normalizeClientOptions(options: RedisClientOptions): RedisClientOptions {
+function normalizeClientOptions(options: Resp2ClientOptions): Resp2ClientOptions {
   if (typeof options.url !== 'string') {
     return { ...options }
   }
@@ -217,14 +203,14 @@ export function parseRedisEnvelope(
  * This is mainly used to propagate events to other instances when running node in a cluster.
  */
 export class RedisTransport {
-  opts: RedisClientOptions
-  pub: ReturnType<typeof createClient> | undefined
-  sub: ReturnType<typeof createClient> | undefined
+  opts: Resp2ClientOptions
+  pub: Resp2RedisClient | undefined
+  sub: Resp2RedisClient | undefined
   private readonly signingSecret: string | undefined
 
   server: Server
 
-  static defaultRedisOpts: RedisClientOptions = {
+  static defaultRedisOpts: Resp2ClientOptions = {
     url: normalizeRedisUrl(process.env.REDIS_URL ?? DEFAULT_REDIS_URL),
   }
 
@@ -246,7 +232,7 @@ export class RedisTransport {
   }
 
   private async connect() {
-    this.pub = createClient(
+    this.pub = createResp2RedisClient(
       normalizeClientOptions({
         ...RedisTransport.defaultRedisOpts,
         ...this.opts,
@@ -316,13 +302,13 @@ export class RedisTransport {
   }
 
   async close() {
-    if (this.pub) {
+    if (this.pub?.isOpen) {
       await this.pub.del(`typeferry:clients:${this.server.uuid}`)
       await this.pub.sRem(`typeferry:servers`, this.server.uuid)
     }
 
-    if (this.pub?.isOpen) await this.pub.quit()
-    if (this.sub?.isOpen) await this.sub.quit()
+    await this.pub?.quit()
+    await this.sub?.quit()
 
     this.pub = undefined
     this.sub = undefined
