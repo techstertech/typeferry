@@ -51,6 +51,7 @@ async function startFakeResp2Server(): Promise<{
   const subscribers = new Map<string, Set<net.Socket>>()
 
   const server = net.createServer(socket => {
+    socket.setNoDelay(true)
     sockets.add(socket)
     const parser = new Resp2Parser()
 
@@ -268,10 +269,14 @@ describe('createResp2RedisClient', () => {
       })
 
       expect(await pub.publish('typeferry:events', '{"ok":true}')).toBe(1)
-      await new Promise(resolve => setTimeout(resolve, 25))
-      expect(received).toEqual([
-        { message: '{"ok":true}', channel: 'typeferry:events' },
-      ])
+      await vi.waitFor(
+        () => {
+          expect(received).toEqual([
+            { message: '{"ok":true}', channel: 'typeferry:events' },
+          ])
+        },
+        { timeout: 2_000 },
+      )
 
       expect(await pub.del(['k1', 'k2'])).toBe(1)
       expect(await pub.sRem('set', 'm')).toBe(1)
@@ -287,8 +292,12 @@ describe('createResp2RedisClient', () => {
 
       const subMessages: string[] = []
       await pub.subscribe('room', msg => subMessages.push(msg))
-      await new Promise(resolve => setTimeout(resolve, 20))
-      expect(subMessages).toEqual(['hello-sub'])
+      await vi.waitFor(
+        () => {
+          expect(subMessages).toEqual(['hello-sub'])
+        },
+        { timeout: 2_000 },
+      )
       await pub.unsubscribe('room')
 
       expect(fake.commands).toContainEqual(['AUTH', 'alice', 's@cret'])
@@ -441,8 +450,12 @@ describe('createResp2RedisClient', () => {
     })
     const connectAttempt = racingClient.connect()
     await Promise.allSettled([connectAttempt, racingClient.quit()])
-    await new Promise(resolve => setTimeout(resolve, 20))
     expect(racingClient.isOpen).toBe(false)
-    expect(fake.sockets.size).toBe(0)
+    await vi.waitFor(
+      () => {
+        expect(fake.sockets.size).toBe(0)
+      },
+      { timeout: 2_000 },
+    )
   })
 })
