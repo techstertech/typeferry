@@ -123,6 +123,8 @@ def test_jwt_algorithms_and_hardening() -> None:
     flipped_sig = ("b" if s[0] == "a" else "a") + s[1:]
     assert verify_access_token(f"{h}.{p}.{flipped_sig}", hs256_cfg) is None
     assert verify_access_token(f"{h}.{p}.{s}=", hs256_cfg) is None
+    assert verify_access_token(f"{valid_tok}\n", hs256_cfg) is None
+    assert decode_token(f"{valid_tok}\n") is None
 
     # nbf enforcement & max_age enforcement with future exp.
     def _sign_raw(claims: dict[str, Any]) -> str:

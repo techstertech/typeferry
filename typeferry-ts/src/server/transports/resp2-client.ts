@@ -416,6 +416,7 @@ class SocketResp2RedisClient implements Resp2RedisClient {
   private readonly pendingPubSubAcks: PendingPubSubAck[] = []
   private readonly patternListeners = new Map<string, Set<Resp2PubSubListener>>()
   private readonly channelListeners = new Map<string, Set<Resp2PubSubListener>>()
+  private connectPromise: Promise<void> | undefined
   private open = false
   private closed = false
 
@@ -434,16 +435,35 @@ class SocketResp2RedisClient implements Resp2RedisClient {
     })
   }
 
-  async connect(): Promise<void> {
+  connect(): Promise<void> {
     if (this.open) {
-      return
+      return Promise.resolve()
+    }
+    if (this.connectPromise) {
+      return this.connectPromise
     }
 
+    const promise = this.connectInternal().finally(() => {
+      if (this.connectPromise === promise) {
+        this.connectPromise = undefined
+      }
+    })
+    this.connectPromise = promise
+    return promise
+  }
+
+  private async connectInternal(): Promise<void> {
     const config = resolveConnectionConfig(this.options)
     this.closed = false
     this.parser.reset()
 
     const socket = await this.openSocket(config)
+    if (this.closed) {
+      socket.on('error', () => undefined)
+      socket.destroy()
+      throw new Error('Redis connection closed during initialization')
+    }
+
     this.socket = socket
 
     socket.on('data', (chunk: Buffer) => {
@@ -645,18 +665,25 @@ class SocketResp2RedisClient implements Resp2RedisClient {
           timer = undefined
         }
         socket.removeListener('error', onError)
+        socket.removeListener('close', onClose)
       }
 
       const fail = (socket: net.Socket | tls.TLSSocket, error: Error): void => {
         if (settled) return
         settled = true
         cleanup(socket)
+        // Guard against late async stream errors after synchronous destroy().
+        socket.on('error', () => undefined)
         socket.destroy()
         reject(error)
       }
 
       const onError = (error: Error): void => {
         fail(socket, error)
+      }
+
+      const onClose = (): void => {
+        fail(socket, new Error('Redis socket closed before connecting'))
       }
 
       const onConnected = (): void => {
@@ -683,6 +710,7 @@ class SocketResp2RedisClient implements Resp2RedisClient {
 
       socket.setNoDelay(true)
       socket.once('error', onError)
+      socket.once('close', onClose)
 
       timer = setTimeout(() => {
         fail(
@@ -776,7 +804,11 @@ class SocketResp2RedisClient implements Resp2RedisClient {
     if (Array.isArray(frame) && frame.length >= 3 && typeof frame[0] === 'string') {
       const kind = frame[0].toLowerCase()
 
-      if (kind === 'pmessage' && frame.length >= 4) {
+      if (
+        kind === 'pmessage' &&
+        frame.length >= 4 &&
+        this.patternListeners.size > 0
+      ) {
         this.emitPubSubMessage(
           this.patternListeners,
           String(frame[1]),
@@ -786,7 +818,7 @@ class SocketResp2RedisClient implements Resp2RedisClient {
         return
       }
 
-      if (kind === 'message') {
+      if (kind === 'message' && this.channelListeners.size > 0) {
         this.emitPubSubMessage(
           this.channelListeners,
           String(frame[1]),

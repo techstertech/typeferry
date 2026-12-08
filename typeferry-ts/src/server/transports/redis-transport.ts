@@ -207,6 +207,7 @@ export class RedisTransport {
   pub: Resp2RedisClient | undefined
   sub: Resp2RedisClient | undefined
   private readonly signingSecret: string | undefined
+  private closed = false
 
   server: Server
 
@@ -243,12 +244,24 @@ export class RedisTransport {
     const publisher = this.pub
     const subscriber = this.sub
 
+    const cleanupIfClosed = async (): Promise<boolean> => {
+      if (!this.closed && this.pub === publisher && this.sub === subscriber) {
+        return false
+      }
+      await Promise.allSettled([publisher.quit(), subscriber.quit()])
+      return true
+    }
+
     await publisher.connect()
+    if (await cleanupIfClosed()) return
+
     await subscriber.connect()
+    if (await cleanupIfClosed()) return
 
     await subscriber.pSubscribe(RedisListeners.EVENTS, (redisMessage: string) => {
       this.handleIncomingMessage(redisMessage)
     })
+    if (await cleanupIfClosed()) return
 
     this.server.emit(ServerEvents.REDIS_CONNECT)
   }
@@ -302,6 +315,7 @@ export class RedisTransport {
   }
 
   async close() {
+    this.closed = true
     if (this.pub?.isOpen) {
       await this.pub.del(`typeferry:clients:${this.server.uuid}`)
       await this.pub.sRem(`typeferry:servers`, this.server.uuid)

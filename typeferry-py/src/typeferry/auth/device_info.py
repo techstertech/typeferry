@@ -11,25 +11,25 @@ _MAX_USER_AGENT_LENGTH = 512
 
 _SMART_DEVICE_PATTERN = re.compile(
     r"\b(?:SMART-TV|SmartTV|Tizen|Web0S|PlayStation|Xbox|Nintendo)\b",
-    re.IGNORECASE,
+    re.IGNORECASE | re.ASCII,
 )
-_TIZEN_PATTERN = re.compile(r"\bTizen (\d[\d.]*)")
-_IOS_PHONE_DEVICE_PATTERN = re.compile(r"\b(?:iPhone|iPod)\b")
-_IOS_TABLET_DEVICE_PATTERN = re.compile(r"\biPad\b")
-_IOS_OS_VERSION_PATTERN = re.compile(r"\bOS (\d[\d_]*)")
-_WINDOWS_PHONE_PATTERN = re.compile(r"\bWindows Phone(?: (\d[\d.]*))?")
-_ANDROID_PATTERN = re.compile(r"\bAndroid (\d[\d.]*)")
-_WINDOWS_NT_PATTERN = re.compile(r"\bWindows NT (\d[\d.]*)")
-_WINDOWS_PATTERN = re.compile(r"\bWindows\b")
-_MACOS_PATTERN = re.compile(r"\bMac OS X (\d[\d_]*)")
-_LINUX_PATTERN = re.compile(r"\bLinux\b")
+_TIZEN_PATTERN = re.compile(r"\bTizen (\d[\d.]*)", re.ASCII)
+_IOS_PHONE_DEVICE_PATTERN = re.compile(r"\b(?:iPhone|iPod)\b", re.ASCII)
+_IOS_TABLET_DEVICE_PATTERN = re.compile(r"\biPad\b", re.ASCII)
+_IOS_OS_VERSION_PATTERN = re.compile(r"\bOS (\d[\d_]*)", re.ASCII)
+_WINDOWS_PHONE_PATTERN = re.compile(r"\bWindows Phone(?: (\d[\d.]*))?", re.ASCII)
+_ANDROID_PATTERN = re.compile(r"\bAndroid (\d[\d.]*)", re.ASCII)
+_WINDOWS_NT_PATTERN = re.compile(r"\bWindows NT (\d[\d.]*)", re.ASCII)
+_WINDOWS_PATTERN = re.compile(r"\bWindows\b", re.ASCII)
+_MACOS_PATTERN = re.compile(r"\bMac OS X (\d[\d_]*)", re.ASCII)
+_LINUX_PATTERN = re.compile(r"\bLinux\b", re.ASCII)
 
-_EDGE_PATTERN = re.compile(r"\bEdg(?:A|iOS)?/(\d[\d.]*)")
-_OPERA_PATTERN = re.compile(r"\bOPR/(\d[\d.]*)")
-_CHROME_PATTERN = re.compile(r"\b(?:Chrome|CriOS)/(\d[\d.]*)")
-_FIREFOX_PATTERN = re.compile(r"\b(?:Firefox|FxiOS)/(\d[\d.]*)")
-_SAFARI_VERSION_PATTERN = re.compile(r"\bVersion/(\d[\d.]*)")
-_SAFARI_TOKEN_PATTERN = re.compile(r"\bSafari/\d")
+_EDGE_PATTERN = re.compile(r"\bEdg(?:A|iOS)?/(\d[\d.]*)", re.ASCII)
+_OPERA_PATTERN = re.compile(r"\bOPR/(\d[\d.]*)", re.ASCII)
+_CHROME_PATTERN = re.compile(r"\b(?:Chrome|CriOS)/(\d[\d.]*)", re.ASCII)
+_FIREFOX_PATTERN = re.compile(r"\b(?:Firefox|FxiOS)/(\d[\d.]*)", re.ASCII)
+_SAFARI_VERSION_PATTERN = re.compile(r"\bVersion/(\d[\d.]*)", re.ASCII)
+_SAFARI_TOKEN_PATTERN = re.compile(r"\bSafari/\d", re.ASCII)
 
 _DESKTOP_BROWSERS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("Edge", _EDGE_PATTERN),

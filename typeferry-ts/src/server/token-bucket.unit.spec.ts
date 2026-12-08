@@ -58,6 +58,10 @@ describe('TokenBucketRateLimiter', () => {
     nowMs -= 250
     expect(limiter.tryRemoveTokens(1)).toBe(false)
 
+    // Advancing back to the prior timestamp must not mint phantom tokens.
+    nowMs += 250
+    expect(limiter.tryRemoveTokens(1)).toBe(false)
+
     // Long idle period clamps refilled capacity to tokensPerInterval (4).
     nowMs += 60_000
     expect(limiter.tryRemoveTokens(4)).toBe(true)

@@ -1,6 +1,6 @@
 import net from 'node:net'
 
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   createResp2RedisClient,
@@ -325,5 +325,124 @@ describe('createResp2RedisClient', () => {
     } finally {
       await client.quit()
     }
+  })
+
+  it('does not misclassify ordinary array replies starting with message/pmessage when unsubscribed', async () => {
+    const server = net.createServer(socket => {
+      const parser = new Resp2Parser()
+      socket.on('data', chunk => {
+        for (const frame of parser.feed(chunk)) {
+          if (!Array.isArray(frame)) continue
+          const op = String(frame[0] ?? '').toUpperCase()
+          if (op === 'SMEMBERS') {
+            socket.write(
+              encodeArray([
+                encodeBulk('message'),
+                encodeBulk('a'),
+                encodeBulk('b'),
+              ]),
+            )
+          } else if (op === 'KEYS') {
+            socket.write(
+              encodeArray([
+                encodeBulk('pmessage'),
+                encodeBulk('a'),
+                encodeBulk('b'),
+                encodeBulk('c'),
+              ]),
+            )
+          } else if (op === 'QUIT') {
+            socket.write('+OK\r\n')
+            socket.end()
+          }
+        }
+      })
+    })
+    activeServers.push(server)
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const { port } = server.address() as net.AddressInfo
+
+    const client = createResp2RedisClient({ url: `redis://127.0.0.1:${port}` })
+    try {
+      await client.connect()
+      await expect(client.sMembers('set')).resolves.toEqual(['message', 'a', 'b'])
+      await expect(client.keys('*')).resolves.toEqual([
+        'pmessage',
+        'a',
+        'b',
+        'c',
+      ])
+    } finally {
+      await client.quit()
+    }
+  })
+
+  it('rejects TCP connectTimeout and premature handshake closes without unhandled errors', async () => {
+    // 1. Genuine openSocket connectTimeout with late post-destroy error emission.
+    const danglingSocket = new net.Socket()
+    const createConnectionSpy = vi
+      .spyOn(net, 'createConnection')
+      .mockReturnValueOnce(danglingSocket)
+
+    try {
+      const slowClient = createResp2RedisClient({
+        url: 'redis://127.0.0.1:6399',
+        socket: { connectTimeout: 30 },
+      })
+      await expect(slowClient.connect()).rejects.toThrow(/timed out after 30ms/i)
+      // Emitting an async stream error after destroy() must not crash with unhandled error.
+      expect(() =>
+        danglingSocket.emit('error', new Error('post-timeout RST')),
+      ).not.toThrow()
+    } finally {
+      createConnectionSpy.mockRestore()
+      danglingSocket.destroy()
+    }
+
+    // 2. Premature handshake close (via close event before connect) rejects promptly.
+    const prematureSocket = new net.Socket()
+    const prematureSpy = vi
+      .spyOn(net, 'createConnection')
+      .mockReturnValueOnce(prematureSocket)
+
+    try {
+      const prematureClient = createResp2RedisClient({
+        url: 'redis://127.0.0.1:6399',
+        socket: { connectTimeout: 5_000 },
+      })
+      const startMs = Date.now()
+      const attempt = prematureClient.connect()
+      queueMicrotask(() => {
+        prematureSocket.emit('close')
+      })
+      await expect(attempt).rejects.toThrow(/closed before connecting/i)
+      expect(Date.now() - startMs).toBeLessThan(1_000)
+    } finally {
+      prematureSpy.mockRestore()
+      prematureSocket.destroy()
+    }
+  })
+
+  it('deduplicates concurrent connect() calls and settles connect/quit races cleanly', async () => {
+    const fake = await startFakeResp2Server()
+    const client = createResp2RedisClient({
+      url: `redis://alice:s%40cret@127.0.0.1:${fake.port}`,
+    })
+    try {
+      await Promise.all([client.connect(), client.connect()])
+      expect(fake.sockets.size).toBe(1)
+      expect(fake.commands.filter(args => args[0] === 'AUTH')).toHaveLength(1)
+    } finally {
+      await client.quit()
+    }
+
+    const racingClient = createResp2RedisClient({
+      url: `redis://127.0.0.1:${fake.port}`,
+    })
+    const connectAttempt = racingClient.connect()
+    await Promise.allSettled([connectAttempt, racingClient.quit()])
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(racingClient.isOpen).toBe(false)
+    expect(fake.sockets.size).toBe(0)
   })
 })

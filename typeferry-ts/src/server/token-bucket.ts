@@ -55,7 +55,9 @@ export class TokenBucketRateLimiter {
 
     const current = this.now()
     const elapsedMs = Math.max(0, current - this.lastDrip)
-    this.lastDrip = current
+    if (current > this.lastDrip) {
+      this.lastDrip = current
+    }
 
     const refilled =
       this.content + elapsedMs * (this.tokensPerInterval / this.interval)

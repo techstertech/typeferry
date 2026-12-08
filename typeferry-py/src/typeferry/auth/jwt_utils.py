@@ -22,8 +22,8 @@ from typeferry.auth.types import AccessTokenPayload, AuthConfig
 
 JWT_CLOCK_SKEW_SECONDS = 5
 
-_BEARER_RE = re.compile(r"^Bearer\s+", re.IGNORECASE)
-_BASE64URL_SEGMENT_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+_BEARER_RE = re.compile(r"\ABearer\s+", re.IGNORECASE | re.ASCII)
+_BASE64URL_SEGMENT_RE = re.compile(r"\A[A-Za-z0-9_-]+\Z", re.ASCII)
 
 _HMAC_DIGESTS: dict[str, Callable[[], Any]] = {
     "HS256": hashlib.sha256,
