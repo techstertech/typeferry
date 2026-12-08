@@ -9,7 +9,7 @@ decision: decisions/2026-12-07-internal-rate-limiter-and-resp2-redis-client.md
 supersedes:
 superseded-by:
 implementation:
-  commits: [eefd3c9, faecbec, 5c4b398, 075feb3, 4db59d9, ccd6317, 06dcda0]
+  commits: [eefd3c9, faecbec, 5c4b398, 075feb3, 4db59d9, ccd6317, 06dcda0, 403fe56]
   pull-request:
 ---
 
@@ -251,7 +251,7 @@ This work touches **authentication, cryptography, network parsing, and subproces
 - [x] **Wave 3**: Replace `use-debounce` and `fast-deep-equal` in `typeferry-ts`; verify unit + Chromium suites and confirm zero third-party imports in the browser bundle.
 - [x] **Wave 4**: Replace `limiter` with internal `TokenBucketRateLimiter`; verify WebSocket rate-limit unit and integration tests.
 - [x] **Wave 5**: Implement internal `Resp2RedisClient` and migrate `RedisTransport`, `Server`, `RedisTestUtility`, and conformance `wire-driver`; verify chunk-framing unit tests, live Redis integration, and cross-language conformance fixtures.
-- [ ] **Wave 6**: Replace `ua-parser` and `pyjwt` in `typeferry-py` with stdlib implementations; remove mypy overrides, regenerate `requirements-ci.txt`, and verify `pytest`, `ruff`, and `mypy`.
+- [x] **Wave 6**: Replace `ua-parser` and `pyjwt` in `typeferry-py` with stdlib implementations; remove mypy overrides, regenerate `requirements-ci.txt`, and verify `pytest`, `ruff`, and `mypy`.
 - [ ] Run full repository verification gates, measure final lockfile and bundle deltas, update `Verification results` below, and transition spec status to `shipped`.
 
 ## Verification results
@@ -297,4 +297,9 @@ This work touches **authentication, cryptography, network parsing, and subproces
 - **Lockfile & bundle**: `npm uninstall redis` removed all 10 `redis` packages (`redis`, `@redis/*`, `cluster-key-slot`, `generic-pool`, `yallist`; lockfile 522 -> 512; runtime graph 351 -> 341) with zero retained version or integrity changes. Server + auth + OAuth `esbuild` bundle dropped from 783.5 KB min / 221.9 KB gz to **188.4 KB min (192,923 B) / 60.5 KB gz (61,980 B)** (-595.1 KB min / -76.0%, -161.3 KB gz / -72.7%), leaving only `@hono/node-server`, `hono`, and `ws` in server third-party inputs.
 - **TypeScript verification**: `npm ci --no-audit --no-fund`, `npm audit --audit-level=low`, `just audit-npm-dependencies` (0 vulnerabilities in `typeferry-ts` and `template`), `npm run lint`, `npm run typecheck`, `npm run test:unit` (174 files, 2,151 tests including 7 in `resp2-client.unit.spec.ts`), `../scripts/run-with-mongodb.sh ../scripts/run-with-redis.sh ... npm run test:integration` (18 files, 125 tests including `redis.integration.spec.ts` and `workos.integration.spec.ts`), `npm run test:browser` (5 files, 25 Chromium tests), `npm run build` (zero `limiter` or `redis` imports in `dist/`), `npm run verify:consumer` (251 consumer packages installed), and `node ../scripts/verify-release-package.mjs` (721 allowed files, 480,904 bytes packed) all passed.
 
-- **Remaining waves**: Wave 6 is not yet executed (`status: in-progress`).
+### Wave 6 (`ua-parser` and `pyjwt` -> Python stdlib)
+
+- **Dependencies & lockfile**: Removed `pyjwt>=2.15.0`, `ua-parser>=1.0`, `ua_parser` / `ua_parser.*`, and `typeferry.auth.device_info` mypy overrides from `typeferry-py/pyproject.toml`, and regenerated `typeferry-py/requirements-ci.txt` via `uv pip compile --no-upgrade --generate-hashes --universal --python-version 3.12 --extra all --extra dev` (removing `pyjwt`, `ua-parser`, and `ua-parser-builtins` while preserving the CI-only `pip==26.3` entry).
+- **Python verification**: `.venv/bin/python -m pytest` (360 tests passed, including `test_jwt_algorithms_and_hardening` and `test_device_info_classification_matrix`), `.venv/bin/python -m ruff check .` (0 errors), `.venv/bin/python -m mypy` (54 source files, 0 issues), `scripts/test_security_workflows.py` (4 passed), and bidirectional `HS256`/`HS384`/`HS512` token sign/verify parity between `typeferry-ts/dist/auth/server/jwt-utils.js` and `typeferry-py` all passed.
+
+- **Remaining step**: Full repository `rrf` (Review, Retro, and Fix), final cross-runtime gates (`just verify-shared-fixtures`), and spec transition to `shipped`.

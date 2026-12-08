@@ -1,38 +1,93 @@
-"""JWT sign/verify/decode — port of ``typeferry-ts/src/auth/server/jwt-utils.ts``.
+"""JWT sign/verify/decode — stdlib port of ``typeferry-ts/src/auth/server/jwt-utils.ts``.
 
-Uses :mod:`pyjwt`. Wire claims use camelCase (``userId``, ``sessionId``)
-to match tokens issued by the TS server; the Python payload type uses
-snake_case field names and this module translates at the boundary.
+Uses Python standard library ``hmac``, ``hashlib``, ``base64``, and ``json``.
+Wire claims use camelCase (``userId``, ``sessionId``) to match tokens issued by
+the TypeScript server; the Python payload type uses snake_case field names and
+this module translates at the boundary.
 """
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
+import json
 import math
 import re
 import time
-from typing import Any
-
-try:
-    import jwt as pyjwt
-except ImportError as _exc:  # pragma: no cover
-    raise RuntimeError(
-        "typeferry.auth.jwt_utils requires the 'auth' extra: "
-        "pip install 'typeferry-py[auth]'"
-    ) from _exc
+from collections.abc import Callable
+from typing import Any, NoReturn
 
 from typeferry.auth.types import AccessTokenPayload, AuthConfig
 
+JWT_CLOCK_SKEW_SECONDS = 5
+
 _BEARER_RE = re.compile(r"^Bearer\s+", re.IGNORECASE)
+_BASE64URL_SEGMENT_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+_HMAC_DIGESTS: dict[str, Callable[[], Any]] = {
+    "HS256": hashlib.sha256,
+    "HS384": hashlib.sha384,
+    "HS512": hashlib.sha512,
+}
 
 
-_ALLOWED_ALGORITHMS = frozenset({"HS256", "HS384", "HS512"})
+def _reject_json_constant(token: str) -> NoReturn:
+    raise ValueError(f"Non-finite JSON constant in JWT: {token}")
 
 
-def _validate_config(config: AuthConfig) -> None:
+def _b64url_encode(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(segment: str) -> bytes:
+    if not _BASE64URL_SEGMENT_RE.match(segment):
+        raise ValueError("Malformed base64url segment")
+    padded = segment + "=" * (-len(segment) % 4)
+    decoded = base64.urlsafe_b64decode(padded.encode("ascii"))
+    if _b64url_encode(decoded) != segment:
+        raise ValueError("Non-canonical base64url segment")
+    return decoded
+
+
+def _encode_json_segment(value: dict[str, Any]) -> str:
+    raw = json.dumps(value, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    return _b64url_encode(raw)
+
+
+def _decode_json_segment(segment: str) -> dict[str, Any]:
+    raw_bytes = _b64url_decode(segment)
+    parsed = json.loads(
+        raw_bytes.decode("utf-8"),
+        parse_constant=_reject_json_constant,
+    )
+    if not isinstance(parsed, dict):
+        raise ValueError("JWT segment must decode to a JSON object")
+    return parsed
+
+
+def _split_jwt_segments(token: str) -> tuple[str, str, str]:
+    clean_token = _BEARER_RE.sub("", token)
+    segments = clean_token.split(".")
+    if len(segments) != 3:
+        raise ValueError("JWT must have three dot-separated segments")
+    header_seg, payload_seg, sig_seg = segments
+    if (
+        not _BASE64URL_SEGMENT_RE.match(header_seg)
+        or not _BASE64URL_SEGMENT_RE.match(payload_seg)
+        or not _BASE64URL_SEGMENT_RE.match(sig_seg)
+    ):
+        raise ValueError("Malformed JWT segment")
+    return header_seg, payload_seg, sig_seg
+
+
+def _validate_config(config: AuthConfig) -> Callable[[], Any]:
     if not isinstance(config.secret, str) or not config.secret:
         raise ValueError("JWT secret must be a non-empty string")
-    if config.algorithm not in _ALLOWED_ALGORITHMS:
+    digest = _HMAC_DIGESTS.get(config.algorithm)
+    if digest is None:
         raise ValueError(f"Unsupported JWT algorithm: {config.algorithm}")
+    return digest
 
 
 def _payload_to_wire(payload: AccessTokenPayload) -> dict[str, Any]:
@@ -70,48 +125,73 @@ def _payload_from_wire(decoded: dict[str, Any]) -> AccessTokenPayload:
 
 
 def sign_access_token(payload: AccessTokenPayload, config: AuthConfig) -> str:
-    """Sign an access token with the configured algorithm.
+    """Sign an access token with the configured HMAC algorithm.
 
-    Always passes an explicit ``algorithms`` list to the verifier to
+    Always passes an explicit ``alg`` header matching ``config.algorithm`` to
     prevent algorithm-confusion attacks (PROTOCOL.md §8.2).
     """
 
-    _validate_config(config)
-    wire = _payload_to_wire(payload)
-    result = pyjwt.encode(wire, config.secret, algorithm=config.algorithm)
-    return result if isinstance(result, str) else result.decode("utf-8")
+    digest = _validate_config(config)
+    header_seg = _encode_json_segment({"alg": config.algorithm, "typ": "JWT"})
+    payload_seg = _encode_json_segment(_payload_to_wire(payload))
+    signing_input = f"{header_seg}.{payload_seg}"
+    signature = hmac.new(
+        config.secret.encode("utf-8"),
+        signing_input.encode("ascii"),
+        digest,
+    ).digest()
+    return f"{signing_input}.{_b64url_encode(signature)}"
 
 
 def verify_access_token(
     token: str, config: AuthConfig
 ) -> AccessTokenPayload | None:
-    """Verify and decode an access token; returns None on any failure."""
+    """Verify and decode an HMAC access token; returns None on any failure."""
 
     try:
-        _validate_config(config)
-        clean_token = _BEARER_RE.sub("", token)
-        decoded = pyjwt.decode(
-            clean_token,
-            config.secret,
-            algorithms=[config.algorithm],
-            options={"require": ["exp", "iat"]},
-        )
-    except Exception:
-        return None
-
-    if not isinstance(decoded, dict):
-        return None
-
-    iat = decoded.get("iat")
-    if isinstance(iat, bool) or not isinstance(iat, (int, float)) or not math.isfinite(iat):
-        return None
-    now = time.time()
-    max_age = config.access_token_expiry_minutes * 60
-    try:
-        if (now - iat) > max_age or iat > (now + 5):
+        if not isinstance(token, str):
             return None
+        digest = _validate_config(config)
+        header_seg, payload_seg, sig_seg = _split_jwt_segments(token)
+        header = _decode_json_segment(header_seg)
+        if header.get("alg") != config.algorithm:
+            return None
+
+        provided_sig = _b64url_decode(sig_seg)
+        expected_sig = hmac.new(
+            config.secret.encode("utf-8"),
+            f"{header_seg}.{payload_seg}".encode("ascii"),
+            digest,
+        ).digest()
+        if not hmac.compare_digest(provided_sig, expected_sig):
+            return None
+
+        decoded = _decode_json_segment(payload_seg)
+        now = time.time()
+
+        exp = decoded.get("exp")
+        if isinstance(exp, bool) or not isinstance(exp, (int, float)) or not math.isfinite(exp):
+            return None
+        if now >= exp:
+            return None
+
+        nbf = decoded.get("nbf")
+        if nbf is not None:
+            if isinstance(nbf, bool) or not isinstance(nbf, (int, float)) or not math.isfinite(nbf):
+                return None
+            if now < nbf:
+                return None
+
+        iat = decoded.get("iat")
+        if isinstance(iat, bool) or not isinstance(iat, (int, float)) or not math.isfinite(iat):
+            return None
+
+        max_age = config.access_token_expiry_minutes * 60
+        if max_age <= 0 or (now - iat) >= max_age or iat > (now + JWT_CLOCK_SKEW_SECONDS):
+            return None
+
         return _payload_from_wire(decoded)
-    except (KeyError, ValueError, TypeError, OverflowError):
+    except Exception:
         return None
 
 
@@ -123,17 +203,11 @@ def decode_token(token: str) -> AccessTokenPayload | None:
     """
 
     try:
-        clean_token = _BEARER_RE.sub("", token)
-        decoded = pyjwt.decode(
-            clean_token, options={"verify_signature": False, "verify_exp": False}
-        )
-    except Exception:
-        return None
-
-    if not isinstance(decoded, dict):
-        return None
-
-    try:
+        if not isinstance(token, str):
+            return None
+        header_seg, payload_seg, _ = _split_jwt_segments(token)
+        _ = _decode_json_segment(header_seg)
+        decoded = _decode_json_segment(payload_seg)
         return _payload_from_wire(decoded)
-    except (KeyError, ValueError, TypeError):
+    except Exception:
         return None

@@ -4,7 +4,13 @@ theft detection."""
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
+import json
+import sys
 import time
+from typing import Any
 
 import pytest
 
@@ -85,6 +91,66 @@ def test_decode_token_without_verification() -> None:
     assert decoded.user_id == "u1"
 
 
+def test_jwt_algorithms_and_hardening() -> None:
+    now = int(time.time())
+    payload = AccessTokenPayload(
+        user_id="u-alg", session_id="s-alg", iat=now, exp=now + 900, claims={"role": "admin"}
+    )
+
+    for alg in ("HS256", "HS384", "HS512"):
+        cfg = AuthConfig(secret="super-secret-value-for-all-hmac-sizes-64-bytes-long-0000000000", algorithm=alg)
+        tok = sign_access_token(payload, cfg)
+        verified = verify_access_token(tok, cfg)
+        assert verified is not None
+        assert verified.user_id == "u-alg"
+        assert verified.claims == {"role": "admin"}
+
+    # Algorithm mismatch rejected.
+    hs256_cfg = AuthConfig(secret="secret", algorithm="HS256")
+    hs384_cfg = AuthConfig(secret="secret", algorithm="HS384")
+    assert verify_access_token(sign_access_token(payload, hs256_cfg), hs384_cfg) is None
+
+    # alg=none rejected.
+    h_none = base64.urlsafe_b64encode(b'{"alg":"none","typ":"JWT"}').rstrip(b"=").decode("ascii")
+    p_seg = base64.urlsafe_b64encode(
+        json.dumps({"userId": "u", "sessionId": "s", "iat": now, "exp": now + 900}).encode("utf-8")
+    ).rstrip(b"=").decode("ascii")
+    assert verify_access_token(f"{h_none}.{p_seg}.sig", hs256_cfg) is None
+
+    # Tampered signature and non-canonical base64url rejected.
+    valid_tok = sign_access_token(payload, hs256_cfg)
+    h, p, s = valid_tok.split(".")
+    flipped_sig = ("b" if s[0] == "a" else "a") + s[1:]
+    assert verify_access_token(f"{h}.{p}.{flipped_sig}", hs256_cfg) is None
+    assert verify_access_token(f"{h}.{p}.{s}=", hs256_cfg) is None
+
+    # nbf enforcement & max_age enforcement with future exp.
+    def _sign_raw(claims: dict[str, Any]) -> str:
+        hs = base64.urlsafe_b64encode(b'{"alg":"HS256","typ":"JWT"}').rstrip(b"=").decode("ascii")
+        ps = base64.urlsafe_b64encode(json.dumps(claims).encode("utf-8")).rstrip(b"=").decode("ascii")
+        sig = hmac.new(b"secret", f"{hs}.{ps}".encode("ascii"), hashlib.sha256).digest()
+        ss = base64.urlsafe_b64encode(sig).rstrip(b"=").decode("ascii")
+        return f"{hs}.{ps}.{ss}"
+
+    assert verify_access_token(
+        _sign_raw({"userId": "u", "sessionId": "s", "iat": now, "nbf": now + 60, "exp": now + 900}),
+        hs256_cfg,
+    ) is None
+    assert verify_access_token(
+        _sign_raw({"userId": "u", "sessionId": "s", "iat": now - 120, "exp": now + 900}),
+        AuthConfig(secret="secret", access_token_expiry_minutes=1),
+    ) is None
+    assert verify_access_token(
+        _sign_raw({"userId": "u", "sessionId": "s", "iat": now + 5, "exp": now + 900}),
+        hs256_cfg,
+    ) is not None
+    assert verify_access_token(
+        _sign_raw({"userId": "u", "sessionId": "s", "iat": now + 6, "exp": now + 900}),
+        hs256_cfg,
+    ) is None
+    assert "jwt" not in sys.modules
+
+
 # ---------------------------------------------------------------------------
 # Cookies
 # ---------------------------------------------------------------------------
@@ -152,10 +218,68 @@ def test_device_info_ip_and_ua() -> None:
     )
     assert info.ip == "198.51.100.5"
     assert info.user_agent is not None
-    # Either ua-parser is installed (returns typed fields) or it isn't
-    # (returns just the raw UA string). Both are acceptable parity
-    # targets per PROTOCOL.md §8.
-    assert info.browser is None or isinstance(info.browser, str)
+    assert info.browser == "Safari 17.0"
+    assert info.os == "macOS 10.15.7"
+    assert info.device_type == "desktop"
+    assert "ua_parser" not in sys.modules
+
+
+def test_device_info_classification_matrix() -> None:
+    cases = [
+        (
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 Version/17.4 Mobile/15E148 Safari/604.1",
+            "Mobile Safari 17.4",
+            "iOS 17.4",
+            "mobile",
+        ),
+        (
+            "Mozilla/5.0 (iPad; CPU OS 17_4 like Mac OS X) AppleWebKit/605.1.15 Version/17.4 Mobile/15E148 Safari/604.1",
+            "Mobile Safari 17.4",
+            "iOS 17.4",
+            "tablet",
+        ),
+        (
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/124.0.0.0 Mobile Safari/537.36",
+            "Chrome 124.0.0.0",
+            "Android 14",
+            "mobile",
+        ),
+        (
+            "Mozilla/5.0 (Linux; Android 13; Tablet) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36",
+            "Chrome 120.0.0.0",
+            "Android 13",
+            "tablet",
+        ),
+        (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36 Edg/124.0.0.0",
+            "Edge 124.0.0.0",
+            "Windows 10.0",
+            "desktop",
+        ),
+        (
+            "Mozilla/5.0 (X11; Linux x86_64; rv:125.0) Gecko/20100101 Firefox/125.0",
+            "Firefox 125.0",
+            "Linux",
+            "desktop",
+        ),
+        (
+            "Mozilla/5.0 (Windows Phone 10.0; Android 6.0.1) Edge/13.10586",
+            None,
+            "Windows Phone 10.0",
+            "mobile",
+        ),
+        (
+            "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/537.36 Chrome/85.0.4183.93",
+            "Chrome 85.0.4183.93",
+            "Tizen 6.5",
+            "unknown",
+        ),
+    ]
+    for ua, expected_browser, expected_os, expected_device in cases:
+        info = parse_device_info({"User-Agent": [ua]})
+        assert info.browser == expected_browser
+        assert info.os == expected_os
+        assert info.device_type == expected_device
 
 
 def test_device_info_without_ua_returns_only_ip() -> None:

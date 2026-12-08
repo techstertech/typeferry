@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
+import hmac
 import json
 import re
 import time
 from typing import Any
 
 import httpx
-import jwt as pyjwt
 import pytest
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
@@ -37,6 +39,19 @@ from typeferry.server.transports.rate_limit import RateLimit, SlidingWindowLimit
 from typeferry.server.transports.websocket import WebSocketTransport
 from typeferry.server.transports.ws_shared import authenticate_node
 from typeferry.utils.errors import Errors, PublicError
+
+
+def _raw_hs256_jwt(raw_payload: dict[str, Any], secret: str) -> str:
+    header_seg = base64.urlsafe_b64encode(
+        json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode("utf-8")
+    ).rstrip(b"=").decode("ascii")
+    payload_seg = base64.urlsafe_b64encode(
+        json.dumps(raw_payload, separators=(",", ":"), allow_nan=True).encode("utf-8")
+    ).rstrip(b"=").decode("ascii")
+    signing_input = f"{header_seg}.{payload_seg}"
+    sig = hmac.new(secret.encode("utf-8"), signing_input.encode("ascii"), hashlib.sha256).digest()
+    sig_seg = base64.urlsafe_b64encode(sig).rstrip(b"=").decode("ascii")
+    return f"{signing_input}.{sig_seg}"
 
 # Shared room-naming, rpc:logout eviction, 256-event/channel caps, XFF, UUID
 # collision, malformed WS frames, and 1009 oversized-frame contracts are owned
@@ -296,10 +311,9 @@ async def test_session_and_jwt_hardening(monkeypatch: pytest.MonkeyPatch) -> Non
     )
     assert verify_access_token(future_tok, cfg) is None
 
-    bad_bool_tok = pyjwt.encode(
+    bad_bool_tok = _raw_hs256_jwt(
         {"userId": 123, "sessionId": "s", "iat": True, "exp": int(time.time()) + 60},
         cfg.secret,
-        algorithm="HS256",
     )
     assert verify_access_token(bad_bool_tok, cfg) is None
 
@@ -501,7 +515,10 @@ async def test_python_post_review_hardening_regressions() -> None:
     assert stored_a.used_at is not None and stored_a.used_at > 1_000_000_000_000
     assert await mgr_zero.refresh_session(s_a.refresh_token) is None
 
-    nan_tok = pyjwt.encode({"userId": "u", "sessionId": "s", "iat": 1e400, "exp": 1e400}, "super-secret-key", algorithm="HS256")
+    nan_tok = _raw_hs256_jwt(
+        {"userId": "u", "sessionId": "s", "iat": 1e400, "exp": 1e400},
+        "super-secret-key",
+    )
     assert verify_access_token(nan_tok, cfg_zero) is None
 
     # 8) EJSON base64 non-zero unused bits rejected + nested $escape depth 128 rejected + RecursionError wrapped as ValueError

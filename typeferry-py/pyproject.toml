@@ -29,8 +29,6 @@ redis = [
   "redis>=5.2",
 ]
 auth = [
-  "pyjwt>=2.15.0",
-  "ua-parser>=1.0",
   "google-auth>=2.38",
   # Constrain vulnerable transitive releases used by the auth integrations.
   "certifi>=2026.10.18",
@@ -81,19 +79,16 @@ mypy_path = "src"
 module = [
   "pydantic",
   "pydantic.*",
-  "ua_parser",
-  "ua_parser.*",
   "google.auth.*",
   "google.oauth2.*",
 ]
 ignore_missing_imports = true
 
-# The ua-parser, google-auth, and Pydantic packages ship partial type
-# information; treat the file-level calls into those untyped APIs as
-# dynamic surfaces on the typeferry.auth boundary.
+# The google-auth and Pydantic packages ship partial type information;
+# treat the file-level calls into those untyped APIs as dynamic surfaces
+# on the typeferry.auth boundary.
 [[tool.mypy.overrides]]
 module = [
-  "typeferry.auth.device_info",
   "typeferry.auth.oauth.google",
 ]
 disable_error_code = ["no-untyped-call"]
