@@ -71,10 +71,14 @@ describe('managed Git hooks', () => {
       relativeAppDirectory: 'packages/my app',
     })
     expect(subdirRunnerShim).toContain("cd 'packages/my app'")
-    expect(subdirRunnerShim).toContain('exec \'just\' \'app\'\\\'\'s\' env \\')
+    expect(subdirRunnerShim).toContain(
+      'if [ -n "${hook_author_name}" ]; then set -- "GIT_AUTHOR_NAME=${hook_author_name}" "$@"; fi',
+    )
+    expect(subdirRunnerShim).toContain('./node_modules/.bin/typeferry')
+    expect(subdirRunnerShim).toContain('exec \'just\' \'app\'\\\'\'s\' env "$@"')
     expect(subdirRunnerShim).toContain('GIT_AUTHOR_NAME=')
     expect(subdirRunnerShim).toContain('GIT_COMMITTER_EMAIL=')
-    expect(subdirRunnerShim).toContain('set -- hooks run post-commit -- ${1+"$@"}')
+    expect(subdirRunnerShim).toContain('hooks run post-commit -- ${1+"$@"}')
   })
 
   it('installs executable shims, cleans disabled managed hooks, and uninstalls safely', async () => {
@@ -131,6 +135,21 @@ describe('managed Git hooks', () => {
 
     await installHooks(updatedConfig)
     await uninstallHooks(updatedConfig)
+    await expect(
+      runGit(['config', '--local', '--get', 'core.hooksPath'], root),
+    ).rejects.toThrow()
+    expect(existsSync(path.join(root, '.git/typeferry-hooks'))).toBe(false)
+
+    // When all managed hooks are disabled, installHooks cleans up instead of
+    // leaving core.hooksPath pointing at an empty directory.
+    await installHooks(updatedConfig)
+    const allDisabledConfig = resolveApplicationConfig(root, {
+      hooks: { preCommit: false },
+    })
+    expect(await installHooks(allDisabledConfig)).toEqual({
+      installed: false,
+      hooks: [],
+    })
     await expect(
       runGit(['config', '--local', '--get', 'core.hooksPath'], root),
     ).rejects.toThrow()

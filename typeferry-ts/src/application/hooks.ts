@@ -93,13 +93,12 @@ export function renderHookShim(
       'hook_committer_name="${GIT_COMMITTER_NAME:-$(git config user.name 2>/dev/null || true)}"',
       'hook_committer_email="${GIT_COMMITTER_EMAIL:-$(git config user.email 2>/dev/null || true)}"',
       '',
-      `set -- hooks run ${hookName} -- \${1+"$@"}`,
-      `exec ${quotedRunner} env \\`,
-      '  "GIT_AUTHOR_NAME=${hook_author_name}" \\',
-      '  "GIT_AUTHOR_EMAIL=${hook_author_email}" \\',
-      '  "GIT_COMMITTER_NAME=${hook_committer_name}" \\',
-      '  "GIT_COMMITTER_EMAIL=${hook_committer_email}" \\',
-      '  npx --no-install typeferry "$@"',
+      `set -- sh -c 'if [ -x ./node_modules/.bin/typeferry ]; then exec ./node_modules/.bin/typeferry "$@"; fi; exec npx --no-install typeferry "$@"' typeferry hooks run ${hookName} -- \${1+"$@"}`,
+      'if [ -n "${hook_committer_email}" ]; then set -- "GIT_COMMITTER_EMAIL=${hook_committer_email}" "$@"; fi',
+      'if [ -n "${hook_committer_name}" ]; then set -- "GIT_COMMITTER_NAME=${hook_committer_name}" "$@"; fi',
+      'if [ -n "${hook_author_email}" ]; then set -- "GIT_AUTHOR_EMAIL=${hook_author_email}" "$@"; fi',
+      'if [ -n "${hook_author_name}" ]; then set -- "GIT_AUTHOR_NAME=${hook_author_name}" "$@"; fi',
+      `exec ${quotedRunner} env "$@"`,
       '',
     )
     return lines.join('\n')
@@ -131,8 +130,6 @@ export async function installHooks(
     return { installed: false, hooks: [] }
   }
 
-  await mkdir(gitContext.hooksDirectory, { recursive: true })
-
   const enabledHooks = new Set<ManagedHookName>()
   if (config.hooks.preCommit.enabled) {
     enabledHooks.add('pre-commit')
@@ -143,6 +140,13 @@ export async function installHooks(
   if (config.hooks.prePush.length > 0) {
     enabledHooks.add('pre-push')
   }
+
+  if (enabledHooks.size === 0) {
+    await uninstallHooks(config)
+    return { installed: false, hooks: [] }
+  }
+
+  await mkdir(gitContext.hooksDirectory, { recursive: true })
 
   const relativeApp = path.relative(
     gitContext.topLevelReal,

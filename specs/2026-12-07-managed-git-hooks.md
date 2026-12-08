@@ -45,7 +45,7 @@ Consumer applications previously duplicated `.husky/pre-commit`, `.husky/post-co
 ### Configuration (`typeferry/config`)
 
 - `hooks.runner`: optional non-empty array of command tokens (e.g. `['just', 'app']`) used by generated hook shims to invoke `typeferry hooks run <hook>` inside an external environment.
-- `hooks.preCommit`: `boolean | PreCommitHookConfig` (defaults to `enabled: true, format: true, lint: true, typecheck: true`). Supports disabling `format`, `lint`, or `typecheck`, providing a custom `typecheck` command, overriding `formatExtensions` / `lintExtensions`, and appending `commands`.
+- `hooks.preCommit`: `boolean | PreCommitHookConfig` (defaults to `enabled: true, format: true, lint: true, typecheck: true`). Supports disabling `format`, `lint`, or `typecheck`, providing a custom `typecheck` command, extending `formatExtensions` / `lintExtensions` additively over the defaults, and appending `commands`.
 - `hooks.postCommit`: array of shell strings or argv tuples run sequentially by `typeferry hooks run post-commit`.
 - `hooks.prePush`: array of shell strings or argv tuples run sequentially with forwarded Git hook arguments (`-- "$@"`).
 

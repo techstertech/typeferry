@@ -60,6 +60,7 @@ interface StagedFileTarget {
 interface PartiallyStagedEntry {
   readonly gitRelativePath: string
   readonly backupPath: string
+  readonly existed: boolean
   readonly indexMode: string
   readonly indexBlob: string
 }
@@ -137,18 +138,16 @@ export async function runPreCommit(
   const stagedTargets = await collectStagedTargets(gitTopLevel, appRootReal)
 
   const formatExtensions = effectiveFormat
-    ? new Set(
-        config.hooks.preCommit.formatExtensions.length > 0
-          ? config.hooks.preCommit.formatExtensions
-          : DEFAULT_PRE_COMMIT_FORMAT_EXTENSIONS,
-      )
+    ? new Set([
+        ...DEFAULT_PRE_COMMIT_FORMAT_EXTENSIONS,
+        ...config.hooks.preCommit.formatExtensions,
+      ])
     : undefined
   const lintExtensions = effectiveLint
-    ? new Set(
-        config.hooks.preCommit.lintExtensions.length > 0
-          ? config.hooks.preCommit.lintExtensions
-          : DEFAULT_PRE_COMMIT_LINT_EXTENSIONS,
-      )
+    ? new Set([
+        ...DEFAULT_PRE_COMMIT_LINT_EXTENSIONS,
+        ...config.hooks.preCommit.lintExtensions,
+      ])
     : undefined
 
   const formatFiles = stagedTargets
@@ -366,11 +365,16 @@ async function preparePartiallyStagedBackup(
 
   try {
     const entries: PartiallyStagedEntry[] = []
+    const existingPartiallyStagedPaths: string[] = []
     for (const [index, gitRelativePath] of partiallyStagedPaths.entries()) {
       const workingTreePath = path.join(gitTopLevel, gitRelativePath)
       const backupPath = path.join(filesDirectory, String(index))
-      const workingTreeBytes = await readFile(workingTreePath)
-      await writeFile(backupPath, workingTreeBytes)
+      const existed = existsSync(workingTreePath)
+      if (existed) {
+        const workingTreeBytes = await readFile(workingTreePath)
+        await writeFile(backupPath, workingTreeBytes)
+        existingPartiallyStagedPaths.push(gitRelativePath)
+      }
 
       const { mode, blob } = await readStagedIndexEntry(
         gitTopLevel,
@@ -379,6 +383,7 @@ async function preparePartiallyStagedBackup(
       entries.push({
         gitRelativePath,
         backupPath,
+        existed,
         indexMode: mode,
         indexBlob: blob,
       })
@@ -386,7 +391,7 @@ async function preparePartiallyStagedBackup(
 
     const patchChunks: Buffer[] = []
     for (const batch of chunkArray(
-      partiallyStagedPaths,
+      existingPartiallyStagedPaths,
       GIT_ARGUMENT_BATCH_SIZE,
     )) {
       const diffResult = await captureGit(
@@ -467,7 +472,7 @@ async function stageGitPaths(
   gitRelativePaths: readonly string[],
 ): Promise<number> {
   for (const batch of chunkArray(gitRelativePaths, GIT_ARGUMENT_BATCH_SIZE)) {
-    const result = await captureGit(['add', '--', ...batch], gitTopLevel)
+    const result = await captureGit(['add', '-u', '--', ...batch], gitTopLevel)
     if (result.exitCode !== 0) {
       process.stderr.write(
         result.stderr || `TypeFerry pre-commit error: git add failed.\n`,
@@ -483,8 +488,13 @@ async function restoreWorkingTreeCopies(
   entries: readonly PartiallyStagedEntry[],
 ): Promise<void> {
   for (const entry of entries) {
+    const workingTreePath = path.join(gitTopLevel, entry.gitRelativePath)
+    if (!entry.existed) {
+      await rm(workingTreePath, { force: true })
+      continue
+    }
     const bytes = await readFile(entry.backupPath)
-    await writeFile(path.join(gitTopLevel, entry.gitRelativePath), bytes)
+    await writeFile(workingTreePath, bytes)
   }
 }
 
@@ -492,37 +502,38 @@ async function restoreUnstagedPatch(
   gitTopLevel: string,
   backup: PartiallyStagedBackup,
 ): Promise<boolean> {
-  if (!backup.hasPatch) {
-    return true
+  if (backup.hasPatch) {
+    const directApply = await captureGit(
+      ['apply', '--whitespace=nowarn', backup.patchPath],
+      gitTopLevel,
+    )
+    if (directApply.exitCode !== 0) {
+      const threeWayApply = await captureGit(
+        ['apply', '--3way', '--whitespace=nowarn', backup.patchPath],
+        gitTopLevel,
+      )
+      if (threeWayApply.exitCode !== 0) {
+        await rollbackPartiallyStagedEntries(gitTopLevel, backup.entries)
+        process.stderr.write(
+          [
+            'TypeFerry pre-commit error: could not reapply unstaged changes after formatting/linting staged hunks.',
+            'Rolled back index and working-tree changes for partially staged files so no unstaged edits were lost.',
+            threeWayApply.stderr.trim(),
+          ]
+            .filter(Boolean)
+            .join('\n') + '\n',
+        )
+        return false
+      }
+    }
   }
 
-  const directApply = await captureGit(
-    ['apply', '--whitespace=nowarn', backup.patchPath],
-    gitTopLevel,
-  )
-  if (directApply.exitCode === 0) {
-    return true
+  for (const entry of backup.entries) {
+    if (!entry.existed) {
+      await rm(path.join(gitTopLevel, entry.gitRelativePath), { force: true })
+    }
   }
-
-  const threeWayApply = await captureGit(
-    ['apply', '--3way', '--whitespace=nowarn', backup.patchPath],
-    gitTopLevel,
-  )
-  if (threeWayApply.exitCode === 0) {
-    return true
-  }
-
-  await rollbackPartiallyStagedEntries(gitTopLevel, backup.entries)
-  process.stderr.write(
-    [
-      'TypeFerry pre-commit error: could not reapply unstaged changes after formatting/linting staged hunks.',
-      'Rolled back index and working-tree changes for partially staged files so no unstaged edits were lost.',
-      threeWayApply.stderr.trim(),
-    ]
-      .filter(Boolean)
-      .join('\n') + '\n',
-  )
-  return false
+  return true
 }
 
 async function rollbackPartiallyStagedEntries(

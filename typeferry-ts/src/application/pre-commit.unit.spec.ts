@@ -113,11 +113,49 @@ describe('typeferry pre-commit runner', () => {
 
   it('exits zero when only ignored files are staged', async () => {
     const { root, config } = await createPreCommitRepo()
+    await writeFile(path.join(root, '.gitignore'), 'dist/\n')
     await mkdir(path.join(root, 'dist'), { recursive: true })
     await writeFile(path.join(root, 'dist/only-ignored.ts'), 'export const x = 1;\n')
-    await runGit(['add', 'dist/only-ignored.ts'], root)
+    await runGit(['add', '-f', 'dist/only-ignored.ts'], root)
 
     expect(await runPreCommit(config)).toBe(0)
+  })
+
+  it('extends default formatExtensions rather than replacing them', async () => {
+    const { root, config } = await createPreCommitRepo({
+      hooks: {
+        preCommit: {
+          formatExtensions: ['.yaml'],
+          lint: false,
+          typecheck: false,
+        },
+      },
+    })
+    await writeFile(path.join(root, 'client/default.ts'), 'export const a = 1;\n')
+    await writeFile(path.join(root, 'extra.yaml'), 'key:   "value"\n')
+    await runGit(['add', 'client/default.ts', 'extra.yaml'], root)
+
+    expect(await runPreCommit(config)).toBe(0)
+    expect(await runGit(['show', ':client/default.ts'], root)).toBe(
+      'export const a = 1\n',
+    )
+    expect(await runGit(['show', ':extra.yaml'], root)).toBe('key: \'value\'\n')
+  })
+
+  it('preserves an unstaged working-tree deletion while formatting the staged blob', async () => {
+    const { root, config } = await createPreCommitRepo({
+      hooks: { preCommit: { lint: false, typecheck: false } },
+    })
+    const deletedPath = path.join(root, 'client/deleted-unstaged.ts')
+    await writeFile(deletedPath, 'export const staged = 1;\n')
+    await runGit(['add', 'client/deleted-unstaged.ts'], root)
+    await rm(deletedPath, { force: true })
+
+    expect(await runPreCommit(config)).toBe(0)
+    expect(existsSync(deletedPath)).toBe(false)
+    expect(await runGit(['show', ':client/deleted-unstaged.ts'], root)).toBe(
+      'export const staged = 1\n',
+    )
   })
 
   it('preserves unstaged hunks on partially staged files while formatting only staged hunks', async () => {
