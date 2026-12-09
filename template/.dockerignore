@@ -1,6 +1,7 @@
 .git
 .env*
 !.env.server.example
+.eslintcache
 coverage
 dev.log
 dist

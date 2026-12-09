@@ -20,7 +20,7 @@ These instructions apply under `typeferry-ts/` and extend the repository root in
 - `src/auth/client/` and `src/auth/server/` form a separate auth slice; avoid coupling auth policy to transport internals.
 - `src/server/decorators/` owns registration metadata, method/event modules own RPC primitives, and `src/server/transports/` owns Node.js transports.
 - The server is Node.js-only. `NodeHonoTransport` owns the Hono app and HTTP listener; `WebSocketTransport` attaches upgrades to that listener before it accepts traffic.
-- `src/mongodb/` is an optional extension over the official MongoDB driver. Do not turn it into an ORM or hide native driver behavior.
+- `src/mongodb/` is an optional extension over the official MongoDB driver. Do not turn it into an ORM or hide native driver behavior. Keep `src/mongodb/live/client.ts` and `src/react/` free of `mongodb` and server-only live modules (`observer.ts`, `source.ts`) so non-MongoDB React apps build cleanly in Vite.
 - `src/sqlite/` is an optional extension over built-in `node:sqlite` (`DatabaseSync`). Keep `src/sqlite/` and `src/sqlite/react/` free of `node:*` imports so browser bundles stay isolated from `src/sqlite/server/`.
 - `src/` is implementation; built ESM and declarations in `dist/` are the consumer contract. Consumers must never require aliases into package source.
 

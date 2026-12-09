@@ -164,9 +164,15 @@ export async function runMongoMigrations(
       appliedVersions.add(migration.version)
       newlyApplied.push(migration.version)
     }
-
-    return newlyApplied
-  } finally {
-    await releaseMigrationLease(collection, stateDocumentId, owner)
+  } catch (error: unknown) {
+    try {
+      await releaseMigrationLease(collection, stateDocumentId, owner)
+    } catch {
+      // Preserve the primary migration failure when cleanup also fails.
+    }
+    throw error
   }
+
+  await releaseMigrationLease(collection, stateDocumentId, owner)
+  return newlyApplied
 }

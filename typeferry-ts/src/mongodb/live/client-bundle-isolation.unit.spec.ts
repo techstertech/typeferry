@@ -40,48 +40,61 @@ function collectRuntimeSpecifiers(filePath: string): readonly string[] {
   )
   const specifiers: string[] = []
 
-  for (const statement of sourceFile.statements) {
+  const visit = (node: ts.Node): void => {
     if (
-      ts.isImportDeclaration(statement) &&
-      ts.isStringLiteral(statement.moduleSpecifier)
+      ts.isImportDeclaration(node) &&
+      ts.isStringLiteral(node.moduleSpecifier)
     ) {
-      const clause = statement.importClause
-      if (clause?.isTypeOnly) continue
-
+      const clause = node.importClause
       if (
-        clause?.namedBindings &&
-        ts.isNamedImports(clause.namedBindings) &&
-        !clause.name &&
-        clause.namedBindings.elements.length > 0 &&
-        clause.namedBindings.elements.every(element => element.isTypeOnly)
+        !clause?.isTypeOnly &&
+        !(
+          clause?.namedBindings &&
+          ts.isNamedImports(clause.namedBindings) &&
+          !clause.name &&
+          clause.namedBindings.elements.length > 0 &&
+          clause.namedBindings.elements.every(element => element.isTypeOnly)
+        )
       ) {
-        continue
+        specifiers.push(node.moduleSpecifier.text)
       }
-
-      specifiers.push(statement.moduleSpecifier.text)
-      continue
+      return
     }
 
     if (
-      ts.isExportDeclaration(statement) &&
-      statement.moduleSpecifier &&
-      ts.isStringLiteral(statement.moduleSpecifier)
+      ts.isExportDeclaration(node) &&
+      node.moduleSpecifier &&
+      ts.isStringLiteral(node.moduleSpecifier)
     ) {
-      if (statement.isTypeOnly) continue
-
       if (
-        statement.exportClause &&
-        ts.isNamedExports(statement.exportClause) &&
-        statement.exportClause.elements.length > 0 &&
-        statement.exportClause.elements.every(element => element.isTypeOnly)
+        !node.isTypeOnly &&
+        !(
+          node.exportClause &&
+          ts.isNamedExports(node.exportClause) &&
+          node.exportClause.elements.length > 0 &&
+          node.exportClause.elements.every(element => element.isTypeOnly)
+        )
       ) {
-        continue
+        specifiers.push(node.moduleSpecifier.text)
       }
-
-      specifiers.push(statement.moduleSpecifier.text)
+      return
     }
+
+    if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments.length > 0
+    ) {
+      const [firstArg] = node.arguments
+      if (firstArg && ts.isStringLiteral(firstArg)) {
+        specifiers.push(firstArg.text)
+      }
+    }
+
+    ts.forEachChild(node, visit)
   }
 
+  ts.forEachChild(sourceFile, visit)
   return specifiers
 }
 

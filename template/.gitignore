@@ -1,4 +1,5 @@
 .env.server
+.eslintcache
 dev.log
 dist/
 node_modules/

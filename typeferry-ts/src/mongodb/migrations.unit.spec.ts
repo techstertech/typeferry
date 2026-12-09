@@ -35,6 +35,7 @@ function createFakeDb(initialState?: FakeStateRecord) {
       }
     : undefined
   let loseLockOnAddToSet = false
+  let releaseError: Error | undefined
 
   const collection = {
     updateOne: vi.fn(
@@ -74,6 +75,7 @@ function createFakeDb(initialState?: FakeStateRecord) {
         }
 
         if ('$unset' in update) {
+          if (releaseError) throw releaseError
           if (state && state._id === filter._id && state.lockOwner === filter.lockOwner) {
             delete state.lockOwner
             delete state.lockedUntil
@@ -119,6 +121,9 @@ function createFakeDb(initialState?: FakeStateRecord) {
     getState: () => state,
     setLoseLockOnAddToSet: (value: boolean) => {
       loseLockOnAddToSet = value
+    },
+    setReleaseError: (error: Error | undefined) => {
+      releaseError = error
     },
   }
 }
@@ -256,5 +261,27 @@ describe('runMongoMigrations', () => {
       _id: DEFAULT_MIGRATION_STATE_ID,
       appliedVersions: [],
     })
+  })
+
+  it('preserves the primary migration error when lease release also fails', async () => {
+    const { db, setReleaseError } = createFakeDb()
+    setReleaseError(new Error('disconnect during release'))
+
+    await expect(
+      runMongoMigrations(db, [
+        migration(1, async () => {
+          throw new Error('primary failure')
+        }),
+      ]),
+    ).rejects.toThrow('primary failure')
+  })
+
+  it('propagates lease release errors when migrations otherwise succeed', async () => {
+    const { db, setReleaseError } = createFakeDb()
+    setReleaseError(new Error('disconnect during release'))
+
+    await expect(runMongoMigrations(db, [migration(1)])).rejects.toThrow(
+      'disconnect during release',
+    )
   })
 })

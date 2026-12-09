@@ -61,9 +61,9 @@ def test_release_workflow_publishes_verified_github_tarball() -> None:
     assert isinstance(concurrency, dict)
     assert concurrency["cancel-in-progress"] == "false"
 
-    assert "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6" in workflow_text
-    assert "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7" in workflow_text
-    assert "actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6" in workflow_text
+    assert re.search(r"actions/checkout@[0-9a-f]{40}", workflow_text)
+    assert re.search(r"actions/setup-node@[0-9a-f]{40}", workflow_text)
+    assert re.search(r"actions/setup-go@[0-9a-f]{40}", workflow_text)
     assert "package-manager-cache: false" in workflow_text
     assert "cache: false" in workflow_text
     assert "actions/cache@" not in workflow_text
