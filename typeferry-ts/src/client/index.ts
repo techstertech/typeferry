@@ -6,3 +6,12 @@ export * from './context-manager'
 export * from './logger'
 
 export * from './backend-origin'
+
+export type {
+  MethodAtPath,
+  MethodCallArgs,
+  MethodParamsOf,
+  MethodPath,
+  MethodRequiresParams,
+  MethodResultOf,
+} from '../utils'

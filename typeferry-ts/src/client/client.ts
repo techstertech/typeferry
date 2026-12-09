@@ -1,7 +1,14 @@
 import { deepEqual } from '../utils/deep-equal'
 import { isEmpty, isPlainObject, merge } from '../utils/lodash'
 
-import type { CallOptions, MethodParams, ServerMethods } from '../utils'
+import type {
+  CallOptions,
+  MethodCallArgs,
+  MethodParams,
+  MethodPath,
+  MethodResultOf,
+  ServerMethods,
+} from '../utils'
 import {
   TypeFerryEvents,
   ClientEvents,
@@ -173,6 +180,15 @@ export class Client<
   visibilityManager: VisibilityManager
   idleTimer: IdleTimer | null = null
 
+  /**
+   * Typed RPC proxy for calling server methods via property paths, such as
+   * `client.rpc.greeting.hello({ name: 'Ada' })`.
+   */
+  readonly rpc: MethodsType
+
+  /**
+   * @deprecated Use `client.rpc` instead.
+   */
   m: MethodsType
 
   // Note: Heartbeat is handled by application-level ping/pong in the WebSocket transport
@@ -188,7 +204,10 @@ export class Client<
   constructor(options: ClientOptions = {}) {
     super(NO_CHANNEL)
 
-    this.m = callMethodProxy(this) as unknown as MethodsType
+    const rpcProxy = callMethodProxy(this) as unknown as MethodsType
+
+    this.rpc = rpcProxy
+    this.m = rpcProxy
 
     this.uuid = Presentation.uuid()
 
@@ -405,10 +424,14 @@ export class Client<
    * The login method is always called via http so a http-only cookie can be set if the user so prefers.
    */
   async login(params: WebSocketRequestParams, opts?: CallOptions) {
-    const response = await this.call(Methods.RPC_LOGIN, params, {
-      ...opts,
-      http: true,
-    })
+    const response = await (this as unknown as Client).call(
+      Methods.RPC_LOGIN,
+      params,
+      {
+        ...opts,
+        http: true,
+      },
+    )
 
     if (!response || isEmpty(response)) {
       throw new Error(Errors.AUTHENTICATION_FAILED)
@@ -421,7 +444,7 @@ export class Client<
 
   async logout() {
     try {
-      await this.call(
+      await (this as unknown as Client).call(
         Methods.RPC_LOGOUT,
         undefined,
         this.clientSocket.ready ? { httpFallback: false } : {},
@@ -445,10 +468,22 @@ export class Client<
 
   /**
    * Calls a method without expecting a return value (fire-and-forget).
+   *
+   * Infers valid method paths and parameter types when `MethodsType` is a
+   * typed API schema, and accepts arbitrary method names on untyped clients.
    */
+  void<P extends MethodPath<MethodsType>>(
+    method: P,
+    ...args: MethodCallArgs<MethodsType, P>
+  ): Promise<void>
   void<T = unknown>(
-    method: string,
+    method: [MethodPath<MethodsType>] extends [never] ? string : never,
     params?: MethodParams<T>,
+    options?: CallOptions,
+  ): Promise<void>
+  void(
+    method: string,
+    params?: unknown,
     options: CallOptions = {},
   ): Promise<void> {
     if (this.options.beforeDispatch || options.signal) {
@@ -676,20 +711,36 @@ export class Client<
     }
   }
 
-  async call<P = Record<string, unknown>, R = unknown>(
-    method: string,
+  /**
+   * Calls an RPC method by its dotted path and awaits the decoded response.
+   *
+   * Infers valid method paths, parameter shapes, and return types when
+   * `MethodsType` is a typed API schema, and falls back to raw string paths
+   * on untyped `Client` instances.
+   */
+  call<P extends MethodPath<MethodsType>>(
+    method: P,
+    ...args: MethodCallArgs<MethodsType, P>
+  ): Promise<MethodResultOf<MethodsType, P>>
+  call<P = Record<string, unknown>, R = unknown>(
+    method: [MethodPath<MethodsType>] extends [never] ? string : never,
     params?: P,
     options?: CallOptions,
-  ): Promise<R> {
+  ): Promise<R>
+  async call(
+    method: string,
+    params?: unknown,
+    options?: CallOptions,
+  ): Promise<unknown> {
     const opts = this.normalizeCallOptions(options)
     if (this.options.beforeDispatch || opts.signal) {
-      return this.admittedRequest<R>(method, params, opts, 'call')
+      return this.admittedRequest(method, params, opts, 'call')
     }
 
     const shouldWaitForInit = !opts.ignoreInit && !this.initialized
     if (shouldWaitForInit) await this.waitForInitialization(opts.timeout)
 
-    return this.retryCall<R>(method, params, opts)
+    return this.retryCall(method, params, opts)
   }
 
   typed<T extends ServerMethods>(types: T) {
@@ -803,4 +854,4 @@ export class Client<
   }
 }
 
-export type InferClientMethods<T extends Client> = T['m']
+export type InferClientMethods<T extends Client> = T['rpc']

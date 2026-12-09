@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import type { Client } from '../../client'
-import type { CallOptions } from '../../utils'
+import type {
+  CallOptions,
+  MethodParamsOf,
+  MethodPath,
+  MethodRequiresParams,
+  MethodResultOf,
+  ServerMethods,
+} from '../../utils'
 import { ClientEvents, NO_CHANNEL, TypeFerryEvents } from '../../utils'
 import { useCaller } from './use-caller'
 import { useCircuitBreaker } from './use-circuit-breaker'
@@ -13,9 +20,7 @@ import { useMethodRefresh } from './use-method-refresh'
 // eslint-disable-next-line @typescript-eslint/no-empty-function
 const noop = (): void => {}
 
-export type UseMethodParams<TParams = unknown, TResult = unknown> = {
-  method?: string
-  params?: TParams
+type UseMethodCommonOptions<TParams, TResult> = {
   event?: string
   channel?: string
   defaultValue?: TResult
@@ -30,6 +35,47 @@ export type UseMethodParams<TParams = unknown, TResult = unknown> = {
   parse?(params: TParams): TResult | undefined
   required?: string[]
 } & CallOptions
+
+export type UseMethodParams<TParams = unknown, TResult = unknown> = {
+  method?: string
+  params?: TParams
+} & UseMethodCommonOptions<TParams, TResult>
+
+/**
+ * Options for calling a typed server RPC method through `useMethod`.
+ *
+ * Distributes across `TPath` so each method path requires or forbids `params`
+ * and infers `defaultValue`, `parse`, and `result` from `TApi`.
+ */
+export type TypedUseMethodParams<
+  TApi extends ServerMethods,
+  TPath extends MethodPath<TApi> = MethodPath<TApi>,
+> = TPath extends MethodPath<TApi>
+  ? {
+      method: TPath
+    } & (MethodRequiresParams<TApi, TPath> extends true
+      ? { params: MethodParamsOf<TApi, TPath> }
+      : { params?: MethodParamsOf<TApi, TPath> }) &
+      UseMethodCommonOptions<
+        MethodParamsOf<TApi, TPath>,
+        MethodResultOf<TApi, TPath>
+      >
+  : never
+
+/**
+ * Reactive state and control handles returned by `useMethod`.
+ */
+export type UseMethodResult<
+  TResult = unknown,
+  TApi extends ServerMethods = ServerMethods,
+> = {
+  readonly result: TResult
+  readonly error: unknown
+  readonly loading: boolean
+  readonly refresh: () => void
+  readonly optimistic: (cb: (current: TResult | null) => TResult) => void
+  readonly client: Client<TApi> | null
+}
 
 function useOptimistic(
   result: unknown,
@@ -261,7 +307,40 @@ function useMethodCore(options: ReturnType<typeof normalizeOptions>) {
   }
 }
 
-export const useMethod = (options: UseMethodParams) => {
+type LegacyUseMethodGuard<TParams> = TParams extends ServerMethods
+  ? [MethodPath<TParams>] extends [never]
+    ? unknown
+    : never
+  : unknown
+
+/**
+ * Subscribes a React component to a TypeFerry RPC method with optional
+ * event-driven refetching, debouncing, caching, and optimistic updates.
+ */
+export function useMethod<
+  TApi extends ServerMethods,
+  TPath extends MethodPath<TApi> = MethodPath<TApi>,
+>(
+  options: TypedUseMethodParams<TApi, TPath> & {
+    readonly defaultValue: MethodResultOf<TApi, TPath>
+  },
+): UseMethodResult<MethodResultOf<TApi, TPath>, TApi>
+export function useMethod<
+  TApi extends ServerMethods,
+  TPath extends MethodPath<TApi> = MethodPath<TApi>,
+>(
+  options: TypedUseMethodParams<TApi, TPath>,
+): UseMethodResult<MethodResultOf<TApi, TPath> | null, TApi>
+export function useMethod<TParams = unknown, TResult = unknown>(
+  options: UseMethodParams<TParams, TResult> &
+    LegacyUseMethodGuard<TParams> & { readonly defaultValue: TResult },
+): UseMethodResult<TResult>
+export function useMethod<TParams = unknown, TResult = unknown>(
+  options: UseMethodParams<TParams, TResult> & LegacyUseMethodGuard<TParams>,
+): UseMethodResult<TResult | null>
+export function useMethod(
+  options: UseMethodParams<any, any>,
+): UseMethodResult<any, any> {
   const normalized = normalizeOptions(options)
   if (!normalized.method) throw new Error('Method name is required.')
 

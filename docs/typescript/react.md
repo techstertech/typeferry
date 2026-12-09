@@ -27,22 +27,35 @@ render.
 
 ## Fetch method state
 
+Pass your server API type and method path to `useMethod<Api, Path>` to infer `params`, `defaultValue`, `parse`, and `result`:
+
 ```tsx
-import { useMethod } from 'typeferry/react'
+import { useMethod, useRpc } from 'typeferry/react'
+import type { GreetingApi } from '../server/greeting'
 
 function Greeting(): React.JSX.Element {
-  const greeting = useMethod({
+  const rpc = useRpc<GreetingApi>()
+  const greeting = useMethod<GreetingApi, 'greeting.hello'>({
     method: 'greeting.hello',
     params: { name: 'Ada' },
-    defaultValue: '' as string,
+    defaultValue: '',
   })
 
   if (greeting.loading) return <p>Loading…</p>
   if (greeting.error) return <p role="alert">Request failed</p>
 
-  return <p>{greeting.result}</p>
+  return (
+    <div>
+      <p>{greeting.result}</p>
+      <button onClick={() => void rpc?.greeting.hello({ name: 'Grace' })}>
+        Greet Grace
+      </button>
+    </div>
+  )
 }
 ```
+
+Use `useRpc<Api>()` when a component only needs to call RPC methods (`rpc.greeting.hello(...)`) without accessing lower-level client lifecycle controls (`useClient<Api>()`). Untyped `useMethod({ method: 'greeting.hello', ... })` and `useMethod<TParams, TResult>({ ... })` calls continue to work without an API schema type.
 
 `useMethod` also supports lazy calls, debouncing, cache controls, HTTP calls, authentication gating, and event-driven refresh. Treat its result as server-authoritative state.
 

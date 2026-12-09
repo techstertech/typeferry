@@ -30,6 +30,27 @@ URL.
 
 ## Call a method
 
+Pass your inferred server API type (from `InferNamespace<...>`) to `Client<Api>` to get typed property access on `client.rpc` as well as compile-time path, parameter, and return-type inference on `client.call(...)` and `client.void(...)`:
+
+```ts
+import { Client } from 'typeferry/client'
+import type { GreetingApi } from '../server/greeting'
+
+const typedClient = new Client<GreetingApi>()
+
+const greeting = await typedClient.rpc.greeting.hello({ name: 'Ada' })
+//    ^? string
+
+const sameGreeting = await typedClient.call('greeting.hello', { name: 'Ada' })
+//    ^? string
+
+await typedClient.void('greeting.hello', { name: 'Ada' })
+```
+
+`client.m` remains available as a deprecated alias for `client.rpc`.
+
+Untyped `Client` instances (`new Client()`) fall back to explicit generic parameters or raw string method names:
+
 ```ts
 interface GreetingInput {
   name: string

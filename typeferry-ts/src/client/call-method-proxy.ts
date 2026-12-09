@@ -11,6 +11,9 @@ export function callMethodProxy(client: Client, path = ''): ProxyMethodCall {
   return new Proxy(function () {} as ProxyMethodCall, {
     get(_, prop) {
       if (typeof prop === 'symbol') return undefined
+      // Prevent Promise.resolve(client.rpc) or async returns from treating the
+      // proxy as a thenable and dispatching an RPC named "then".
+      if (prop === 'then') return undefined
       if (COERCION_PROPS.has(prop)) return () => path
       const newPath = path ? `${path}.${prop}` : prop
       return callMethodProxy(client, newPath)

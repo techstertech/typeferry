@@ -45,10 +45,12 @@ npm install https://github.com/techstertech/typeferry/releases/download/v0.21.0/
   CLIENT & UI (TypeScript — zero codegen, inferred from server types)
   +-------------------------------------------------------------------------+
   | Client<Api> (HTTP + WS, retries, admission, Web Locks token refresh)    |
-  |   +-- client.m.<namespace>.<method>(...)   typed RPC calls              |
-  |   +-- Minimongo & MongoLiveView            in-memory + live delta state |
-  |   +-- typeferry/react hooks                useMethod, useRemoteEvent,   |
-  |                                            useMongoLivePublication      |
+  |   +-- client.rpc.<namespace>.<method>(...)  typed RPC calls              |
+  |   +-- client.call('<ns>.<method>', ...)     typed dot-path calls         |
+  |   +-- Minimongo & MongoLiveView             in-memory + live delta state |
+  |   +-- typeferry/react hooks                 useRpc, useMethod,           |
+  |                                             useRemoteEvent,              |
+  |                                             useMongoLivePublication      |
   +-----------------+------------------+-------------------+----------------+
                     |                  |                   |
                     v                  v                   v
@@ -103,7 +105,11 @@ import type { GreetingApi } from '../server/greeting'
 
 const client = new Client<GreetingApi>({ host: '127.0.0.1', port: 8002 })
 
-const message = await client.m.greeting.hello({ name: 'Ada' })
+const message = await client.rpc.greeting.hello({ name: 'Ada' })
+//    ^? string
+
+// Or use typed dot-path calls when passing options or dynamic names:
+const messageViaCall = await client.call('greeting.hello', { name: 'Ada' })
 //    ^? string
 ```
 
@@ -173,15 +179,15 @@ registerNamespace(MessagesMethods)
 
 ```tsx
 // client/messages-panel.tsx
-import { useAuth, useClient, useMethod } from 'typeferry/react'
+import { useAuth, useMethod, useRpc } from 'typeferry/react'
 import { MESSAGES_CHANGED, type Message } from '@/common/messages'
 import type { MessageApi } from '@/server/methods/messages'
 
 export function MessagesPanel({ ownerId }: { ownerId: string }) {
-  const client = useClient<MessageApi>()
+  const rpc = useRpc<MessageApi>()
   const { authenticated } = useAuth()
 
-  const messages = useMethod<undefined, readonly Message[]>({
+  const messages = useMethod<MessageApi, 'messages.list'>({
     method: 'messages.list',
     event: MESSAGES_CHANGED,
     channel: ownerId,
@@ -190,8 +196,8 @@ export function MessagesPanel({ ownerId }: { ownerId: string }) {
   })
 
   async function send(text: string): Promise<void> {
-    if (!client) return
-    await client.m.messages.create({ text })
+    if (!rpc) return
+    await rpc.messages.create({ text })
   }
 
   if (messages.loading) return <p>Loading…</p>

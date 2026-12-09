@@ -147,7 +147,7 @@ registerNamespace(GreetingMethods)
 await server.isReady()
 ```
 
-Clients can call the method as `client.m.greeting.hello({ name: 'Ada' })` when parameterized with `GreetingApi`. The decorators turn the class method into an HTTP and WebSocket RPC endpoint, while `@Schema()` validates network input at runtime. The `Server` constructor installs both transports; call `server.close()` during graceful shutdown.
+Clients can call the method as `client.rpc.greeting.hello({ name: 'Ada' })` or `client.call('greeting.hello', { name: 'Ada' })` when parameterized with `GreetingApi` (`client.m` remains as a deprecated alias). The decorators turn the class method into an HTTP and WebSocket RPC endpoint, while `@Schema()` validates network input at runtime. The `Server` constructor installs both transports; call `server.close()` during graceful shutdown.
 
 ### Origin admission
 

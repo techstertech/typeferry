@@ -3,7 +3,7 @@
  * decorator-based TypeFerry namespace classes.
  *
  * Bridges the gap between runtime decorator metadata and compile-time
- * type inference, enabling autocomplete on `client.m.ai.generation.abort(...)`.
+ * type inference, enabling autocomplete on `client.rpc.ai.generation.abort(...)`.
  *
  * @module typeferry/server/decorators/infer
  */

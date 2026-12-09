@@ -1346,4 +1346,48 @@ describe('Client', () => {
       expect(client.context).toEqual({})
     })
   })
+
+  describe('rpc proxy', () => {
+    let client: Client
+
+    beforeEach(() => {
+      const storage: Record<string, string> = {}
+      vi.stubGlobal('localStorage', {
+        getItem: vi.fn((key: string) => storage[key] ?? null),
+        setItem: vi.fn((key: string, value: string) => {
+          storage[key] = value
+        }),
+        removeItem: vi.fn((key: string) => {
+          Reflect.deleteProperty(storage, key)
+        }),
+      })
+
+      client = new Client({ host: 'localhost' })
+    })
+
+    afterEach(async () => {
+      vi.unstubAllGlobals()
+      await client.close().catch(() => undefined)
+    })
+
+    it('exposes client.rpc as the same proxy instance as deprecated client.m and forwards path, params, and options', async () => {
+      expect(client.rpc).toBe(client.m)
+
+      const callSpy = vi
+        .spyOn(client, 'call')
+        .mockResolvedValue('Hello, Ada!' as never)
+
+      const result = await (client.rpc as any).greeting.hello(
+        { name: 'Ada' },
+        { timeout: 5000 },
+      )
+
+      expect(result).toBe('Hello, Ada!')
+      expect(callSpy).toHaveBeenCalledWith(
+        'greeting.hello',
+        { name: 'Ada' },
+        { timeout: 5000 },
+      )
+    })
+  })
 })

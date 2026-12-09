@@ -18,7 +18,7 @@ instructions are separate from application guidance.
 
 - [Server and RPC](https://github.com/techstertech/typeferry/blob/main/docs/typescript/server-rpc.md): Server lifecycle, namespaces, methods, Zod validation, protection, and caching.
 - [Client](https://github.com/techstertech/typeferry/blob/main/docs/typescript/client.md): Framework-agnostic HTTP and WebSocket client.
-- [React](https://github.com/techstertech/typeferry/blob/main/docs/typescript/react.md): Provider, hooks (`useMethod`, `useRemoteEvent`, `useSubscribe`, `useMongoLivePublication`), RPC state, and subscriptions.
+- [React](https://github.com/techstertech/typeferry/blob/main/docs/typescript/react.md): Provider, hooks (`useRpc`, `useMethod`, `useRemoteEvent`, `useSubscribe`, `useMongoLivePublication`), RPC state, and subscriptions.
 - [Authentication](https://github.com/techstertech/typeferry/blob/main/docs/typescript/authentication.md): Context, sessions, cookies, OAuth, Web Locks refresh, and security boundaries.
 - [WorkOS AuthKit and RBAC](https://github.com/techstertech/typeferry/blob/main/docs/typescript/workos.md): Sealed-cookie BFF (`typeferry/workos/server`), `@RequireOrg`, `@RequirePermission`, webhook revocation, React provider, and `createFakeWorkOS`.
 - [Events and channels](https://github.com/techstertech/typeferry/blob/main/docs/typescript/events-and-channels.md): Real-time publication, invalidation patterns, and `revalidateOnDelivery`.

@@ -126,4 +126,28 @@ describe('callMethodProxy', () => {
       expect(proxy.toString()).toBe('')
     })
   })
+
+  describe('thenable safety', () => {
+    it('should return undefined for then at root and nested paths', () => {
+      const client = createMockClient()
+      const proxy = callMethodProxy(client) as unknown as {
+        then: unknown
+        ai: { then: unknown }
+      }
+
+      expect(proxy.then).toBeUndefined()
+      expect(proxy.ai.then).toBeUndefined()
+      expect(client.call).not.toHaveBeenCalled()
+    })
+
+    it('should resolve Promise.resolve(proxy) without invoking client.call', async () => {
+      const client = createMockClient()
+      const proxy = callMethodProxy(client)
+
+      const resolved = await Promise.resolve(proxy)
+
+      expect(resolved).toBe(proxy)
+      expect(client.call).not.toHaveBeenCalled()
+    })
+  })
 })
