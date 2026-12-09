@@ -291,9 +291,9 @@ Most full-stack stacks force humans and AI agents to coordinate four moving part
 
 ## Run the reference application
 
-The [`template/`](template/) directory is a complete standalone React, Node.js, and MongoDB application demonstrating migrations, `@Protected()` methods, Zod validation, acknowledged writes, owner-scoped real-time invalidation, and split unit/integration/browser tests.
+The [`template/`](template/) directory is a complete standalone, database-agnostic React and Node.js application demonstrating `@Protected()` methods, Zod validation, a replaceable `MessageStore` persistence seam, owner-scoped real-time invalidation, and split unit/integration/browser tests.
 
-Prerequisites: Git, [Mise](https://mise.jdx.dev/), and Docker with Compose. Run from a local clone:
+Prerequisites: Git and [Mise](https://mise.jdx.dev/). Run from a local clone:
 
 ```sh
 git clone https://github.com/techstertech/typeferry.git
@@ -301,7 +301,6 @@ cd typeferry/template
 mise install
 mise exec -- npm ci
 cp .env.server.example .env.server
-docker compose up -d mongodb
 mise exec -- npm run develop
 ```
 

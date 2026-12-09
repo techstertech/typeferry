@@ -27,20 +27,9 @@ Run optional grey-box Dynamic Application Security Testing (DAST) against an eph
    docker network create --internal "typeferry-dast-net-${run_id}"
    ```
 
-2. **Start isolated backing stores inside the network (no host volume mounts):**
+2. **Start optional backing stores inside the network (custom harness only):**
 
-   Use the same replica-set flags as [`template/compose.yaml`](../../template/compose.yaml) with a digest-pinned MongoDB image from [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) and ephemeral container storage (`--rm`, no persistent named volume):
-
-   ```sh
-   docker run -d --rm \
-     --name "typeferry-dast-mongo-${run_id}" \
-     --network "typeferry-dast-net-${run_id}" \
-     --network-alias mongodb \
-     mongo:7.0@sha256:8bb4442761a63a8dda452744082cdac9644b429807eb977b42324a63cef59ca4 \
-     mongod --replSet rs0 --bind_ip_all --setParameter indexBuildMinAvailableDiskSpaceMB=50
-   ```
-
-   Wait until `mongosh` initializes `rs0` on the ephemeral MongoDB container, and optionally start the digest-pinned `redis:7.4-alpine@sha256:...` sidecar from [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) and [`.github/workflows/release.yml`](../../.github/workflows/release.yml) when exercising `clusterRevocation` or Redis transport rate limits.
+   The stock [`template/`](../../template/) starter runs with an in-memory `MessageStore` seam and requires no external database container. When testing a custom MongoDB or Redis integration harness, start ephemeral (`--rm`, no persistent named volume) digest-pinned containers from [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) and [`.github/workflows/release.yml`](../../.github/workflows/release.yml) on `typeferry-dast-net-${run_id}` (for example `mongo:7.0@sha256:8bb4442761a63a8dda452744082cdac9644b429807eb977b42324a63cef59ca4` with `mongod --replSet rs0 --bind_ip_all --setParameter indexBuildMinAvailableDiskSpaceMB=50` or `redis:7.4-alpine@sha256:...`).
 
 3. **Build and launch the containerized `template/` target:**
 
@@ -59,7 +48,6 @@ Run optional grey-box Dynamic Application Security Testing (DAST) against an eph
      -e NODE_ENV=production \
      -e PORT=8002 \
      -e CLIENT_ORIGIN="http://app:8002" \
-     -e DATABASE_URL="mongodb://mongodb:27017/typeferry_dast?replicaSet=rs0" \
      -e SAMPLE_AUTH_TOKEN="${ephemeral_secret}" \
      "typeferry-dast-target:${run_id}"
    ```

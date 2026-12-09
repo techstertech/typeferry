@@ -95,6 +95,7 @@ describe('template toolchain', () => {
     const obsoleteFiles = [
       '.prettierignore',
       '.prettierrc.json',
+      'compose.yaml',
       'develop.ts',
       'Dockerfile.development',
       'scripts/vite-dev-proxy.ts',
@@ -111,8 +112,7 @@ describe('template toolchain', () => {
       expect(existsSync(new URL(path, templateRoot)), path).toBe(false)
     }
 
-    const compose = readTemplateFile('compose.yaml')
-    expect(compose).not.toContain('development:')
-    expect(compose).not.toContain('development-node-modules')
+    expect(manifest.dependencies).not.toHaveProperty('mongodb')
+    expect(manifest.devDependencies).not.toHaveProperty('mongodb-memory-server')
   })
 })

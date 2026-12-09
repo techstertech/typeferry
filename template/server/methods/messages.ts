@@ -15,7 +15,7 @@ import type {
   MessagesChangedEvent,
 } from '@/common/messages'
 import { MESSAGES_CHANGED_EVENT } from '@/common/messages'
-import { getMessagesCollection } from '@/server/data/collections/messages'
+import { getMessageStore } from '@/server/data/message-store'
 
 const createMessageSchema = z.object({
   text: z.string().trim().min(1).max(280),
@@ -26,13 +26,10 @@ const createMessageSchema = z.object({
 export class MessagesMethods {
   @Method()
   async list(client: ClientNode): Promise<readonly Message[]> {
-    const records = await getMessagesCollection()
-      .find({ ownerId: String(client.userId) })
-      .sort({ createdAt: -1 })
-      .toArray()
+    const records = await getMessageStore().listByOwner(String(client.userId))
 
     return records.map(record => ({
-      id: String(record._id),
+      id: record.id,
       text: record.text,
       createdAt: record.createdAt.toISOString(),
     }))
@@ -47,16 +44,16 @@ export class MessagesMethods {
     const ownerId = String(client.userId)
     const text = input.text.trim()
     const createdAt = new Date()
-    const result = await getMessagesCollection().insertOne({
+    const stored = await getMessageStore().create({
       ownerId,
       text,
       createdAt,
     })
 
     const message: Message = {
-      id: result.insertedId.toHexString(),
-      text,
-      createdAt: createdAt.toISOString(),
+      id: stored.id,
+      text: stored.text,
+      createdAt: stored.createdAt.toISOString(),
     }
     const event: MessagesChangedEvent = {
       messageId: message.id,

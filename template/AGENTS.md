@@ -31,11 +31,11 @@ application workflows and this file for template-specific constraints.
   a parallel raw-CSS component system.
 - Consume only published `typeferry` exports. Never alias or import its
   source tree.
-- The official `mongodb` driver is the only database abstraction. Do not add
-  Mongoose. Local MongoDB runs as a single-node replica set on host port 27018
-  so change streams and transactions work by default.
-- Run migrations before accepting TypeFerry traffic. Add ordered migrations to
-  `server/migrations`; never mutate an already-applied migration.
+- The template ships database-agnostic with a typed `MessageStore` port and
+  ephemeral `InMemoryMessageStore` seam in `server/data/message-store.ts`.
+  Replace it with your chosen database adapter (such as `typeferry/mongodb`,
+  `typeferry/sqlite`, or a SQL client) before production without leaking storage
+  details into `client/` or `common/`.
 - Protected persisted changes emit owner-scoped TypeFerry events only after the
   database write succeeds. Clients treat events as invalidations and refetch
   authoritative RPC state.
@@ -63,8 +63,8 @@ application workflows and this file for template-specific constraints.
 ## Tests and verification
 
 - Pure and non-DOM tests use `*.unit.spec.ts(x)` with Vitest Unit.
-- MongoDB tests use `*.integration.spec.ts(x)` and the replica-set-backed
-  integration setup.
+- Server integration tests use `*.integration.spec.ts(x)` with the integration
+  test setup and store reset hooks.
 - React and DOM tests use `*.browser.spec.tsx` with Vitest Browser and Chromium;
   never add jsdom.
 - Design tests before implementation. Run the affected split suite first, then

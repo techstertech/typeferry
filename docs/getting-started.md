@@ -7,7 +7,6 @@ current application framework.
 
 - Git
 - [Mise](https://mise.jdx.dev/)
-- Docker with Compose support
 
 The template pins its runtime in `template/.mise.toml` and uses its own npm project. Run all commands in this guide from `template/` unless stated otherwise.
 
@@ -21,25 +20,17 @@ mise exec -- npm ci
 ```
 
 The template installs the verified `typeferry` release tarball from GitHub Releases. Its lockfile
-pins the `v0.26.0` release archive (`typeferry-0.26.0.tgz`) and its integrity digest.
+pins the `v0.27.0` release archive (`typeferry-0.27.0.tgz`) and its integrity digest.
 
-## 2. Start MongoDB
-
-```sh
-docker compose up -d mongodb
-```
-
-The local database is a single-node replica set so change streams and transactions work like the production APIs they exercise.
-
-## 3. Configure development values
+## 2. Configure development values
 
 ```sh
 cp .env.server.example .env.server
 ```
 
-The included sample bearer token is a development seam only. Do not deploy it or treat it as an identity system.
+The included sample bearer token and in-memory `MessageStore` are development seams only. Replace them with a real identity system and database before deploying.
 
-## 4. Run the application
+## 3. Run the application
 
 ```sh
 mise exec -- npm run develop
@@ -56,7 +47,7 @@ owned by the installed TypeFerry package.
 See the [application framework guide](typescript/application-framework.md) for
 the complete command contract and optional configuration.
 
-## 5. Trace one RPC call
+## 4. Trace one RPC call
 
 The example flow is:
 
@@ -68,7 +59,7 @@ The example flow is:
 
 Read [server and RPC](typescript/server-rpc.md) and [React integration](typescript/react.md) to build the same flow in your application.
 
-## 6. Verify the template
+## 5. Verify the template
 
 ```sh
 mise exec -- npm run format:check
@@ -78,7 +69,7 @@ mise exec -- npm test
 mise exec -- npm run build
 ```
 
-Browser tests require Playwright's Chromium dependencies. MongoDB integration tests require the local replica set.
+Browser tests require Playwright's Chromium dependencies.
 
 ## Next steps
 

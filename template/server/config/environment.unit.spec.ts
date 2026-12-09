@@ -4,8 +4,6 @@ import { parseEnvironment } from '@/server/config/environment'
 
 const validEnvironment: NodeJS.ProcessEnv = {
   CLIENT_ORIGIN: 'http://localhost:8000',
-  DATABASE_URL:
-    'mongodb://127.0.0.1:27018/template?replicaSet=rs0&directConnection=true',
   LOG_LEVEL: 'info',
   NODE_ENV: 'test',
   PORT: '8002',

@@ -1,5 +1,8 @@
 # TypeFerry project template architecture
 
+> **Status: Superseded** by [Database-agnostic TypeFerry project template](2026-12-08-database-agnostic-project-template.md).
+> The template no longer uses MongoDB, `compose.yaml`, `DATABASE_URL`, or migrations by default; it now uses an in-memory `MessageStore` development seam.
+
 ## Context
 
 The TypeFerry repository needed a small but production-minded application starter

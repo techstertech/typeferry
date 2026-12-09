@@ -1,20 +1,18 @@
-# TypeFerry React + MongoDB template
+# TypeFerry React template
 
-A production-minded starter for a typed TypeFerry application. It includes a
-React and Tailwind client, package-managed development server, Node/TypeFerry backend,
-official MongoDB driver, protected RPC methods, owner-scoped real-time events,
-ordered migrations, structured logs, and split Vitest coverage.
+A production-minded, database-agnostic starter for a typed TypeFerry
+application. It includes a React and Tailwind client, package-managed
+development server, Node/TypeFerry backend, protected RPC methods, owner-scoped
+real-time invalidation events, a replaceable `MessageStore` persistence seam,
+structured logs, and split Vitest coverage.
 
 ## Requirements
 
 - [Mise](https://mise.jdx.dev/)
-- Docker with Compose
 
 The project pins Node 26.5.1 through `.mise.toml` and uses its bundled npm
-11.17.0. MongoDB is published only on `127.0.0.1:27018` to avoid remote access
-and collisions with a conventional local MongoDB on 27017. The commands below assume Mise's shell
-activation is enabled; in non-interactive automation, prefix them with
-`mise exec --`.
+11.17.0. The commands below assume Mise's shell activation is enabled; in
+non-interactive automation, prefix them with `mise exec --`.
 
 ## Start the template
 
@@ -22,7 +20,6 @@ activation is enabled; in non-interactive automation, prefix them with
 mise install
 npm ci
 cp .env.server.example .env.server
-docker compose up -d mongodb
 npm run develop
 ```
 
@@ -30,13 +27,6 @@ Open <http://localhost:8000>. TypeFerry serves the React client and proxies both
 TypeFerry HTTP routes and `/typeferry-ws` WebSocket upgrades to the backend on
 port 8002 during development, so the client uses `window.location.origin`
 without manual host, port, or protocol configuration.
-
-The Compose service initializes a single-node `rs0` replica set. The example
-connection uses `directConnection=true`, enabling change streams and
-transactions while keeping local member discovery stable.
-
-The local database has no authentication. Keep its published port on loopback.
-Configure authentication before allowing remote database access.
 
 ## Sample architecture
 
@@ -50,15 +40,18 @@ The `messages` namespace demonstrates the intended flow:
 
 1. The TypeFerry server authenticates the development token and exposes protected
    `messages.list` and `messages.create` methods.
-2. `messages.create` inserts through the official MongoDB driver.
+2. `messages.create` persists through the `MessageStore` seam in
+   `server/data/message-store.ts`.
 3. After the acknowledged write, the server emits `messages:changed` on the
    authenticated owner's private channel.
 4. React receives the event through `useRemoteEvent` and refetches the
    authoritative list instead of treating the event payload as durable state.
 
-The committed token is intentionally limited to local template development.
-Replace this seam with the application's real authentication provider before
-shipping.
+Both `InMemoryMessageStore` and the committed `SAMPLE_AUTH_TOKEN` are
+development seams. Replace `InMemoryMessageStore` (via `setMessageStore(...)`
+or by implementing `MessageStore` with your chosen database such as PostgreSQL,
+`typeferry/sqlite`, or `typeferry/mongodb`) and replace `SAMPLE_AUTH_TOKEN` with
+a real authentication provider before shipping to production.
 
 ## Commands
 
@@ -80,8 +73,8 @@ interface remains suitable for automation.
 
 ```sh
 npm run develop          # Vite + watched Node backend
-npm run test:unit        # pure/config tests
-npm run test:integration # replica-set MongoDB tests
+npm run test:unit        # pure/config/store tests
+npm run test:integration # server method + store integration tests
 npm run test:browser     # Chromium React tests
 npm run typecheck
 npm run lint
@@ -90,9 +83,7 @@ npm run build
 npm audit --audit-level=low
 ```
 
-Integration tests use an isolated in-memory replica set and do not modify the
-Compose database. Browser tests run in a real headless Chromium environment,
-not jsdom.
+Browser tests run in a real headless Chromium environment, not jsdom.
 
 TypeFerry owns the Vite, Vitest, ESLint, and Prettier presets behind these
 commands. Add `typeferry.config.ts`, `eslint.config.ts`, or `prettier.config.mjs`
@@ -104,7 +95,6 @@ Server configuration is validated at startup:
 
 - `CLIENT_ORIGIN`: allowed browser origin (falls back to `RENDER_EXTERNAL_URL`
   on Render when unset; set explicitly when using a custom domain).
-- `DATABASE_URL`: MongoDB replica-set connection string.
 - `LOG_LEVEL`: `debug`, `info`, `warn`, or `error`.
 - `NODE_ENV`: `development`, `test`, or `production`.
 - `PORT`: TypeFerry HTTP/WebSocket port.
@@ -135,27 +125,19 @@ the Vite assets, SPA routes, `/healthz`, RPC, and WebSocket traffic on one port.
 
 ```sh
 docker build -t typeferry-template .
-MONGODB_NETWORK=$(docker inspect \
-  --format '{{range .NetworkSettings.Networks}}{{.NetworkID}}{{end}}' \
-  "$(docker compose ps --quiet mongodb)")
 docker run --rm \
-  --network "$MONGODB_NETWORK" \
   --env-file .env.server \
   --env CLIENT_ORIGIN=http://localhost:8002 \
-  --env 'DATABASE_URL=mongodb://mongodb:27017/typeferry-template?replicaSet=rs0&directConnection=true' \
   --publish 8002:8002 \
   typeferry-template
 ```
 
 Container environments should inject configuration through Docker or the
 deployment platform; `.env.server` is not copied into the image. `/healthz`
-checks the live MongoDB connection and drives the image health check.
-Start the Compose database before this command. The application container joins
-its existing network and uses the `mongodb` service name. The host port remains
-available only on loopback for applications running outside Docker.
+checks `getMessageStore().checkHealth()` and drives the image health check.
 
 For Render, deploy directly from the included [`render.yaml`](render.yaml)
 Blueprint using the same Docker image. Render injects `PORT` and
-`RENDER_EXTERNAL_URL` automatically; configure `DATABASE_URL`,
-`SAMPLE_AUTH_TOKEN`, and (for a custom domain) `CLIENT_ORIGIN` in the Render
-dashboard.
+`RENDER_EXTERNAL_URL` automatically; configure `SAMPLE_AUTH_TOKEN` and (for a
+custom domain) `CLIENT_ORIGIN` in the Render dashboard alongside any database
+environment variables added by your application.

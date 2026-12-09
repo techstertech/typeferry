@@ -6,7 +6,7 @@ The TypeScript implementation (`typeferry-ts/`) is marked `"private": true` to p
 
 | Implementation | Distribution identity | Version | Status |
 |---|---|---|---|
-| TypeScript | [`techstertech/typeferry` GitHub Releases](https://github.com/techstertech/typeferry/releases) (`typeferry-<version>.tgz`) | `0.26.0` | Published at [`v0.26.0`](https://github.com/techstertech/typeferry/releases/tag/v0.26.0); npm publication retired |
+| TypeScript | [`techstertech/typeferry` GitHub Releases](https://github.com/techstertech/typeferry/releases) (`typeferry-<version>.tgz`) | `0.27.0` | Published at [`v0.27.0`](https://github.com/techstertech/typeferry/releases/tag/v0.27.0); npm publication retired |
 | Python | `typeferry-py` | `0.2.0` | Temporary identity; publication disabled |
 | Go | `github.com/leonardoventurini/typeferry/typeferry-go` | Untagged | Approved API; local and remote parity passed; no release tag |
 
@@ -40,6 +40,17 @@ adapter dependencies. MongoDB live views, a Go client and extra OAuth providers
 are outside the accepted shared server scope.
 
 ## TypeScript release
+
+### `v0.27.0` GitHub Release
+
+`v0.27.0` bundles the offline consumer agent guide (`dist/AGENTS.md`) and emits template reference CLI notices, isolates `typeferry/react` and `mongodb/live/client` from optional peer `mongodb` (`canonicalId` extracted into `src/mongodb/live/canonical-id.ts` and verified in `verify-application-consumer.mjs`), and adds the ordered lease-locked MongoDB migration runner (`runMongoMigrations`, `assertMongoMigrationList`, `MongoMigration`, `RunMongoMigrationsOptions`) to `typeferry/mongodb`, alongside signed SLSA build provenance and SPDX SBOM attestations via [GitHub Release `v0.27.0`](https://github.com/techstertech/typeferry/releases/tag/v0.27.0) on tag commit `5d1a589` (workflow run `48197669936`).
+
+- Tarball URL: `https://github.com/techstertech/typeferry/releases/download/v0.27.0/typeferry-0.27.0.tgz`
+- Size: `490,955` bytes
+- SHA-256: `ff61d6c61cf0dac09f0d90b2d5c6c13f5aeb5ca5740730b99e1aa27101936834`
+- Provenance bundle URL: `https://github.com/techstertech/typeferry/releases/download/v0.27.0/typeferry-0.27.0.tgz.intoto.jsonl`
+- SBOM URL: `https://github.com/techstertech/typeferry/releases/download/v0.27.0/typeferry-0.27.0.tgz.spdx.json`
+- Attestations: `gh attestation verify` passed for both `https://slsa.dev/provenance/v1` (online and offline `--bundle`) and `https://spdx.dev/Document`.
 
 ### `v0.26.0` GitHub Release
 

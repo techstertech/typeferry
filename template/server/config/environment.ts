@@ -10,7 +10,6 @@ const originSchema = z.url().transform(value => new URL(value).origin)
 
 const environmentSchema = z.object({
   CLIENT_ORIGIN: originSchema,
-  DATABASE_URL: z.string().min(1).startsWith('mongodb'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   NODE_ENV: z
     .enum(['development', 'test', 'production'])

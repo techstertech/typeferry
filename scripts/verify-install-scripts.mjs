@@ -25,10 +25,6 @@ const ALLOWED_INSTALL_SCRIPTS = {
   ]),
   template: new Set([
     'node_modules/esbuild',
-    'node_modules/fsevents',
-    'node_modules/mongodb-memory-server',
-    'node_modules/unrs-resolver',
-    'node_modules/vite/node_modules/fsevents',
   ]),
 }
 

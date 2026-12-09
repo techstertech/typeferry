@@ -8,11 +8,11 @@ TypeFerry repository itself, use the separate
 ## Start with the supported path
 
 Prefer the [application template](../../template/README.md) when starting a
-React and MongoDB application. It is executable reference code, not framework
+React and Node.js application. It is executable reference code, not framework
 source to import. For an existing application, install the verified release tarball:
 
 ```sh
-npm install https://github.com/techstertech/typeferry/releases/download/v0.26.0/typeferry-0.26.0.tgz
+npm install https://github.com/techstertech/typeferry/releases/download/v0.27.0/typeferry-0.27.0.tgz
 ```
 
 Before editing, inspect the application's `package.json`, nearest `AGENTS.md`,

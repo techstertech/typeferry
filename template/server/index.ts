@@ -4,14 +4,9 @@ import { Server } from 'typeferry/server'
 
 import { MESSAGES_CHANGED_EVENT } from '@/common/messages'
 import { env } from '@/server/config/environment'
-import {
-  connectDatabase,
-  disconnectDatabase,
-  getDatabase,
-} from '@/server/data/database'
+import { getMessageStore } from '@/server/data/message-store'
 import { logger } from '@/server/logging/logger'
 import { registerMessageMethods } from '@/server/methods/messages'
-import { runMigrations } from '@/server/migrations'
 import { configureStaticClient } from '@/server/static-client'
 
 interface AuthContext {
@@ -21,9 +16,6 @@ interface AuthContext {
 let activeServer: Server | undefined
 
 async function start(): Promise<void> {
-  await connectDatabase()
-  await runMigrations()
-
   const server = new Server({
     host: '0.0.0.0',
     port: env.PORT,
@@ -59,7 +51,11 @@ async function start(): Promise<void> {
   registerMessageMethods()
   server.app.get('/healthz', async context => {
     try {
-      await getDatabase().command({ ping: 1 })
+      const healthy = await getMessageStore().checkHealth()
+      if (!healthy) {
+        return context.json({ status: 'unavailable' }, 503)
+      }
+
       return context.json({ status: 'ok' })
     } catch {
       return context.json({ status: 'unavailable' }, 503)
@@ -81,7 +77,6 @@ async function start(): Promise<void> {
     logger.info({ signal }, 'Shutting down')
     server.acceptConnections = false
     await server.close()
-    await disconnectDatabase()
   }
 
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
@@ -94,6 +89,5 @@ async function start(): Promise<void> {
 void start().catch(async (error: unknown): Promise<void> => {
   logger.error({ error }, 'Server startup failed')
   await activeServer?.close()
-  await disconnectDatabase()
   process.exitCode = 1
 })

@@ -35,12 +35,10 @@ build:
 docker-build:
     docker build --tag "{{ image }}" .
 
-# Run the image on the existing Compose database network.
+# Run the production container image.
 docker-run *args:
     docker run --rm \
-        --network "$(docker inspect --format '{{ '{{range .NetworkSettings.Networks}}{{.NetworkID}}{{end}}' }}' "$(docker compose ps --quiet mongodb)")" \
         --env-file .env.server \
         --env CLIENT_ORIGIN=http://localhost:8002 \
-        --env 'DATABASE_URL=mongodb://mongodb:27017/typeferry-template?replicaSet=rs0&directConnection=true' \
         --publish 8002:8002 \
         "{{ image }}" "$@"
