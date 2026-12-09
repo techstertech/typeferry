@@ -195,7 +195,7 @@
     "@types/node": "^24.13.3",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "@types/sinon": "^10.0.16",
+    "@types/sinon": "^22.0.2",
     "@types/ws": "^8",
     "@vitest/coverage-v8": "4.1.12",
     "@workos-inc/node": "^12.4.1",
@@ -204,7 +204,7 @@
     "postcss": "^8.5.26",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "sinon": "^18.0.0",
+    "sinon": "^22.1.0",
     "typescript": "^5.9.3"
   },
   "overrides": {
