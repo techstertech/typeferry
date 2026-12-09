@@ -199,7 +199,7 @@
     "@types/ws": "^8",
     "@vitest/coverage-v8": "4.1.12",
     "@workos-inc/node": "^12.4.1",
-    "jsdom": "^30.0.1",
+    "jsdom": "^31.0.1",
     "mongodb": "^7.9.1",
     "postcss": "^8.5.26",
     "react": "^19.3.1",
