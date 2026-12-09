@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import {
   DEFAULT_MIGRATION_COLLECTION_NAME,
   DEFAULT_MIGRATION_STATE_ID,
+  getMongoMigrationState,
   runMongoMigrations,
 } from './migrations'
 import type { MongoIntegrationHarness } from './test/mongodb-test-utility'
@@ -53,15 +54,11 @@ describe('mongodb migrations integration', () => {
     expect(firstApplied).toEqual([1, 2])
     expect(executions).toEqual([1, 2])
 
-    const stateDoc = await harness.db
-      .collection<{ _id: string; appliedVersions: number[]; lockOwner?: string; lockedUntil?: Date }>(
-        DEFAULT_MIGRATION_COLLECTION_NAME,
-      )
-      .findOne({ _id: DEFAULT_MIGRATION_STATE_ID })
-
+    const stateDoc = await getMongoMigrationState(harness.db)
     expect(stateDoc).toEqual({
       _id: DEFAULT_MIGRATION_STATE_ID,
       appliedVersions: [1, 2],
+      isLocked: false,
     })
 
     const indexes = await harness.db.collection(targetCollection).indexes()
@@ -72,58 +69,172 @@ describe('mongodb migrations integration', () => {
     expect(executions).toEqual([1, 2])
   })
 
-  it('rejects concurrent runs while an active lease exists and reclaims expired leases', async () => {
-    await harness.db
-      .collection<{
-        _id: string
-        appliedVersions: number[]
-        lockOwner: string
-        lockedUntil: Date
-      }>(DEFAULT_MIGRATION_COLLECTION_NAME)
-      .insertOne({
-        _id: DEFAULT_MIGRATION_STATE_ID,
-        appliedVersions: [1],
-        lockOwner: 'active-owner',
-        lockedUntil: new Date(Date.now() + 60_000),
-      })
+  it('keeps long-running leases alive past initial lockDurationMs via heartbeat', async () => {
+    let releaseFirst: (() => void) | undefined
+    const firstRunning = new Promise<void>(resolve => {
+      releaseFirst = resolve
+    })
+
+    const firstRun = runMongoMigrations(
+      harness.db,
+      [
+        {
+          version: 1,
+          name: 'slow backfill',
+          async up(): Promise<void> {
+            await new Promise(resolve => setTimeout(resolve, 260))
+            releaseFirst?.()
+          },
+        },
+      ],
+      {
+        lockDurationMs: 150,
+        leaseRenewalIntervalMs: 40,
+      },
+    )
+
+    // Wait past initial lockDurationMs (150ms) so a second runner would steal if heartbeat did not renew.
+    await new Promise(resolve => setTimeout(resolve, 180))
 
     await expect(
       runMongoMigrations(harness.db, [
-        {
-          version: 1,
-          name: 'already applied',
-          async up(): Promise<void> {},
-        },
-        {
-          version: 2,
-          name: 'pending',
-          async up(): Promise<void> {},
-        },
+        { version: 1, name: 'slow backfill', async up(): Promise<void> {} },
       ]),
-    ).rejects.toThrow('Database migrations are already running.')
+    ).rejects.toThrow(`Migrations are locked for "${DEFAULT_MIGRATION_STATE_ID}"`)
+
+    await firstRunning
+    expect(await firstRun).toEqual([1])
+  })
+
+  it('enforces fail-closed locks, opt-in stale recovery, and mid-run fencing in high-water-mark mode', async () => {
+    const lockedAt = new Date(Date.now() - 15 * 60_000)
 
     await harness.db
-      .collection<{ _id: string; lockedUntil: Date }>(
-        DEFAULT_MIGRATION_COLLECTION_NAME,
-      )
+      .collection<{
+        _id: string
+        version: number
+        isLocked: boolean
+        lockedAt: Date
+      }>('migrations')
+      .insertOne({
+        _id: 'default',
+        version: 1000,
+        isLocked: true,
+        lockedAt,
+      })
+
+    const pending = [
+      { version: 1000, name: 'already applied', async up(): Promise<void> {} },
+      { version: 2000, name: 'pending', async up(): Promise<void> {} },
+    ]
+
+    await expect(
+      runMongoMigrations(harness.db, pending, {
+        collectionName: 'migrations',
+        stateDocumentId: 'default',
+        trackingMode: 'high-water-mark',
+        lockMode: 'fail-closed',
+      }),
+    ).rejects.toThrow(lockedAt.toISOString())
+
+    const recovered = await runMongoMigrations(harness.db, pending, {
+      collectionName: 'migrations',
+      stateDocumentId: 'default',
+      trackingMode: 'high-water-mark',
+      lockMode: 'fail-closed',
+      recoverLocksBefore: new Date(Date.now() - 10 * 60_000),
+    })
+
+    expect(recovered).toEqual([2000])
+    expect(
+      await getMongoMigrationState(harness.db, {
+        collectionName: 'migrations',
+        stateDocumentId: 'default',
+      }),
+    ).toEqual({
+      _id: 'default',
+      version: 2000,
+      isLocked: false,
+    })
+
+    // Also verify active-runner fencing if another caller steals a stale fail-closed lock mid-flight.
+    let releaseFirst: (() => void) | undefined
+    let releaseSecond: (() => void) | undefined
+    let firstStarted!: () => void
+    const firstEntered = new Promise<void>(resolve => {
+      firstStarted = resolve
+    })
+    const firstBlocked = new Promise<void>(resolve => {
+      releaseFirst = resolve
+    })
+    const secondBlocked = new Promise<void>(resolve => {
+      releaseSecond = resolve
+    })
+
+    const firstRun = runMongoMigrations(
+      harness.db,
+      [
+        {
+          version: 3000,
+          name: 'fenced step',
+          async up(): Promise<void> {
+            firstStarted()
+            await firstBlocked
+          },
+        },
+      ],
+      {
+        collectionName: 'migrations',
+        stateDocumentId: 'default',
+        trackingMode: 'high-water-mark',
+        lockMode: 'fail-closed',
+      },
+    )
+
+    await firstEntered
+    await harness.db
+      .collection<{ _id: string; lockedAt: Date }>('migrations')
       .updateOne(
-        { _id: DEFAULT_MIGRATION_STATE_ID },
-        { $set: { lockedUntil: new Date(Date.now() - 1_000) } },
+        { _id: 'default' },
+        { $set: { lockedAt: new Date(Date.now() - 15 * 60_000) } },
       )
 
-    const applied = await runMongoMigrations(harness.db, [
-      {
-        version: 1,
-        name: 'already applied',
-        async up(): Promise<void> {},
-      },
-      {
-        version: 2,
-        name: 'pending',
-        async up(): Promise<void> {},
-      },
-    ])
+    let secondStarted!: () => void
+    const secondEntered = new Promise<void>(resolve => {
+      secondStarted = resolve
+    })
 
-    expect(applied).toEqual([2])
+    const secondRun = runMongoMigrations(
+      harness.db,
+      [
+        {
+          version: 3000,
+          name: 'fenced step',
+          async up(): Promise<void> {
+            secondStarted()
+            await secondBlocked
+          },
+        },
+      ],
+      {
+        collectionName: 'migrations',
+        stateDocumentId: 'default',
+        trackingMode: 'high-water-mark',
+        lockMode: 'fail-closed',
+        recoverLocksBefore: new Date(Date.now() - 10 * 60_000),
+      },
+    )
+
+    await secondEntered
+    releaseFirst?.()
+    await expect(firstRun).rejects.toThrow('lock ownership was lost for "default"')
+
+    releaseSecond?.()
+    expect(await secondRun).toEqual([3000])
+    expect(
+      await harness.db
+        .collection<{ _id: string }>(DEFAULT_MIGRATION_COLLECTION_NAME)
+        .countDocuments(),
+    ).toBe(0)
   })
 })

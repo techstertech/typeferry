@@ -329,8 +329,9 @@ npm run test:integration -- src/mongodb/live
 
 ## Ordered migrations
 
-`typeferry/mongodb` exports `runMongoMigrations` and `assertMongoMigrationList`
-for ordered, lease-locked startup migrations on any native `Db` handle:
+`typeferry/mongodb` exports `runMongoMigrations`, `assertMongoMigrationList`, and
+`getMongoMigrationState` for ordered, lock-fenced startup migrations on any
+native `Db` handle:
 
 ```ts
 import { runMongoMigrations, type MongoMigration } from 'typeferry/mongodb'
@@ -348,7 +349,10 @@ const migrations: readonly MongoMigration[] = [
 await runMongoMigrations(db, migrations)
 ```
 
-Migrations require unique positive integer versions in ascending order. Each
-run acquires an atomic lease document in `migration-state` (configurable via
-`collectionName`, `stateDocumentId`, and `lockDurationMs`) and releases the
-lease when finished.
+Migrations require unique positive integer versions in ascending order. By
+default, `runMongoMigrations` tracks applied versions in `migration-state`
+(`trackingMode: 'applied-versions'`) and holds an expiring lease
+(`lockMode: 'lease'`) renewed automatically by a heartbeat (`leaseRenewalIntervalMs`).
+Set `trackingMode: 'high-water-mark'` and `lockMode: 'fail-closed'` (with optional
+`recoverLocksBefore` and `recoverLocksWithoutTimestamp` for explicit local recovery)
+when migrating existing single-version schemas safely.

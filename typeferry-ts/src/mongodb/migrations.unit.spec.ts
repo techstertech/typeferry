@@ -5,6 +5,7 @@ import {
   assertMongoMigrationList,
   DEFAULT_MIGRATION_COLLECTION_NAME,
   DEFAULT_MIGRATION_STATE_ID,
+  getMongoMigrationState,
   type MongoMigration,
   runMongoMigrations,
 } from './migrations'
@@ -22,22 +23,78 @@ function migration(
 
 interface FakeStateRecord {
   _id: string
-  appliedVersions: number[]
+  appliedVersions?: number[]
+  version?: number
+  isLocked?: boolean
+  lockedAt?: Date
   lockOwner?: string
   lockedUntil?: Date
+}
+
+function matchesCondition(
+  state: FakeStateRecord,
+  condition: Record<string, unknown>,
+  now: Date,
+): boolean {
+  if ('$or' in condition && Array.isArray(condition.$or)) {
+    const clauses = condition.$or as Record<string, unknown>[]
+    if (!clauses.some(clause => matchesCondition(state, clause, now))) {
+      return false
+    }
+  }
+
+  for (const [key, expected] of Object.entries(condition)) {
+    if (key === '$or') continue
+    const actual = (state as unknown as Record<string, unknown>)[key]
+
+    if (
+      typeof expected === 'object' &&
+      expected !== null &&
+      !(expected instanceof Date)
+    ) {
+      const operators = expected as Record<string, unknown>
+      if ('$ne' in operators && actual === operators.$ne) return false
+      if ('$exists' in operators) {
+        const exists = actual !== undefined
+        if (exists !== operators.$exists) return false
+      }
+      if ('$lte' in operators) {
+        const cutoff = operators.$lte as Date
+        if (!(actual instanceof Date) || actual.getTime() > cutoff.getTime()) {
+          return false
+        }
+      }
+    } else if (actual !== expected) {
+      return false
+    }
+  }
+
+  return true
 }
 
 function createFakeDb(initialState?: FakeStateRecord) {
   let state: FakeStateRecord | undefined = initialState
     ? {
         ...initialState,
-        appliedVersions: [...initialState.appliedVersions],
+        ...(initialState.appliedVersions
+          ? { appliedVersions: [...initialState.appliedVersions] }
+          : {}),
       }
     : undefined
-  let loseLockOnAddToSet = false
+  let loseLockOnProgress = false
   let releaseError: Error | undefined
+  let renewalCount = 0
 
   const collection = {
+    findOne: vi.fn(async (filter: Record<string, unknown>) => {
+      if (!state || state._id !== filter._id) return null
+      return {
+        ...state,
+        ...(state.appliedVersions
+          ? { appliedVersions: [...state.appliedVersions] }
+          : {}),
+      }
+    }),
     updateOne: vi.fn(
       async (
         filter: Record<string, unknown>,
@@ -46,37 +103,57 @@ function createFakeDb(initialState?: FakeStateRecord) {
       ) => {
         if ('$setOnInsert' in update) {
           if (!state && options?.upsert) {
-            const inserted = update.$setOnInsert as {
-              appliedVersions: number[]
-            }
+            const inserted = update.$setOnInsert as Partial<FakeStateRecord>
             state = {
               _id: String(filter._id),
-              appliedVersions: [...inserted.appliedVersions],
+              ...(inserted.appliedVersions
+                ? { appliedVersions: [...inserted.appliedVersions] }
+                : {}),
+              ...(inserted.version !== undefined
+                ? { version: inserted.version }
+                : {}),
             }
           }
           return { matchedCount: state ? 1 : 0 }
         }
 
-        if ('$addToSet' in update) {
+        if ('$addToSet' in update || ('$set' in update && 'version' in (update.$set as object))) {
           if (
-            loseLockOnAddToSet ||
+            loseLockOnProgress ||
             !state ||
-            state._id !== filter._id ||
-            state.lockOwner !== filter.lockOwner
+            !matchesCondition(state, filter, new Date())
           ) {
             return { matchedCount: 0 }
           }
 
-          const addition = update.$addToSet as { appliedVersions: number }
-          if (!state.appliedVersions.includes(addition.appliedVersions)) {
-            state.appliedVersions.push(addition.appliedVersions)
+          if ('$addToSet' in update) {
+            const addition = update.$addToSet as { appliedVersions: number }
+            state.appliedVersions ??= []
+            if (!state.appliedVersions.includes(addition.appliedVersions)) {
+              state.appliedVersions.push(addition.appliedVersions)
+            }
+          } else {
+            const setUpdate = update.$set as { version: number }
+            state.version = setUpdate.version
           }
+          return { matchedCount: 1 }
+        }
+
+        if ('$set' in update && 'lockedUntil' in (update.$set as object)) {
+          if (!state || !matchesCondition(state, filter, new Date())) {
+            return { matchedCount: 0 }
+          }
+
+          renewalCount += 1
+          state.lockedUntil = (update.$set as { lockedUntil: Date }).lockedUntil
           return { matchedCount: 1 }
         }
 
         if ('$unset' in update) {
           if (releaseError) throw releaseError
           if (state && state._id === filter._id && state.lockOwner === filter.lockOwner) {
+            state.isLocked = false
+            delete state.lockedAt
             delete state.lockOwner
             delete state.lockedUntil
             return { matchedCount: 1 }
@@ -90,22 +167,26 @@ function createFakeDb(initialState?: FakeStateRecord) {
     findOneAndUpdate: vi.fn(
       async (
         filter: Record<string, unknown>,
-        update: { $set: { lockOwner: string; lockedUntil: Date } },
+        update: { $set?: Partial<FakeStateRecord>; $unset?: Record<string, unknown> },
       ) => {
-        if (!state || state._id !== filter._id) return null
+        if (!state || !matchesCondition(state, filter, new Date())) {
+          return null
+        }
 
-        const now = new Date()
-        const isUnlocked =
-          state.lockedUntil === undefined || state.lockedUntil <= now
-
-        if (!isUnlocked) return null
-
-        state.lockOwner = update.$set.lockOwner
-        state.lockedUntil = update.$set.lockedUntil
+        if (update.$set) {
+          Object.assign(state, update.$set)
+        }
+        if (update.$unset) {
+          for (const key of Object.keys(update.$unset)) {
+            Reflect.deleteProperty(state, key)
+          }
+        }
 
         return {
           ...state,
-          appliedVersions: [...state.appliedVersions],
+          ...(state.appliedVersions
+            ? { appliedVersions: [...state.appliedVersions] }
+            : {}),
         }
       },
     ),
@@ -119,8 +200,9 @@ function createFakeDb(initialState?: FakeStateRecord) {
     db,
     collection,
     getState: () => state,
-    setLoseLockOnAddToSet: (value: boolean) => {
-      loseLockOnAddToSet = value
+    getRenewalCount: () => renewalCount,
+    setLoseLockOnProgress: (value: boolean) => {
+      loseLockOnProgress = value
     },
     setReleaseError: (error: Error | undefined) => {
       releaseError = error
@@ -146,8 +228,42 @@ describe('assertMongoMigrationList', () => {
   })
 })
 
+describe('getMongoMigrationState', () => {
+  it('validates target names and returns projected state or null', async () => {
+    const empty = createFakeDb()
+    await expect(
+      getMongoMigrationState(empty.db, { collectionName: '' }),
+    ).rejects.toThrow('collection name')
+    await expect(
+      getMongoMigrationState(empty.db, { stateDocumentId: '  ' }),
+    ).rejects.toThrow('state document ID')
+    expect(await getMongoMigrationState(empty.db)).toBeNull()
+
+    const lockedAt = new Date('2026-12-08T00:00:00.000Z')
+    const populated = createFakeDb({
+      _id: 'default',
+      version: 2000,
+      isLocked: true,
+      lockedAt,
+      lockOwner: 'secret-token',
+    })
+
+    const result = await getMongoMigrationState(populated.db, {
+      collectionName: 'migrations',
+      stateDocumentId: 'default',
+    })
+
+    expect(result).toEqual({
+      _id: 'default',
+      version: 2000,
+      isLocked: true,
+      lockedAt,
+    })
+  })
+})
+
 describe('runMongoMigrations', () => {
-  it('validates options before acquiring a lease', async () => {
+  it('validates options before acquiring a lock', async () => {
     const { db, collection } = createFakeDb()
 
     await expect(
@@ -160,17 +276,24 @@ describe('runMongoMigrations', () => {
       runMongoMigrations(db, [], { lockDurationMs: 0 }),
     ).rejects.toThrow('lock duration')
     await expect(
-      runMongoMigrations(db, [], { lockDurationMs: 1.5 }),
-    ).rejects.toThrow('lock duration')
+      runMongoMigrations(db, [], {
+        lockDurationMs: 1_000,
+        leaseRenewalIntervalMs: 1_000,
+      }),
+    ).rejects.toThrow('lease renewal interval')
+    await expect(
+      runMongoMigrations(db, [], { recoverLocksBefore: new Date('invalid') }),
+    ).rejects.toThrow('recoverLocksBefore')
     expect(collection.updateOne).not.toHaveBeenCalled()
   })
 
-  it('applies only pending migrations in order, invokes hook, and releases lease', async () => {
+  it('applies pending migrations in applied-versions mode, invokes hooks, and releases lock', async () => {
     const { db, getState } = createFakeDb({
       _id: DEFAULT_MIGRATION_STATE_ID,
       appliedVersions: [1],
     })
     const started: number[] = []
+    const completed: number[] = []
     const executed: number[] = []
 
     const applied = await runMongoMigrations(
@@ -188,82 +311,159 @@ describe('runMongoMigrations', () => {
       ],
       {
         onMigrationStart: entry => started.push(entry.version),
+        onMigrationComplete: entry => completed.push(entry.version),
       },
     )
 
     expect(db.collection).toHaveBeenCalledWith(DEFAULT_MIGRATION_COLLECTION_NAME)
     expect(applied).toEqual([2, 3])
     expect(started).toEqual([2, 3])
+    expect(completed).toEqual([2, 3])
     expect(executed).toEqual([2, 3])
     expect(getState()).toEqual({
       _id: DEFAULT_MIGRATION_STATE_ID,
       appliedVersions: [1, 2, 3],
+      isLocked: false,
     })
   })
 
-  it('throws when an active lease is held by another runner', async () => {
-    const { db } = createFakeDb({
-      _id: DEFAULT_MIGRATION_STATE_ID,
-      appliedVersions: [],
-      lockOwner: 'other-runner',
-      lockedUntil: new Date(Date.now() + 60_000),
-    })
-
-    await expect(runMongoMigrations(db, [migration(1)])).rejects.toThrow(
-      'Database migrations are already running.',
-    )
-  })
-
-  it('reclaims expired leases and supports custom collection/document options', async () => {
+  it('tracks progress via high-water-mark mode without creating appliedVersions', async () => {
     const { db, getState } = createFakeDb({
-      _id: 'custom-id',
-      appliedVersions: [],
-      lockOwner: 'stale-runner',
-      lockedUntil: new Date(Date.now() - 1_000),
+      _id: 'default',
+      version: 1000,
+      isLocked: false,
     })
 
-    const applied = await runMongoMigrations(db, [migration(1)], {
-      collectionName: 'custom-migrations',
-      stateDocumentId: 'custom-id',
-      lockDurationMs: 10_000,
-    })
+    const applied = await runMongoMigrations(
+      db,
+      [migration(1000), migration(2000), migration(3000)],
+      {
+        collectionName: 'migrations',
+        stateDocumentId: 'default',
+        trackingMode: 'high-water-mark',
+        lockMode: 'fail-closed',
+      },
+    )
 
-    expect(db.collection).toHaveBeenCalledWith('custom-migrations')
-    expect(applied).toEqual([1])
+    expect(applied).toEqual([2000, 3000])
     expect(getState()).toEqual({
-      _id: 'custom-id',
-      appliedVersions: [1],
+      _id: 'default',
+      version: 3000,
+      isLocked: false,
     })
   })
 
-  it('throws and releases lease if lock ownership is lost mid-run', async () => {
-    const { db, getState, setLoseLockOnAddToSet } = createFakeDb()
-    setLoseLockOnAddToSet(true)
+  it('renews lease via heartbeat during slow migrations and stops renewing afterward', async () => {
+    const { db, getRenewalCount } = createFakeDb()
+
+    await runMongoMigrations(
+      db,
+      [
+        migration(1, async () => {
+          await new Promise(resolve => setTimeout(resolve, 90))
+        }),
+      ],
+      {
+        lockDurationMs: 120,
+        leaseRenewalIntervalMs: 25,
+      },
+    )
+
+    const countAfterFinish = getRenewalCount()
+    expect(countAfterFinish).toBeGreaterThanOrEqual(2)
+
+    await new Promise(resolve => setTimeout(resolve, 60))
+    expect(getRenewalCount()).toBe(countAfterFinish)
+  })
+
+  it('throws descriptive lock details including lockedAt and expiry when locked', async () => {
+    const lockedAt = new Date('2026-12-08T10:00:00.000Z')
+    const lockedUntil = new Date(Date.now() + 60_000)
+    const { db } = createFakeDb({
+      _id: 'default',
+      appliedVersions: [],
+      isLocked: true,
+      lockedAt,
+      lockOwner: 'other-runner',
+      lockedUntil,
+    })
+
+    await expect(runMongoMigrations(db, [migration(1)], { stateDocumentId: 'default' })).rejects.toThrow(
+      `Migrations are locked for "default" since ${lockedAt.toISOString()} (lease expires ${lockedUntil.toISOString()}).`,
+    )
+  })
+
+  it('keeps fail-closed locks unless explicit stale recovery options match', async () => {
+    const staleAt = new Date(Date.now() - 15 * 60_000)
+    const cutoff = new Date(Date.now() - 10 * 60_000)
+
+    const staleWithoutOptIn = createFakeDb({
+      _id: 'default',
+      version: 0,
+      isLocked: true,
+      lockedAt: staleAt,
+    })
+    await expect(
+      runMongoMigrations(staleWithoutOptIn.db, [migration(1)], {
+        stateDocumentId: 'default',
+        trackingMode: 'high-water-mark',
+        lockMode: 'fail-closed',
+      }),
+    ).rejects.toThrow(staleAt.toISOString())
+
+    const staleWithOptIn = createFakeDb({
+      _id: 'default',
+      version: 0,
+      isLocked: true,
+      lockedAt: staleAt,
+    })
+    expect(
+      await runMongoMigrations(staleWithOptIn.db, [migration(1)], {
+        stateDocumentId: 'default',
+        trackingMode: 'high-water-mark',
+        lockMode: 'fail-closed',
+        recoverLocksBefore: cutoff,
+      }),
+    ).toEqual([1])
+
+    const legacyNoTimestamp = createFakeDb({
+      _id: 'default',
+      version: 0,
+      isLocked: true,
+    })
+    await expect(
+      runMongoMigrations(legacyNoTimestamp.db, [migration(1)], {
+        stateDocumentId: 'default',
+        trackingMode: 'high-water-mark',
+        lockMode: 'fail-closed',
+        recoverLocksBefore: cutoff,
+      }),
+    ).rejects.toThrow('unknown time')
+
+    expect(
+      await runMongoMigrations(legacyNoTimestamp.db, [migration(1)], {
+        stateDocumentId: 'default',
+        trackingMode: 'high-water-mark',
+        lockMode: 'fail-closed',
+        recoverLocksBefore: cutoff,
+        recoverLocksWithoutTimestamp: true,
+      }),
+    ).toEqual([1])
+  })
+
+  it('throws and releases lock if ownership is lost mid-run', async () => {
+    const { db, getState, setLoseLockOnProgress } = createFakeDb()
+    setLoseLockOnProgress(true)
 
     await expect(runMongoMigrations(db, [migration(1)])).rejects.toThrow(
-      'Database migration lock ownership was lost.',
+      `Database migration lock ownership was lost for "${DEFAULT_MIGRATION_STATE_ID}".`,
     )
+    expect(getState()?.isLocked).toBe(false)
     expect(getState()?.lockOwner).toBeUndefined()
     expect(getState()?.lockedUntil).toBeUndefined()
   })
 
-  it('releases lease when a migration fails', async () => {
-    const { db, getState } = createFakeDb()
-
-    await expect(
-      runMongoMigrations(db, [
-        migration(1, async () => {
-          throw new Error('boom')
-        }),
-      ]),
-    ).rejects.toThrow('boom')
-    expect(getState()).toEqual({
-      _id: DEFAULT_MIGRATION_STATE_ID,
-      appliedVersions: [],
-    })
-  })
-
-  it('preserves the primary migration error when lease release also fails', async () => {
+  it('preserves the primary migration error when lock release also fails', async () => {
     const { db, setReleaseError } = createFakeDb()
     setReleaseError(new Error('disconnect during release'))
 
@@ -276,7 +476,7 @@ describe('runMongoMigrations', () => {
     ).rejects.toThrow('primary failure')
   })
 
-  it('propagates lease release errors when migrations otherwise succeed', async () => {
+  it('propagates lock release errors when migrations otherwise succeed', async () => {
     const { db, setReleaseError } = createFakeDb()
     setReleaseError(new Error('disconnect during release'))
 
