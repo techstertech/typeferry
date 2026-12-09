@@ -20,7 +20,7 @@ mise exec -- npm ci
 ```
 
 The template installs the verified `typeferry` release tarball from GitHub Releases. Its lockfile
-pins the `v0.27.0` release archive (`typeferry-0.27.0.tgz`) and its integrity digest.
+pins the `v0.28.0` release archive (`typeferry-0.28.0.tgz`) and its integrity digest.
 
 ## 2. Configure development values
 
