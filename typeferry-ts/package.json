@@ -187,9 +187,9 @@
     }
   },
   "devDependencies": {
-    "@capacitor/cli": "^8.6.3",
-    "@capacitor/core": "^8.6.3",
-    "@capacitor/ios": "^8.6.3",
+    "@capacitor/cli": "^9.0.0",
+    "@capacitor/core": "^9.0.0",
+    "@capacitor/ios": "^9.0.0",
     "@react-oauth/google": "^0.12.2",
     "@testing-library/react": "^16.3.2",
     "@types/node": "^24.13.3",
