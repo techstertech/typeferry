@@ -70,6 +70,17 @@ interface RpcMethodContract<
   readonly optionalParams: OptionalParams
 }
 
+type ParameterizedContract<
+  Args extends readonly unknown[],
+  First,
+  Result,
+> = RpcMethodContract<
+  First,
+  Result,
+  true,
+  [] extends Args ? true : undefined extends First ? true : false
+>
+
 type ExtractRpcMethodContract<Fn> = Fn extends (
   ...args: never[]
 ) => Promise<infer Result>
@@ -78,40 +89,13 @@ type ExtractRpcMethodContract<Fn> = Fn extends (
     : Parameters<Fn> extends [(infer First)?]
       ? IsExactCallOptions<First> extends true
         ? RpcMethodContract<undefined, Result, false, true>
-        : RpcMethodContract<
-            First,
-            Result,
-            true,
-            [] extends Parameters<Fn>
-              ? true
-              : undefined extends First
-                ? true
-                : false
-          >
+        : ParameterizedContract<Parameters<Fn>, First, Result>
       : Parameters<Fn> extends [(infer First)?, (infer Second)?, ...unknown[]]
         ? IsExactCallOptions<First> extends true
           ? [Second] extends [void]
             ? RpcMethodContract<undefined, Result, false, true>
-            : RpcMethodContract<
-                First,
-                Result,
-                true,
-                [] extends Parameters<Fn>
-                  ? true
-                  : undefined extends First
-                    ? true
-                    : false
-              >
-          : RpcMethodContract<
-              First,
-              Result,
-              true,
-              [] extends Parameters<Fn>
-                ? true
-                : undefined extends First
-                  ? true
-                  : false
-            >
+            : ParameterizedContract<Parameters<Fn>, First, Result>
+          : ParameterizedContract<Parameters<Fn>, First, Result>
         : RpcMethodContract<unknown, Result, true, true>
   : never
 
@@ -153,7 +137,9 @@ export type MethodAtPath<
     ? MethodAtPath<T[Head], Rest>
     : never
   : P extends keyof T
-    ? T[P]
+    ? T[P] extends AnyMethodLike
+      ? T[P]
+      : never
     : never
 
 /**

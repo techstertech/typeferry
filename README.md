@@ -180,7 +180,7 @@ registerNamespace(MessagesMethods)
 ```tsx
 // client/messages-panel.tsx
 import { useAuth, useMethod, useRpc } from 'typeferry/react'
-import { MESSAGES_CHANGED, type Message } from '@/common/messages'
+import { MESSAGES_CHANGED } from '@/common/messages'
 import type { MessageApi } from '@/server/methods/messages'
 
 export function MessagesPanel({ ownerId }: { ownerId: string }) {

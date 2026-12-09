@@ -9,7 +9,8 @@ decision:
 supersedes:
 superseded-by:
 implementation:
-  commits: []
+  commits:
+    - 8ccf793
   pull-request:
 ---
 
@@ -103,4 +104,5 @@ Executed in `typeferry-ts/` with pinned Mise Node `24.19.0` and npm `11.17.0` af
 - `npm run test:integration -- src/sqlite/react/sqlite-react.integration.spec.tsx`: passed (`1` file, `1` test).
 - `npm run test:browser`: passed (`5` Chromium Playwright files, `25` tests).
 - `npm run build` and `npm pack --dry-run --silent`: passed (`typeferry-0.28.0.tgz`; verified emitted declarations in `dist/client/` and `dist/react/`).
+- `node ../scripts/verify-release-package.mjs`: passed (`737` allowed package files, `498236` bytes packed).
 - Full `npm run test:integration` stopped at `180s` (`ECONNREFUSED 127.0.0.1:6379` and MongoDB/Redis-dependent integration specs skipped/unavailable because local MongoDB and Redis services were not running).

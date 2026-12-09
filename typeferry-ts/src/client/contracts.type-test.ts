@@ -3,7 +3,7 @@ import type { z } from 'zod'
 import type { ClientNode } from '../server/client-node'
 import type { InferNamespace } from '../server/decorators/infer'
 import type { CallOptions, ServerMethodDefinition } from '../utils'
-import type { Client } from './client'
+import type { Client, MethodAtPath } from './index'
 
 interface Message {
   readonly id: string
@@ -129,6 +129,24 @@ const untypedVoidNotify: Promise<void> = untypedClient.void('notify', {
 
 const assignedUntypedClient: Client = typedClient
 
+const namespaceNotMethod: MethodAtPath<GreetingApi, 'greeting'> =
+  undefined as never
+// @ts-expect-error Namespace prefixes are not callable leaf methods.
+const invalidNamespaceMethod: MethodAtPath<GreetingApi, 'greeting'> = {} as {
+  hello: (params: { name: string }) => Promise<string>
+}
+
+declare const greetingOnlyClient: Client<GreetingApi>
+declare const messageOnlyClient: Client<MessageApi>
+const combinedClient = greetingOnlyClient.combine(messageOnlyClient)
+const combinedGreeting: Promise<string> = combinedClient.rpc.greeting.hello({
+  name: 'Ada',
+})
+const combinedMessagesRpc: Promise<readonly Message[]> =
+  combinedClient.rpc.messages.list()
+const combinedMessagesCall: Promise<readonly Message[]> =
+  combinedClient.call('messages.list')
+
 // @ts-expect-error Unknown method path must be rejected on typed clients.
 void typedClient.call('greeting.helo', { name: 'Ada' })
 
@@ -167,3 +185,8 @@ void untypedCallHealth
 void untypedTypedCall
 void untypedVoidNotify
 void assignedUntypedClient
+void namespaceNotMethod
+void invalidNamespaceMethod
+void combinedGreeting
+void combinedMessagesRpc
+void combinedMessagesCall

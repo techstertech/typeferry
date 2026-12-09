@@ -3,7 +3,7 @@ import type { ComponentProps } from 'react'
 import type { Client } from '../client'
 import type { ClientNode } from '../server/client-node'
 import type { InferNamespace } from '../server/decorators/infer'
-import type { ServerMethods } from '../utils'
+import type { CallOptions, ServerMethods } from '../utils'
 import type { ClientProvider } from './components'
 import { useClient } from './hooks/use-client'
 import { useMethod, type UseMethodParams } from './hooks/use-method'
@@ -51,6 +51,14 @@ interface MessageMethods {
 
 type GreetingApi = InferNamespace<GreetingMethods, 'greeting'>
 type MessageApi = InferNamespace<MessageMethods, 'messages'>
+type SearchApi = {
+  readonly search: {
+    readonly query: (
+      params?: { q: string },
+      options?: CallOptions,
+    ) => Promise<readonly string[]>
+  }
+}
 
 function testHooks(): void {
   const rpc = useRpc<GreetingApi>()
@@ -110,6 +118,39 @@ function testHooks(): void {
     method: 'count',
   })
 
+  const untypedNullDefault = useMethod({
+    method: 'items.list',
+    defaultValue: null,
+  })
+  const untypedNullFallback: unknown = untypedNullDefault.result
+  // @ts-expect-error Passing defaultValue: null must not narrow result to null.
+  const narrowedToNull: null = untypedNullDefault.result
+
+  const optionalSearchNoParams = useMethod<SearchApi, 'search.query'>({
+    method: 'search.query',
+  })
+  const optionalSearchWithParams = useMethod<SearchApi, 'search.query'>({
+    method: 'search.query',
+    params: { q: 'ada' },
+  })
+  const optionalSearchResults: readonly string[] | null =
+    optionalSearchNoParams.result
+  const optionalSearchParamResults: readonly string[] | null =
+    optionalSearchWithParams.result
+
+  const singleArgMultiMethod = useMethod<MessageApi>({
+    method: 'messages.list',
+    defaultValue: [],
+  })
+  const singleArgMultiResult: readonly Message[] | Message =
+    singleArgMultiMethod.result
+
+  // @ts-expect-error Single-arg useMethod<MessageApi> still rejects mismatched defaultValue shapes.
+  useMethod<MessageApi>({
+    method: 'messages.list',
+    defaultValue: 42,
+  })
+
   // @ts-expect-error Invalid method name must be rejected for typed useMethod.
   useMethod<GreetingApi, 'greeting.hello'>({
     method: 'greeting.helo',
@@ -148,6 +189,11 @@ function testHooks(): void {
   void untypedMethod
   void untypedDefaultResult
   void untypedNoParams
+  void untypedNullFallback
+  void narrowedToNull
+  void optionalSearchResults
+  void optionalSearchParamResults
+  void singleArgMultiResult
 }
 
 declare const typedClientInstance: Client<GreetingApi>

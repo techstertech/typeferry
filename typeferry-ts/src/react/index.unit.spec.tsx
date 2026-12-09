@@ -18,6 +18,7 @@ import {
   useMethod,
   useObject,
   useRemoteEvent,
+  useRpc,
   useThrottledEvents,
 } from '.'
 
@@ -242,6 +243,29 @@ describe('React Hooks', () => {
       })
 
       expect(socket).to.be.null
+    })
+  })
+
+  describe('useRpc', () => {
+    it('calls namespaced server methods through client.rpc', async () => {
+      test.server.addMethod(
+        'greeting.hello',
+        async ({ name }: { name: string }) => `Hello, ${name}!`,
+      )
+
+      type GreetingRpcApi = {
+        readonly greeting: {
+          readonly hello: (params: { name: string }) => Promise<string>
+        }
+      }
+
+      const { result } = renderHook(() => useRpc<GreetingRpcApi>(), { wrapper })
+
+      expect(result.current).not.toBeNull()
+
+      const message = await result.current!.greeting.hello({ name: 'Ada' })
+
+      expect(message).toBe('Hello, Ada!')
     })
   })
 

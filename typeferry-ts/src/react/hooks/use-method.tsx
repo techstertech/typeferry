@@ -333,11 +333,13 @@ export function useMethod<
 ): UseMethodResult<MethodResultOf<TApi, TPath> | null, TApi>
 export function useMethod<TParams = unknown, TResult = unknown>(
   options: UseMethodParams<TParams, TResult> &
-    LegacyUseMethodGuard<TParams> & { readonly defaultValue: TResult },
+    LegacyUseMethodGuard<TParams> & {
+      readonly defaultValue: NonNullable<TResult>
+    },
 ): UseMethodResult<TResult>
 export function useMethod<TParams = unknown, TResult = unknown>(
   options: UseMethodParams<TParams, TResult> & LegacyUseMethodGuard<TParams>,
-): UseMethodResult<TResult | null>
+): UseMethodResult<[TResult] extends [null] ? unknown : TResult | null>
 export function useMethod(
   options: UseMethodParams<any, any>,
 ): UseMethodResult<any, any> {
