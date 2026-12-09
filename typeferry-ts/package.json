@@ -140,7 +140,7 @@
     "@hono/node-server": "^2.1.11",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.3.0",
-    "@vitest/browser": "4.1.12",
+    "@vitest/browser": "5.1.2",
     "@vitest/browser-playwright": "4.1.12",
     "esbuild": "0.28.2",
     "eslint": "^10.16.0",
