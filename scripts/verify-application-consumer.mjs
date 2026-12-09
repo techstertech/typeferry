@@ -288,6 +288,7 @@ async function writeFixture(applicationRoot, packageFile) {
           },
           dependencies: {
             [EXTERNAL_PACKAGE]: '^3.1.3',
+            react: '^19.3.1',
             typeferry: `file:${packageFile}`,
           },
         },
@@ -307,7 +308,15 @@ async function writeFixture(applicationRoot, packageFile) {
         '',
       ].join('\n'),
     ],
-    ['client/main.ts', "document.body.textContent = 'TypeFerry'\n"],
+    [
+      'client/main.ts',
+      [
+        "import { useAuth } from 'typeferry/react'",
+        '',
+        "document.body.textContent = typeof useAuth === 'function' ? 'TypeFerry' : ''",
+        '',
+      ].join('\n'),
+    ],
     [
       'server/index.ts',
       [

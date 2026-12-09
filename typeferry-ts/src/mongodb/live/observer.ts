@@ -1,6 +1,7 @@
 import type { Collection, Document, Filter, Sort } from 'mongodb'
 
 import { EJSON } from '../../ejson'
+import { canonicalId } from './canonical-id'
 import type {
   MongoLiveChangeSource,
   MongoLiveSourceNotice,
@@ -313,7 +314,4 @@ function toClientId(
   return typedObjectIds ? { $objectId: id.toHexString() } : id.toHexString()
 }
 
-/** Creates a stable type-tagged EJSON identity key. */
-export function canonicalId(id: MongoLiveId): string {
-  return EJSON.stringify(id, { canonical: true })
-}
+export { canonicalId } from './canonical-id'

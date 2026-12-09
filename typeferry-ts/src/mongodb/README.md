@@ -326,3 +326,29 @@ TYPEFERRY_MONGODB_TEST_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0' \
 TYPEFERRY_MONGODB_TEST_DB=typeferry_mongodb_live_test \
 npm run test:integration -- src/mongodb/live
 ```
+
+## Ordered migrations
+
+`typeferry/mongodb` exports `runMongoMigrations` and `assertMongoMigrationList`
+for ordered, lease-locked startup migrations on any native `Db` handle:
+
+```ts
+import { runMongoMigrations, type MongoMigration } from 'typeferry/mongodb'
+
+const migrations: readonly MongoMigration[] = [
+  {
+    version: 1,
+    name: 'create messages index',
+    async up(database) {
+      await database.collection('messages').createIndex({ createdAt: -1 })
+    },
+  },
+]
+
+await runMongoMigrations(db, migrations)
+```
+
+Migrations require unique positive integer versions in ascending order. Each
+run acquires an atomic lease document in `migration-state` (configurable via
+`collectionName`, `stateDocumentId`, and `lockDurationMs`) and releases the
+lease when finished.

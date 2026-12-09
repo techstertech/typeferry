@@ -8,7 +8,7 @@ Import runtime APIs from `typeferry/mongodb` and decorator APIs from `typeferry/
 
 1. Create and own the `MongoClient` in application startup.
 2. Define collection document types and runtime schemas.
-3. Register collections and indexes before accepting traffic.
+3. Run ordered lease-locked startup migrations (`runMongoMigrations`, `assertMongoMigrationList`) and register collections and indexes before accepting traffic.
 4. Scope every read and mutation by the authenticated principal where required.
 5. Emit or observe invalidations only after acknowledged writes.
 6. Close observers and the MongoDB client during graceful shutdown.

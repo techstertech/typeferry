@@ -22,5 +22,7 @@ describe('mongodb package surface', () => {
     expect(mongodb.mongoLivePublication).toBeTypeOf('function')
     expect(mongodb.defineMongoLivePublication).toBeTypeOf('function')
     expect(mongodb.createMongoLiveView).toBeTypeOf('function')
+    expect(mongodb.assertMongoMigrationList).toBeTypeOf('function')
+    expect(mongodb.runMongoMigrations).toBeTypeOf('function')
   })
 })

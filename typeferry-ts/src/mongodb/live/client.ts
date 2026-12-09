@@ -1,6 +1,6 @@
 import type { Client } from '../../client'
 import { ClientEvents, NO_CHANNEL, Presentation } from '../../utils'
-import { canonicalId } from './observer'
+import { canonicalId } from './canonical-id'
 import {
   MONGO_LIVE_EVENT,
   MONGO_LIVE_ORDERED_WINDOW_CAPABILITY,
