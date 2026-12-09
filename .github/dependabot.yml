@@ -45,6 +45,9 @@ updates:
       # @rollup/plugin-babel@7.1.0 requires peer @babel/core@^7.0.0.
       - dependency-name: "@babel/*"
         versions: [">= 8.0.0"]
+      # Match pinned Node 24.19.0 devEngines and >=24.19.0 minimum runtime floor.
+      - dependency-name: "@types/node"
+        versions: [">= 25.0.0"]
       # Major production/public-API upgrade deferred to a dedicated migration PR.
       - dependency-name: "redis"
         versions: [">= 5.0.0"]
