@@ -67,6 +67,8 @@ changes emission and production-file selection; it must not weaken type safety.
 The standalone `template/` remains independently compilable and owns its own
 application configuration.
 
+For application bundling and transforms, Vite 8 (Rolldown) handles client builds while `esbuild` remains required for Node CommonJS server builds, TC39 Stage 3 (`2023-11`) decorator lowering in Vite/Vitest, `typeferry.config.ts` loading, and unbuilt `src/` host-script stripping. See [retain esbuild for server and decorator tooling](../../decisions/2026-12-10-retain-esbuild-for-server-and-decorator-tooling.md).
+
 ## Testing architecture
 
 - Unit runner: pure/local behavior and EJSON fixture coverage.
