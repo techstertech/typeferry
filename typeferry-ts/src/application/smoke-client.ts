@@ -1,6 +1,10 @@
 import { readFile, stat } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { createRequire } from 'node:module'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+import type { Browser } from 'playwright'
 
 import type { ResolvedApplicationConfig } from './config'
 
@@ -25,6 +29,38 @@ export interface RunClientSmokeOptions {
   readonly dir?: string
   readonly settleMs?: number
   readonly fatalHeading?: string
+}
+
+interface PlaywrightModuleLike {
+  readonly chromium?: {
+    launch(): Promise<Browser>
+  }
+  readonly default?: {
+    readonly chromium?: {
+      launch(): Promise<Browser>
+    }
+  }
+}
+
+async function loadPlaywright(applicationRoot: string) {
+  let imported: PlaywrightModuleLike
+  try {
+    const applicationRequire = createRequire(
+      path.join(applicationRoot, 'package.json'),
+    )
+    const resolvedPath = applicationRequire.resolve('playwright')
+    imported = (await import(
+      pathToFileURL(resolvedPath).href
+    )) as PlaywrightModuleLike
+  } catch {
+    imported = (await import('playwright')) as unknown as PlaywrightModuleLike
+  }
+
+  const chromium = imported.chromium ?? imported.default?.chromium
+  if (!chromium) {
+    throw new Error('Playwright chromium launcher is unavailable.')
+  }
+  return chromium
 }
 
 function resolveAssetPath(buildRoot: string, requestUrl: string): string | null {
@@ -99,18 +135,18 @@ export async function runClientSmoke(
     server.listen(0, LISTEN_HOST, () => resolve())
   })
 
-  const address = server.address()
-  if (!address || typeof address === 'string') {
-    await new Promise<void>((resolve) => server.close(() => resolve()))
-    throw new Error(
-      'Production client smoke server did not expose a TCP port.',
-    )
-  }
-
-  const { chromium } = await import('playwright')
-  const browser = await chromium.launch()
+  let browser: Browser | undefined
 
   try {
+    const address = server.address()
+    if (!address || typeof address === 'string') {
+      throw new Error(
+        'Production client smoke server did not expose a TCP port.',
+      )
+    }
+
+    const chromium = await loadPlaywright(config.root)
+    browser = await chromium.launch()
     const page = await browser.newPage()
     const pageErrors: string[] = []
     page.on('pageerror', (error) => pageErrors.push(error.message))
@@ -133,7 +169,7 @@ export async function runClientSmoke(
       )
     }
   } finally {
-    await browser.close()
+    await browser?.close()
     await new Promise<void>((resolve) => server.close(() => resolve()))
   }
 }
