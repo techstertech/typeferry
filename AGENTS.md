@@ -33,6 +33,10 @@ TypeFerry is a multi-language monorepo implementing one wire protocol. Start wit
 - Downstream compatibility validation belongs to the downstream repository. A
   consumer may install a packed TypeFerry artifact and run its own tests, but
   TypeFerry release tooling must remain consumer-agnostic.
+- Keep this repository strictly isolated from downstream consumer apps: never
+  encode consumer application names, accounts, signing teams, bundle IDs,
+  domains, or product-specific conventions in TypeFerry code, tests, templates,
+  specs, documentation, or skills.
 
 ## Change routing
 

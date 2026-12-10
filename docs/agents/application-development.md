@@ -162,6 +162,7 @@ Detailed contracts and examples:
 - [MongoDB](../typescript/mongodb.md)
 - [EJSON](../typescript/ejson.md)
 - [Deployment](../typescript/deployment.md)
+- [iOS applications](../typescript/ios-applications.md)
 
 ## Test by project
 
