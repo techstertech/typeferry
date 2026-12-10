@@ -45,8 +45,28 @@ describe("application configuration", () => {
         },
       },
       test: {
-        integration: { timeout: 45_000 },
-        browser: { browser: "firefox" },
+        teardownTimeout: 7_500,
+        unit: { timeout: 12_000 },
+        integration: { timeout: 45_000, hookTimeout: 25_000, ciHookTimeout: 120_000 },
+        browser: {
+          browser: "firefox",
+          maxWorkers: 2,
+          ciMaxWorkers: 1,
+          ciExitOnComplete: false,
+        },
+      },
+      client: {
+        targetAliases: [
+          {
+            find: "@/client/platform",
+            web: "client/platform.web.ts",
+            ios: "client/platform.native.ts",
+          },
+        ],
+      },
+      typecheck: {
+        projects: ["packages/worker/tsconfig.json"],
+        maxOldSpaceSizeMb: 4096,
       },
     });
 
@@ -69,9 +89,29 @@ describe("application configuration", () => {
           external: ["sharp", "@scope/runtime/subpath"],
         },
       },
+      client: {
+        targetAliases: [
+          {
+            find: "@/client/platform",
+            web: "client/platform.web.ts",
+            ios: "client/platform.native.ts",
+          },
+        ],
+      },
       test: {
-        integration: { timeout: 45_000 },
-        browser: { browser: "firefox" },
+        teardownTimeout: 7_500,
+        unit: { timeout: 12_000 },
+        integration: { timeout: 45_000, hookTimeout: 25_000, ciHookTimeout: 120_000 },
+        browser: {
+          browser: "firefox",
+          maxWorkers: 2,
+          ciMaxWorkers: 1,
+          ciExitOnComplete: false,
+        },
+      },
+      typecheck: {
+        projects: ["packages/worker/tsconfig.json"],
+        maxOldSpaceSizeMb: 4096,
       },
     });
   });

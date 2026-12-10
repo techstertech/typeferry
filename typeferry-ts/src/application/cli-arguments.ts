@@ -51,6 +51,8 @@ export type NativeCliArguments =
 export type CliArguments =
   | { readonly command: 'help' }
   | { readonly command: 'build'; readonly target?: 'ios' }
+  | { readonly command: 'clean'; readonly cacheOnly: boolean }
+  | { readonly command: 'typecheck'; readonly tscArguments: readonly string[] }
   | NativeCliArguments
   | { readonly command: 'develop'; readonly serverArguments: readonly string[] }
   | {
@@ -112,7 +114,7 @@ const DEFAULT_CLEAN_RELEASES_KEEP = 5
 const POSITIVE_INTEGER_PATTERN = /^[1-9][0-9]*$/u
 
 export const CLI_USAGE =
-  'Usage: typeferry <help|--help|-h|develop [-- server-args...]|build [--target ios]|native <add|sync|open|devices|doctor|run|logs|screenshot|verify-bridge|prepare-release|release|upload|clean-releases> ios [options] [-- xcodebuild-args...]|lint [--fix] [--cache] [-- eslint-args...]|format [--check] [-- prettier-args...]|hooks <install [--force]|uninstall|run <pre-commit|post-commit|pre-push>> [-- hook-args...]|pre-commit [--no-format] [--no-lint] [--no-typecheck]|test [unit|integration|browser] [--watch] [-- vitest-args...]>'
+  'Usage: typeferry <help|--help|-h|develop [-- server-args...]|build [--target ios]|clean [--cache]|typecheck [-- tsc-args...]|native <add|sync|open|devices|doctor|run|logs|screenshot|verify-bridge|prepare-release|release|upload|clean-releases> ios [options] [-- xcodebuild-args...]|lint [--fix] [--cache] [-- eslint-args...]|format [--check] [-- prettier-args...]|hooks <install [--force]|uninstall|run <pre-commit|post-commit|pre-push>> [-- hook-args...]|pre-commit [--no-format] [--no-lint] [--no-typecheck]|test [unit|integration|browser] [--watch] [-- vitest-args...]>'
 
 export function parseCliArguments(arguments_: readonly string[]): CliArguments {
   const [command, ...rest] = arguments_
@@ -125,6 +127,8 @@ export function parseCliArguments(arguments_: readonly string[]): CliArguments {
   }
 
   if (command === 'native') return parseNativeArguments(rest)
+  if (command === 'clean') return parseCleanArguments(rest)
+  if (command === 'typecheck') return parseTypecheckArguments(rest)
   if (command === 'build') {
     if (rest.length === 2 && rest[0] === '--target' && rest[1] === 'ios') return { command, target: 'ios' }
     if (rest.length > 0) throw new Error(`Unexpected build arguments. ${CLI_USAGE}`)
@@ -146,6 +150,36 @@ export function parseCliArguments(arguments_: readonly string[]): CliArguments {
   if (command === 'test') return parseTestArguments(rest)
 
   throw new Error(`Unknown command: ${command ?? '(missing)'}. ${CLI_USAGE}`)
+}
+
+function parseCleanArguments(arguments_: readonly string[]): CliArguments {
+  let cacheOnly = false
+
+  for (const argument of arguments_) {
+    if (argument === '--cache') {
+      if (cacheOnly) {
+        throw new Error(`Duplicate clean option: --cache. ${CLI_USAGE}`)
+      }
+      cacheOnly = true
+      continue
+    }
+
+    throw new Error(`Unknown clean argument: ${argument}. ${CLI_USAGE}`)
+  }
+
+  return { command: 'clean', cacheOnly }
+}
+
+function parseTypecheckArguments(arguments_: readonly string[]): CliArguments {
+  if (arguments_.length === 0) {
+    return { command: 'typecheck', tscArguments: [] }
+  }
+
+  if (arguments_[0] !== '--') {
+    throw new Error(`TypeScript arguments must follow --. ${CLI_USAGE}`)
+  }
+
+  return { command: 'typecheck', tscArguments: arguments_.slice(1) }
 }
 
 function splitForwardedArguments(arguments_: readonly string[]): {

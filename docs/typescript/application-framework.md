@@ -167,7 +167,7 @@ typeferry test unit -- server/example.unit.spec.ts
 
 | Project     | Discovery pattern          | Runtime behavior                                            |
 | ----------- | -------------------------- | ----------------------------------------------------------- |
-| Unit        | `*.unit.spec.ts(x)`        | Serial pure and non-DOM tests                               |
+| Unit        | `*.unit.spec.ts(x)`        | Serial pure and non-DOM tests with decorator transform      |
 | Integration | `*.integration.spec.ts(x)` | Serial execution, decorator transform, configurable timeout |
 | Browser     | `*.browser.spec.ts(x)`     | Serial Playwright browser tests with React and Tailwind     |
 
@@ -213,6 +213,8 @@ typeferry lint -- --max-warnings 5 client/app.tsx
 typeferry format
 typeferry format --check
 typeferry format -- client/app.tsx
+typeferry typecheck
+typeferry clean [--cache]
 ```
 
 Both commands run zero-config out of the box when the application has no local
@@ -221,8 +223,12 @@ enforces strict TypeScript, React and React hooks rules, `simple-import-sort`,
 `complexity: 10`, security checks, Prettier formatting, and `client/` /
 `common/` / `server/` layer boundaries. `typeferry format` writes formatting by
 default (`--check` verifies without modifying files), enables `jsxSingleQuote`,
-sorts Tailwind CSS classes, and applies TypeFerry's default ignores when no
-`.prettierignore` exists.
+sorts Tailwind CSS classes, and always applies TypeFerry's generated-artifact
+ignores alongside any local `.prettierignore`. `typeferry typecheck` runs
+`tsc --noEmit` across `tsconfig.json`, optional `tsconfig.develop.json`, and
+any extra `typecheck.projects` (applications can extend
+`typeferry/tsconfig/base.json` and `typeferry/tsconfig/config.json`). `typeferry clean`
+removes `node_modules/.vite` and `dist/` (`--cache` clears only the Vite cache).
 
 To override defaults or enable IDE extension auto-discovery, add thin local
 configuration files that extend the exported presets:

@@ -1,4 +1,5 @@
 import { runBuild } from '../application/build'
+import { runClean } from '../application/clean'
 import { CLI_USAGE, parseCliArguments } from '../application/cli-arguments'
 import { loadApplicationConfig } from '../application/config'
 import { runDevelop } from '../application/develop'
@@ -20,6 +21,7 @@ import {
   formatTemplateReferenceNotice,
   shouldEmitTemplateReferenceNotice,
 } from '../application/template-reference'
+import { runTypecheck } from '../application/typecheck'
 
 export async function runCli(arguments_: readonly string[]): Promise<void> {
   const parsed = parseCliArguments(arguments_)
@@ -34,6 +36,19 @@ export async function runCli(arguments_: readonly string[]): Promise<void> {
 
   if (parsed.command === 'build') {
     await runBuild(config, parsed.target)
+    return
+  }
+
+  if (parsed.command === 'clean') {
+    await runClean(config, { cacheOnly: parsed.cacheOnly })
+    return
+  }
+
+  if (parsed.command === 'typecheck') {
+    const exitCode = await runTypecheck(config, {
+      tscArguments: parsed.tscArguments,
+    })
+    if (exitCode !== 0) process.exitCode = exitCode
     return
   }
 

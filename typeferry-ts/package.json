@@ -93,6 +93,8 @@
       "types": "./dist/testing/index.d.ts",
       "import": "./dist/testing/index.js"
     },
+    "./tsconfig/base.json": "./dist/tsconfig/base.json",
+    "./tsconfig/config.json": "./dist/tsconfig/config.json",
     "./*": {
       "types": "./dist/*.d.ts",
       "import": "./dist/*.js"

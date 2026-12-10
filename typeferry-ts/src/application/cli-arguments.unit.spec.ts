@@ -8,6 +8,24 @@ describe('application CLI arguments', () => {
     expect(parseCliArguments(['--help'])).toEqual({ command: 'help' })
     expect(parseCliArguments(['-h'])).toEqual({ command: 'help' })
     expect(parseCliArguments(['build'])).toEqual({ command: 'build' })
+    expect(parseCliArguments(['clean'])).toEqual({
+      command: 'clean',
+      cacheOnly: false,
+    })
+    expect(parseCliArguments(['clean', '--cache'])).toEqual({
+      command: 'clean',
+      cacheOnly: true,
+    })
+    expect(parseCliArguments(['typecheck'])).toEqual({
+      command: 'typecheck',
+      tscArguments: [],
+    })
+    expect(
+      parseCliArguments(['typecheck', '--', '-p', 'tsconfig.develop.json']),
+    ).toEqual({
+      command: 'typecheck',
+      tscArguments: ['-p', 'tsconfig.develop.json'],
+    })
     expect(parseCliArguments(['test', 'browser', '--watch'])).toEqual({
       command: 'test',
       project: 'browser',
@@ -96,6 +114,9 @@ describe('application CLI arguments', () => {
     expect(() => parseCliArguments(['format', '--check', '--check'])).toThrow()
     expect(() => parseCliArguments(['format', '--unknown'])).toThrow()
     expect(() => parseCliArguments(['format', 'server/index.ts'])).toThrow()
+    expect(() => parseCliArguments(['clean', '--unknown'])).toThrow()
+    expect(() => parseCliArguments(['clean', '--cache', '--cache'])).toThrow()
+    expect(() => parseCliArguments(['typecheck', '-p', 'tsconfig.json'])).toThrow()
   })
 })
 

@@ -7,28 +7,56 @@ import { playwright } from '@vitest/browser-playwright'
 import type {} from 'vitest/config'
 import type { InlineConfig } from 'vite'
 
-import type { ResolvedApplicationConfig } from './config'
+import { BrowserCiCompletionReporter } from './browser-ci-reporter'
+import {
+  parseBrowserName,
+  type ResolvedApplicationConfig,
+} from './config'
 import { createDecoratorTransformPlugin } from './decorator-transform'
 
 export type ApplicationTestConfig = InlineConfig
+
+function isCiEnvironment(): boolean {
+  const raw = process.env['CI']?.trim().toLowerCase()
+  return Boolean(raw) && raw !== 'false' && raw !== '0'
+}
+
+function resolveBrowserInstanceName(config: ResolvedApplicationConfig): 'chromium' | 'firefox' | 'webkit' {
+  const override = process.env['VITEST_BROWSER']?.trim()
+  return override ? parseBrowserName(override) : config.test.browser.browser
+}
 
 export function createTestConfig(
   config: ResolvedApplicationConfig,
 ): ApplicationTestConfig {
   const alias = { '@': config.root }
   const projectRoots = '{client,common,server,test}'
+  const isCi = isCiEnvironment()
+  const integrationHookTimeout = isCi
+    ? (config.test.integration.hookTimeout ?? config.test.integration.ciHookTimeout)
+    : (config.test.integration.hookTimeout ?? config.test.integration.timeout)
+  const browserMaxWorkers = isCi
+    ? (config.test.browser.maxWorkers ?? config.test.browser.ciMaxWorkers)
+    : config.test.browser.maxWorkers
+  const browserName = resolveBrowserInstanceName(config)
 
   const testConfig: ApplicationTestConfig = {
     configFile: false,
     root: config.root,
     resolve: { alias },
     test: {
+      teardownTimeout: config.test.teardownTimeout,
+      ...(isCi && config.test.browser.ciExitOnComplete
+        ? { reporters: ['default', new BrowserCiCompletionReporter()] }
+        : {}),
       projects: [
         {
+          plugins: [createDecoratorTransformPlugin()],
           resolve: { alias },
           test: {
             name: 'unit',
             fileParallelism: false,
+            testTimeout: config.test.unit.timeout,
             env: { NODE_ENV: process.env['NODE_ENV'] ?? 'test' },
             include: [
               `${projectRoots}/**/*.unit.spec.ts`,
@@ -44,7 +72,7 @@ export function createTestConfig(
             name: 'integration',
             fileParallelism: false,
             env: { NODE_ENV: process.env['NODE_ENV'] ?? 'test' },
-            hookTimeout: config.test.integration.timeout,
+            hookTimeout: integrationHookTimeout,
             include: [
               `${projectRoots}/**/*.integration.spec.ts`,
               `${projectRoots}/**/*.integration.spec.tsx`,
@@ -65,6 +93,9 @@ export function createTestConfig(
           test: {
             name: 'browser',
             fileParallelism: false,
+            ...(browserMaxWorkers === undefined
+              ? {}
+              : { maxWorkers: browserMaxWorkers }),
             env: { NODE_ENV: process.env['NODE_ENV'] ?? 'test' },
             // Vitest's browser mock API requires globals when it is mirrored
             // through the public typeferry/test entry point.
@@ -72,7 +103,7 @@ export function createTestConfig(
             browser: {
               enabled: true,
               headless: true,
-              instances: [{ browser: config.test.browser.browser }],
+              instances: [{ browser: browserName }],
               provider: playwright(),
               screenshotFailures: false,
             },

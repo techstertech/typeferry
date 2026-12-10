@@ -6,6 +6,25 @@ const require = createRequire(import.meta.url)
 
 /**
  * Resolves a CLI binary entry inside an installed dependency whose
+ * `package.json` `exports` field does not expose `./bin/*` directly, preferring
+ * the target application's dependencies before falling back to TypeFerry's own.
+ */
+export function resolvePackageBinaryFromRoot(
+  root: string,
+  packageName: string,
+  binaryRelativePath: string,
+): string {
+  try {
+    const appRequire = createRequire(path.join(root, 'package.json'))
+    const manifestPath = appRequire.resolve(`${packageName}/package.json`)
+    return path.join(path.dirname(manifestPath), binaryRelativePath)
+  } catch {
+    return resolvePackageBinary(packageName, binaryRelativePath)
+  }
+}
+
+/**
+ * Resolves a CLI binary entry inside an installed dependency whose
  * `package.json` `exports` field does not expose `./bin/*` directly.
  */
 export function resolvePackageBinary(
@@ -77,11 +96,12 @@ export async function runNodeScript(
   scriptPath: string,
   arguments_: readonly string[],
   cwd: string,
+  environment: NodeJS.ProcessEnv = process.env,
 ): Promise<number> {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [scriptPath, ...arguments_], {
       cwd,
-      env: process.env,
+      env: environment,
       stdio: 'inherit',
     })
 

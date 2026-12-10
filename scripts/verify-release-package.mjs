@@ -20,6 +20,8 @@ const REQUIRED_DIST_ASSETS = new Set([
   "dist/AGENTS.md",
   "dist/minimongo/NOTICE.md",
   "dist/minimongo/README.md",
+  "dist/tsconfig/base.json",
+  "dist/tsconfig/config.json",
 ]);
 const ALLOWED_DIST_FILE = /^dist\/.+\.(?:d\.ts|js|js\.map)$/;
 const RETIRED_PATH_PREFIX = "dist/lit/";

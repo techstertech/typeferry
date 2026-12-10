@@ -2,7 +2,7 @@ import path from "node:path";
 
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import type { InlineConfig, PluginOption } from "vite";
+import type { Alias, InlineConfig, PluginOption } from "vite";
 
 import type { ApplicationTarget, ResolvedApplicationConfig } from "./config";
 import { createTypeFerryDevProxy } from "./proxy";
@@ -37,11 +37,7 @@ export function createViteConfig(
     },
     resolve: {
       preserveSymlinks: true,
-      alias: {
-        react: path.join(config.root, "node_modules", "react"),
-        "react-dom": path.join(config.root, "node_modules", "react-dom"),
-        "@": config.root,
-      },
+      alias: resolveClientAliases(config, target),
     },
     build: {
       outDir: path.relative(
@@ -72,4 +68,30 @@ export function createViteConfig(
     throw new Error('iOS output must remain isolated in dist/ios-web');
   }
   return extended;
+}
+
+function resolveClientAliases(
+  config: ResolvedApplicationConfig,
+  target: ApplicationTarget,
+): Record<string, string> | Alias[] {
+  const baseAliases = {
+    react: path.join(config.root, "node_modules", "react"),
+    "react-dom": path.join(config.root, "node_modules", "react-dom"),
+    "@": config.root,
+  };
+
+  if (config.client.targetAliases.length === 0) {
+    return baseAliases;
+  }
+
+  return [
+    ...config.client.targetAliases.map((entry) => ({
+      find: entry.find,
+      replacement: path.resolve(config.root, entry[target]),
+    })),
+    ...Object.entries(baseAliases).map(([find, replacement]) => ({
+      find,
+      replacement,
+    })),
+  ];
 }

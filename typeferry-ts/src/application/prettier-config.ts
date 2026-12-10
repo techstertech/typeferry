@@ -38,9 +38,11 @@ export const DEFAULT_PRETTIER_IGNORES: readonly string[] = [
   '.eslintcache',
   'package-lock.json',
   'ios/App/App/public',
+  'ios/App/App/capacitor.config.json',
   'ios/**/build',
   'ios/**/output',
   'ios/DerivedData',
+  'ios/SourcePackages',
 ]
 
 const LOCAL_PRETTIER_CONFIG_FILES: readonly string[] = [
@@ -113,13 +115,27 @@ export function hasLocalPrettierConfig(directory: string): boolean {
 }
 
 /**
+ * Resolves the nearest `.prettierignore` file within the application root if present.
+ */
+export function findLocalPrettierIgnorePath(directory: string): string | undefined {
+  let matchedPath: string | undefined
+
+  walkApplicationDirectory(directory, candidate => {
+    const candidatePath = path.join(candidate, PRETTIER_IGNORE_FILENAME)
+    if (!existsSync(candidatePath)) return false
+    matchedPath = candidatePath
+    return true
+  })
+
+  return matchedPath
+}
+
+/**
  * Checks whether an application directory (walking up to its nearest
  * `package.json`) provides a `.prettierignore` file.
  */
 export function hasLocalPrettierIgnore(directory: string): boolean {
-  return walkApplicationDirectory(directory, candidate =>
-    existsSync(path.join(candidate, PRETTIER_IGNORE_FILENAME)),
-  )
+  return findLocalPrettierIgnorePath(directory) !== undefined
 }
 
 function hasManifestPrettierField(manifestPath: string): boolean {

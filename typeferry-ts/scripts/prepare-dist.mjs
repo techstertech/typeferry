@@ -2,6 +2,7 @@ import {
   access,
   chmod,
   copyFile,
+  mkdir,
   readdir,
   readFile,
   stat,
@@ -31,6 +32,9 @@ async function main() {
   await rewriteDirectory(DIST_DIR)
   await copyFile(new URL('../src/minimongo/README.md', import.meta.url), new URL('minimongo/README.md', DIST_DIR))
   await copyFile(new URL('../src/minimongo/NOTICE.md', import.meta.url), new URL('minimongo/NOTICE.md', DIST_DIR))
+  await mkdir(new URL('tsconfig/', DIST_DIR), { recursive: true })
+  await copyFile(new URL('../src/tsconfig/base.json', import.meta.url), new URL('tsconfig/base.json', DIST_DIR))
+  await copyFile(new URL('../src/tsconfig/config.json', import.meta.url), new URL('tsconfig/config.json', DIST_DIR))
 
   const manifest = JSON.parse(await readFile(PACKAGE_JSON_PATH, 'utf8'))
   const sourceGuide = await readFile(APPLICATION_DEVELOPMENT_GUIDE_PATH, 'utf8')

@@ -46,6 +46,7 @@ async function main() {
     await verifyOverrideMode(applicationRoot)
     await verifyManagedGitHooks(applicationRoot)
     await verifyNativeIosReleaseCli(applicationRoot)
+    await verifyWave1Ergonomics(applicationRoot)
 
     for (const scriptName of ['build', 'test']) {
       const result = runWithEnv('npm', ['run', scriptName], applicationRoot, cleanNoticeEnv, true)
@@ -541,6 +542,101 @@ async function verifyNativeIosReleaseCli(applicationRoot) {
   } finally {
     await rm(path.join(applicationRoot, 'ios'), { recursive: true, force: true })
     await writeFile(configPath, originalConfig)
+  }
+}
+
+async function verifyWave1Ergonomics(applicationRoot) {
+  const sourcePackagesFile = path.join(
+    applicationRoot,
+    'ios/SourcePackages/checkouts/generated.js',
+  )
+  const localIgnoredFile = path.join(
+    applicationRoot,
+    'test-ignored-local/sample.js',
+  )
+  const localIgnorePath = path.join(applicationRoot, '.prettierignore')
+  const decoratedUnitPath = path.join(
+    applicationRoot,
+    'server/decorated-sample.unit.spec.ts',
+  )
+  const tsconfigPath = path.join(applicationRoot, 'tsconfig.json')
+  const originalLocalIgnore = existsSync(localIgnorePath)
+    ? await readFile(localIgnorePath, 'utf8')
+    : undefined
+  const originalTsconfig = existsSync(tsconfigPath)
+    ? await readFile(tsconfigPath, 'utf8')
+    : undefined
+
+  try {
+    // 1. Even with a local .prettierignore, generated ios/SourcePackages stays ignored by both format and lint.
+    await mkdir(path.dirname(sourcePackagesFile), { recursive: true })
+    await writeFile(sourcePackagesFile, 'var unused = 1;\n')
+    await mkdir(path.dirname(localIgnoredFile), { recursive: true })
+    await writeFile(localIgnoredFile, 'export const localIgnored = 1;\n')
+    await writeFile(localIgnorePath, 'test-ignored-local/**\n')
+    run('npm', ['run', 'format:check'], applicationRoot)
+    run('npm', ['run', 'lint'], applicationRoot)
+
+    // 2. Unit tests with TC39 decorators run without app Babel config, and single-file test routes to unit.
+    await writeFile(
+      decoratedUnitPath,
+      [
+        "import { describe, expect, it } from 'typeferry/test'",
+        'function mark(_target: unknown, ctx: DecoratorContext) { ctx.addInitializer(() => {}) }',
+        '@mark',
+        'class DecoratedExample {',
+        '  value = 42',
+        '}',
+        "describe('decorated unit', () => {",
+        "  it('runs without Babel', () => {",
+        '    expect(new DecoratedExample().value).toBe(42)',
+        '  })',
+        '})',
+        '',
+      ].join('\n'),
+    )
+    run(
+      'npx',
+      ['typeferry', 'test', '--', 'server/decorated-sample.unit.spec.ts'],
+      applicationRoot,
+    )
+
+    // 3. typeferry clean --cache clears Vite cache, and typeferry typecheck works via typeferry/tsconfig/base.json.
+    const viteCacheDir = path.join(applicationRoot, 'node_modules/.vite')
+    await mkdir(viteCacheDir, { recursive: true })
+    await writeFile(path.join(viteCacheDir, 'marker.json'), '{}')
+    run('npx', ['typeferry', 'clean', '--cache'], applicationRoot)
+    assert.equal(existsSync(viteCacheDir), false)
+
+    await writeFile(
+      tsconfigPath,
+      JSON.stringify(
+        {
+          extends: 'typeferry/tsconfig/base.json',
+          compilerOptions: {
+            paths: { '@/*': ['./*'] },
+          },
+          include: ['client/**/*.ts', 'client/**/*.tsx', 'server/**/*.ts'],
+        },
+        null,
+        2,
+      ),
+    )
+    run('npx', ['typeferry', 'typecheck'], applicationRoot)
+  } finally {
+    await rm(path.join(applicationRoot, 'ios'), { recursive: true, force: true })
+    await rm(path.join(applicationRoot, 'test-ignored-local'), { recursive: true, force: true })
+    await rm(decoratedUnitPath, { force: true })
+    if (originalLocalIgnore === undefined) {
+      await rm(localIgnorePath, { force: true })
+    } else {
+      await writeFile(localIgnorePath, originalLocalIgnore)
+    }
+    if (originalTsconfig === undefined) {
+      await rm(tsconfigPath, { force: true })
+    } else {
+      await writeFile(tsconfigPath, originalTsconfig)
+    }
   }
 }
 

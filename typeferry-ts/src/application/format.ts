@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -6,8 +6,8 @@ import type { ResolvedApplicationConfig } from './config'
 import {
   DEFAULT_PRETTIER_IGNORES,
   defaultPrettierConfig,
+  findLocalPrettierIgnorePath,
   hasLocalPrettierConfig,
-  hasLocalPrettierIgnore,
 } from './prettier-config'
 import {
   hasCliFlag,
@@ -23,6 +23,7 @@ export interface BuildFormatArgumentsInput {
   readonly defaultConfigPath: string
   readonly useLocalConfig: boolean
   readonly ignorePath: string | undefined
+  readonly localIgnorePath?: string | undefined
 }
 
 const PRETTIER_VALUE_FLAGS = new Set([
@@ -95,8 +96,13 @@ export function buildFormatArguments(
     arguments_.push('--config', input.defaultConfigPath)
   }
 
-  if (input.ignorePath !== undefined && !hasExplicitIgnore) {
-    arguments_.push('--ignore-path', input.ignorePath)
+  if (!hasExplicitIgnore) {
+    if (input.ignorePath !== undefined) {
+      arguments_.push('--ignore-path', input.ignorePath)
+    }
+    if (input.localIgnorePath !== undefined) {
+      arguments_.push('--ignore-path', input.localIgnorePath)
+    }
   }
 
   if (!isInfoOnly && !hasCliFlag(input.prettierArguments, PRETTIER_ACTION_FLAGS)) {
@@ -127,12 +133,13 @@ export async function runFormat(
 ): Promise<number> {
   const prettierBinary = resolvePackageBinary('prettier', 'bin/prettier.cjs')
   const useLocalConfig = hasLocalPrettierConfig(config.root)
-  const needsTempIgnore =
-    !hasLocalPrettierIgnore(config.root) &&
-    !hasCliFlag(options.prettierArguments, [
-      '--ignore-path',
-      '--no-ignore-path',
-    ])
+  const needsTempIgnore = !hasCliFlag(options.prettierArguments, [
+    '--ignore-path',
+    '--no-ignore-path',
+  ])
+  const localIgnorePath = needsTempIgnore
+    ? findLocalPrettierIgnorePath(config.root)
+    : undefined
   const needsTempConfig =
     !useLocalConfig &&
     !hasCliFlag(options.prettierArguments, ['--config', '--no-config']) &&
@@ -155,11 +162,12 @@ export async function runFormat(
 
     if (needsTempIgnore && temporaryDirectory !== undefined) {
       ignorePath = path.join(temporaryDirectory, '.prettierignore')
-      await writeFile(
-        ignorePath,
-        `${DEFAULT_PRETTIER_IGNORES.join('\n')}\n`,
-        'utf8',
+      const normalizedDefaults = DEFAULT_PRETTIER_IGNORES.map(entry =>
+        entry.includes('/') && !entry.startsWith('**/')
+          ? `**/${entry}`
+          : entry,
       )
+      await writeFile(ignorePath, `${normalizedDefaults.join('\n')}\n`, 'utf8')
     }
 
     if (needsTempConfig && temporaryDirectory !== undefined) {
@@ -175,11 +183,13 @@ export async function runFormat(
       check: options.check,
       defaultConfigPath,
       ignorePath,
+      ...(localIgnorePath === undefined ? {} : { localIgnorePath }),
       prettierArguments: options.prettierArguments,
       useLocalConfig,
     })
 
-    return await runNodeScript(prettierBinary, arguments_, config.root)
+    const canonicalRoot = await realpath(config.root).catch(() => config.root)
+    return await runNodeScript(prettierBinary, arguments_, canonicalRoot)
   } finally {
     if (temporaryDirectory !== undefined) {
       await rm(temporaryDirectory, { force: true, recursive: true })

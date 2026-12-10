@@ -131,6 +131,17 @@ export interface IosApplicationTarget {
   } | undefined;
 }
 
+export interface ClientTargetAlias {
+  readonly find: string | RegExp;
+  readonly web: string;
+  readonly ios: string;
+}
+
+export interface TypecheckConfig {
+  readonly projects?: readonly string[] | undefined;
+  readonly maxOldSpaceSizeMb?: number | undefined;
+}
+
 export interface ApplicationIdentity {
   readonly id: string;
   readonly name: string;
@@ -148,7 +159,10 @@ export interface ApplicationToolingExtensions {
 
 export interface TypeFerryConfig {
   readonly application?: ApplicationIdentity | undefined;
-  readonly client?: { readonly targets?: { readonly ios?: IosApplicationTarget | undefined } | undefined } | undefined;
+  readonly client?: {
+    readonly targets?: { readonly ios?: IosApplicationTarget | undefined } | undefined;
+    readonly targetAliases?: readonly ClientTargetAlias[] | undefined;
+  } | undefined;
   readonly extensions?: ApplicationToolingExtensions | undefined;
   readonly hooks?: HooksConfig | undefined;
   readonly development?: {
@@ -165,18 +179,31 @@ export interface TypeFerryConfig {
     } | undefined;
   } | undefined;
   readonly test?: {
+    readonly teardownTimeout?: number | undefined;
+    readonly unit?: {
+      readonly timeout?: number | undefined;
+    } | undefined;
     readonly integration?: {
       readonly timeout?: number | undefined;
+      readonly hookTimeout?: number | undefined;
+      readonly ciHookTimeout?: number | undefined;
     } | undefined;
     readonly browser?: {
       readonly browser?: BrowserName | undefined;
+      readonly maxWorkers?: number | undefined;
+      readonly ciMaxWorkers?: number | undefined;
+      readonly ciExitOnComplete?: boolean | undefined;
     } | undefined;
   } | undefined;
+  readonly typecheck?: TypecheckConfig | undefined;
 }
 
 export interface ResolvedApplicationConfig {
   readonly application?: ApplicationIdentity;
-  readonly client: { readonly targets: { readonly ios?: IosApplicationTarget } };
+  readonly client: {
+    readonly targets: { readonly ios?: IosApplicationTarget };
+    readonly targetAliases: readonly ClientTargetAlias[];
+  };
   readonly root: string;
   readonly paths: {
     readonly client: string;
@@ -199,12 +226,25 @@ export interface ResolvedApplicationConfig {
     };
   };
   readonly test: {
+    readonly teardownTimeout: number;
+    readonly unit: {
+      readonly timeout: number;
+    };
     readonly integration: {
       readonly timeout: number;
+      readonly hookTimeout?: number;
+      readonly ciHookTimeout: number;
     };
     readonly browser: {
       readonly browser: BrowserName;
+      readonly maxWorkers?: number;
+      readonly ciMaxWorkers: number;
+      readonly ciExitOnComplete: boolean;
     };
+  };
+  readonly typecheck: {
+    readonly projects: readonly string[];
+    readonly maxOldSpaceSizeMb?: number;
   };
   readonly hooks: ResolvedHooksConfig;
   readonly extensions: ApplicationToolingExtensions;
@@ -329,14 +369,23 @@ const configSchema = z
       id: z.string().regex(/^[a-zA-Z][a-zA-Z0-9-]*(\.[a-zA-Z][a-zA-Z0-9-]*)+$/u),
       name: z.string().trim().min(1),
     }).strict().optional(),
-    client: z.object({ targets: z.object({ ios: z.object({
-      runtime: z.literal('capacitor'),
-      xcode: iosXcodeSchema.optional(),
-      simulator: iosSimulatorSchema.optional(),
-      release: iosReleaseSchema.optional(),
-      backend: z.object({ origin: httpsOriginSchema }).strict(),
-      permissions: z.object({ camera: permissionSchema.optional(), microphone: permissionSchema.optional() }).strict().optional(),
-    }).strict().optional() }).strict().optional() }).strict().optional(),
+    client: z.object({
+      targets: z.object({ ios: z.object({
+        runtime: z.literal('capacitor'),
+        xcode: iosXcodeSchema.optional(),
+        simulator: iosSimulatorSchema.optional(),
+        release: iosReleaseSchema.optional(),
+        backend: z.object({ origin: httpsOriginSchema }).strict(),
+        permissions: z.object({ camera: permissionSchema.optional(), microphone: permissionSchema.optional() }).strict().optional(),
+      }).strict().optional() }).strict().optional(),
+      targetAliases: z.array(
+        z.object({
+          find: z.union([nativeOptionStringSchema, z.instanceof(RegExp)]),
+          web: nativeOptionStringSchema,
+          ios: nativeOptionStringSchema,
+        }).strict(),
+      ).optional(),
+    }).strict().optional(),
     extensions: extensionsSchema.optional(),
     development: z
       .object({
@@ -360,14 +409,35 @@ const configSchema = z
       .optional(),
     test: z
       .object({
-        integration: z
+        teardownTimeout: z.number().int().positive().optional(),
+        unit: z
           .object({ timeout: z.number().int().positive().optional() })
           .strict()
           .optional(),
-        browser: z
-          .object({ browser: browserNameSchema.optional() })
+        integration: z
+          .object({
+            timeout: z.number().int().positive().optional(),
+            hookTimeout: z.number().int().positive().optional(),
+            ciHookTimeout: z.number().int().positive().optional(),
+          })
           .strict()
           .optional(),
+        browser: z
+          .object({
+            browser: browserNameSchema.optional(),
+            maxWorkers: z.number().int().positive().optional(),
+            ciMaxWorkers: z.number().int().positive().optional(),
+            ciExitOnComplete: z.boolean().optional(),
+          })
+          .strict()
+          .optional(),
+      })
+      .strict()
+      .optional(),
+    typecheck: z
+      .object({
+        projects: z.array(nativeOptionStringSchema).optional(),
+        maxOldSpaceSizeMb: z.number().int().positive().optional(),
       })
       .strict()
       .optional(),
@@ -376,7 +446,10 @@ const configSchema = z
   .strict();
 
 export const DEFAULT_APPLICATION_CONFIG = {
-  client: { targets: {} },
+  client: {
+    targets: {},
+    targetAliases: [] as readonly ClientTargetAlias[],
+  },
   paths: {
     client: "client",
     common: "common",
@@ -419,8 +492,17 @@ export const DEFAULT_APPLICATION_CONFIG = {
     },
   },
   test: {
-    integration: { timeout: 30_000 },
-    browser: { browser: "chromium" as BrowserName },
+    teardownTimeout: 5_000,
+    unit: { timeout: 10_000 },
+    integration: { timeout: 30_000, ciHookTimeout: 90_000 },
+    browser: {
+      browser: "chromium" as BrowserName,
+      ciMaxWorkers: 1,
+      ciExitOnComplete: true,
+    },
+  },
+  typecheck: {
+    projects: [] as readonly string[],
   },
   hooks: {
     runner: [] as readonly string[],
@@ -460,6 +542,9 @@ export function resolveApplicationConfig(
       targets: config.client?.targets?.ios
         ? { ios: config.client.targets.ios }
         : {},
+      targetAliases:
+        config.client?.targetAliases ??
+        DEFAULT_APPLICATION_CONFIG.client.targetAliases,
     },
     paths: DEFAULT_APPLICATION_CONFIG.paths,
     development: {
@@ -493,18 +578,47 @@ export function resolveApplicationConfig(
       },
     },
     test: {
+      teardownTimeout:
+        config.test?.teardownTimeout ??
+        DEFAULT_APPLICATION_CONFIG.test.teardownTimeout,
+      unit: {
+        timeout:
+          config.test?.unit?.timeout ??
+          DEFAULT_APPLICATION_CONFIG.test.unit.timeout,
+      },
       integration: {
-        ...DEFAULT_APPLICATION_CONFIG.test.integration,
         timeout:
           config.test?.integration?.timeout ??
           DEFAULT_APPLICATION_CONFIG.test.integration.timeout,
+        ...(config.test?.integration?.hookTimeout !== undefined
+          ? { hookTimeout: config.test.integration.hookTimeout }
+          : {}),
+        ciHookTimeout:
+          config.test?.integration?.ciHookTimeout ??
+          DEFAULT_APPLICATION_CONFIG.test.integration.ciHookTimeout,
       },
       browser: {
-        ...DEFAULT_APPLICATION_CONFIG.test.browser,
         browser:
           config.test?.browser?.browser ??
           DEFAULT_APPLICATION_CONFIG.test.browser.browser,
+        ...(config.test?.browser?.maxWorkers !== undefined
+          ? { maxWorkers: config.test.browser.maxWorkers }
+          : {}),
+        ciMaxWorkers:
+          config.test?.browser?.ciMaxWorkers ??
+          DEFAULT_APPLICATION_CONFIG.test.browser.ciMaxWorkers,
+        ciExitOnComplete:
+          config.test?.browser?.ciExitOnComplete ??
+          DEFAULT_APPLICATION_CONFIG.test.browser.ciExitOnComplete,
       },
+    },
+    typecheck: {
+      projects:
+        config.typecheck?.projects ??
+        DEFAULT_APPLICATION_CONFIG.typecheck.projects,
+      ...(config.typecheck?.maxOldSpaceSizeMb !== undefined
+        ? { maxOldSpaceSizeMb: config.typecheck.maxOldSpaceSizeMb }
+        : {}),
     },
     hooks: resolveHooksConfig(config.hooks),
     extensions: config.extensions ?? {},
@@ -563,7 +677,7 @@ export async function loadApplicationConfig(
   try {
     await access(configPath);
   } catch {
-    return resolveApplicationConfig(root, withEnvironmentFile({}));
+    return resolveApplicationConfig(root, withEnvironmentOverrides({}));
   }
 
   const compiledPath = path.join(root, `.typeferry-config-${randomUUID()}.mjs`);
@@ -585,7 +699,10 @@ export async function loadApplicationConfig(
     };
     const loaded: unknown = loadedModule.default ?? loadedModule;
     const parsed = configSchema.parse(loaded);
-    const resolved = resolveApplicationConfig(root, withEnvironmentFile(parsed));
+    const resolved = resolveApplicationConfig(
+      root,
+      withEnvironmentOverrides(parsed),
+    );
     await validateServerExternalDependencies(resolved);
     return resolved;
   } finally {
@@ -663,19 +780,42 @@ function packageNameFromSpecifier(specifier: string): string {
     : (segments[0] ?? specifier);
 }
 
-function withEnvironmentFile(config: TypeFerryConfig): TypeFerryConfig {
+/**
+ * Validates an explicit browser override string such as `VITEST_BROWSER`.
+ */
+export function parseBrowserName(raw: string): BrowserName {
+  return browserNameSchema.parse(raw.trim());
+}
+
+function withEnvironmentOverrides(config: TypeFerryConfig): TypeFerryConfig {
+  let nextConfig = config;
+
   if (
-    config.development?.serverEnvironmentFile !== undefined ||
-    process.env["DEVELOP_ENV_FILE"] === undefined
+    nextConfig.development?.serverEnvironmentFile === undefined &&
+    process.env["DEVELOP_ENV_FILE"] !== undefined
   ) {
-    return config;
+    nextConfig = {
+      ...nextConfig,
+      development: {
+        ...nextConfig.development,
+        serverEnvironmentFile: process.env["DEVELOP_ENV_FILE"],
+      },
+    };
   }
 
-  return {
-    ...config,
-    development: {
-      ...config.development,
-      serverEnvironmentFile: process.env["DEVELOP_ENV_FILE"],
-    },
-  };
+  const rawBrowserOverride = process.env["VITEST_BROWSER"]?.trim();
+  if (rawBrowserOverride) {
+    nextConfig = {
+      ...nextConfig,
+      test: {
+        ...nextConfig.test,
+        browser: {
+          ...nextConfig.test?.browser,
+          browser: parseBrowserName(rawBrowserOverride),
+        },
+      },
+    };
+  }
+
+  return nextConfig;
 }

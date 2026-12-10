@@ -52,6 +52,7 @@ export const DEFAULT_ESLINT_IGNORES: readonly string[] = [
   'ios/**/build/**',
   'ios/**/output/**',
   'ios/DerivedData/**',
+  'ios/SourcePackages/**',
   '*.local',
   '.eslintcache',
   '.babelrc',
@@ -85,6 +86,7 @@ const BASE_GLOBALS: Linter.Globals = {
   NodeJS: 'readonly',
   JSX: 'readonly',
   React: 'readonly',
+  TypeFerry: 'readonly',
   EventListener: 'readonly',
 }
 

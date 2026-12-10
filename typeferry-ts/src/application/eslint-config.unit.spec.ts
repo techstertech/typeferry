@@ -14,11 +14,19 @@ import {
 import { buildLintArguments } from './lint'
 
 describe('application ESLint configuration', () => {
-  it('exposes default ignores and flat config presets', () => {
+  it('exposes default ignores, globals, and flat config presets', () => {
     expect(DEFAULT_ESLINT_IGNORES).toContain('dist/**')
     expect(DEFAULT_ESLINT_IGNORES).toContain('node_modules/**')
+    expect(DEFAULT_ESLINT_IGNORES).toContain('ios/SourcePackages/**')
     expect(Array.isArray(defaultEslintConfig)).toBe(true)
     expect(defaultEslintConfig.length).toBeGreaterThan(3)
+    const hasTypeFerryGlobal = defaultEslintConfig.some(
+      item =>
+        (item.languageOptions?.globals as Record<string, unknown> | undefined)?.[
+          'TypeFerry'
+        ] === 'readonly',
+    )
+    expect(hasTypeFerryGlobal).toBe(true)
   })
 
   it('detects local ESLint flat config files in the application root', async () => {

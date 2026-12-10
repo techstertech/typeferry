@@ -12,6 +12,7 @@ import {
   DEFAULT_PRETTIER_OPTIONS,
   defaultPrettierConfig,
   definePrettierConfig,
+  findLocalPrettierIgnorePath,
   hasLocalPrettierConfig,
   hasLocalPrettierIgnore,
 } from './prettier-config'
@@ -31,6 +32,8 @@ describe('application Prettier configuration', () => {
     expect(DEFAULT_PRETTIER_IGNORES).toContain('node_modules')
     expect(DEFAULT_PRETTIER_IGNORES).toContain('dist')
     expect(DEFAULT_PRETTIER_IGNORES).toContain('ios/**/output')
+    expect(DEFAULT_PRETTIER_IGNORES).toContain('ios/SourcePackages')
+    expect(DEFAULT_PRETTIER_IGNORES).toContain('ios/App/App/capacitor.config.json')
 
     const plugins = defaultPrettierConfig.plugins
     expect(Array.isArray(plugins)).toBe(true)
@@ -104,6 +107,9 @@ describe('application Prettier configuration', () => {
 
       await writeFile(path.join(tempDir, '.prettierignore'), 'dist\n')
       expect(hasLocalPrettierIgnore(tempDir)).toBe(true)
+      expect(findLocalPrettierIgnorePath(tempDir)).toBe(
+        path.join(tempDir, '.prettierignore'),
+      )
     } finally {
       await rm(tempDir, { force: true, recursive: true })
     }
@@ -171,5 +177,23 @@ describe('application Prettier configuration', () => {
         useLocalConfig: true,
       }),
     ).toEqual(['--version'])
+
+    expect(
+      buildFormatArguments({
+        check: true,
+        defaultConfigPath: '/tmp/default-prettier.js',
+        ignorePath: '/tmp/default-ignore',
+        localIgnorePath: '/app/.prettierignore',
+        prettierArguments: [],
+        useLocalConfig: true,
+      }),
+    ).toEqual([
+      '--ignore-path',
+      '/tmp/default-ignore',
+      '--ignore-path',
+      '/app/.prettierignore',
+      '--check',
+      '.',
+    ])
   })
 })

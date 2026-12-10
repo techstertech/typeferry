@@ -36,6 +36,7 @@ exports. Use only paths declared by the installed package:
 | SQLite server (`node:sqlite`) | `typeferry/sqlite/server`  |
 | SQLite React hook          | `typeferry/sqlite/react`      |
 | Application configuration  | `typeferry/config`            |
+| Base TypeScript presets    | `typeferry/tsconfig/base.json`, `typeferry/tsconfig/config.json` |
 | ESLint flat config preset  | `typeferry/eslint`            |
 | Prettier config preset     | `typeferry/prettier`          |
 | Vitest-compatible test API | `typeferry/test`              |
