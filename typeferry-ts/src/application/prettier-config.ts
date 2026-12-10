@@ -67,6 +67,7 @@ const LOCAL_PRETTIER_CONFIG_FILES: readonly string[] = [
 ]
 
 const PRETTIER_IGNORE_FILENAME = '.prettierignore'
+const GIT_IGNORE_FILENAME = '.gitignore'
 const PACKAGE_MANIFEST_FILENAME = 'package.json'
 
 /**
@@ -114,20 +115,34 @@ export function hasLocalPrettierConfig(directory: string): boolean {
   })
 }
 
-/**
- * Resolves the nearest `.prettierignore` file within the application root if present.
- */
-export function findLocalPrettierIgnorePath(directory: string): string | undefined {
+function findNearestApplicationFile(
+  directory: string,
+  fileName: string,
+): string | undefined {
   let matchedPath: string | undefined
 
   walkApplicationDirectory(directory, candidate => {
-    const candidatePath = path.join(candidate, PRETTIER_IGNORE_FILENAME)
+    const candidatePath = path.join(candidate, fileName)
     if (!existsSync(candidatePath)) return false
     matchedPath = candidatePath
     return true
   })
 
   return matchedPath
+}
+
+/**
+ * Resolves the nearest `.gitignore` file within the application root if present.
+ */
+export function findLocalGitIgnorePath(directory: string): string | undefined {
+  return findNearestApplicationFile(directory, GIT_IGNORE_FILENAME)
+}
+
+/**
+ * Resolves the nearest `.prettierignore` file within the application root if present.
+ */
+export function findLocalPrettierIgnorePath(directory: string): string | undefined {
+  return findNearestApplicationFile(directory, PRETTIER_IGNORE_FILENAME)
 }
 
 /**

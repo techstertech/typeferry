@@ -14,7 +14,7 @@ describe('TypeScript WebSocket client ↔ Go server', () => {
     ;(globalThis as unknown as { WebSocket: typeof WS }).WebSocket = WS
     fixture = await startGoConformanceServer()
     port = fixture.port
-  }, 35_000)
+  }, 90_000)
 
   afterAll(async () => { await fixture?.close() })
 

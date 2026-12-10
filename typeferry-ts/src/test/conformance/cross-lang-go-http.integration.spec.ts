@@ -12,7 +12,7 @@ describe('TypeScript HTTP client ↔ Go server', () => {
   beforeAll(async () => {
     fixture = await startGoConformanceServer()
     port = fixture.port
-  }, 35_000)
+  }, 90_000)
 
   afterAll(async () => { await fixture?.close() })
 

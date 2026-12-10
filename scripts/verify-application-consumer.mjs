@@ -554,6 +554,11 @@ async function verifyWave1Ergonomics(applicationRoot) {
     applicationRoot,
     'test-ignored-local/sample.js',
   )
+  const gitIgnoredFile = path.join(applicationRoot, 'data/sub/ignored.json')
+  const gitIgnorePath = path.join(applicationRoot, '.gitignore')
+  const originalGitIgnore = existsSync(gitIgnorePath)
+    ? await readFile(gitIgnorePath, 'utf8')
+    : undefined
   const localIgnorePath = path.join(applicationRoot, '.prettierignore')
   const decoratedUnitPath = path.join(
     applicationRoot,
@@ -568,11 +573,17 @@ async function verifyWave1Ergonomics(applicationRoot) {
     : undefined
 
   try {
-    // 1. Even with a local .prettierignore, generated ios/SourcePackages stays ignored by both format and lint.
+    // 1. Even with a local .prettierignore, generated ios/SourcePackages AND .gitignore stay ignored.
     await mkdir(path.dirname(sourcePackagesFile), { recursive: true })
     await writeFile(sourcePackagesFile, 'var unused = 1;\n')
     await mkdir(path.dirname(localIgnoredFile), { recursive: true })
     await writeFile(localIgnoredFile, 'export const localIgnored = 1;\n')
+    await mkdir(path.dirname(gitIgnoredFile), { recursive: true })
+    await writeFile(gitIgnoredFile, '{invalid json')
+    await writeFile(
+      gitIgnorePath,
+      `${originalGitIgnore ?? ''}\n/data/\n`,
+    )
     await writeFile(localIgnorePath, 'test-ignored-local/**\n')
     run('npm', ['run', 'format:check'], applicationRoot)
     run('npm', ['run', 'lint'], applicationRoot)
@@ -626,6 +637,10 @@ async function verifyWave1Ergonomics(applicationRoot) {
   } finally {
     await rm(path.join(applicationRoot, 'ios'), { recursive: true, force: true })
     await rm(path.join(applicationRoot, 'test-ignored-local'), { recursive: true, force: true })
+    await rm(path.join(applicationRoot, 'data'), { recursive: true, force: true })
+    if (originalGitIgnore !== undefined) {
+      await writeFile(gitIgnorePath, originalGitIgnore)
+    }
     await rm(decoratedUnitPath, { force: true })
     if (originalLocalIgnore === undefined) {
       await rm(localIgnorePath, { force: true })

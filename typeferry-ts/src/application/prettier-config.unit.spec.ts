@@ -12,6 +12,7 @@ import {
   DEFAULT_PRETTIER_OPTIONS,
   defaultPrettierConfig,
   definePrettierConfig,
+  findLocalGitIgnorePath,
   findLocalPrettierIgnorePath,
   hasLocalPrettierConfig,
   hasLocalPrettierIgnore,
@@ -105,6 +106,10 @@ describe('application Prettier configuration', () => {
       )
       expect(hasLocalPrettierConfig(pkgConfigDir)).toBe(true)
 
+      await writeFile(path.join(tempDir, '.gitignore'), 'data/\n')
+      expect(findLocalGitIgnorePath(tempDir)).toBe(
+        path.join(tempDir, '.gitignore'),
+      )
       await writeFile(path.join(tempDir, '.prettierignore'), 'dist\n')
       expect(hasLocalPrettierIgnore(tempDir)).toBe(true)
       expect(findLocalPrettierIgnorePath(tempDir)).toBe(
@@ -183,6 +188,7 @@ describe('application Prettier configuration', () => {
         check: true,
         defaultConfigPath: '/tmp/default-prettier.js',
         ignorePath: '/tmp/default-ignore',
+        gitIgnorePath: '/app/.gitignore',
         localIgnorePath: '/app/.prettierignore',
         prettierArguments: [],
         useLocalConfig: true,
@@ -190,6 +196,8 @@ describe('application Prettier configuration', () => {
     ).toEqual([
       '--ignore-path',
       '/tmp/default-ignore',
+      '--ignore-path',
+      '/app/.gitignore',
       '--ignore-path',
       '/app/.prettierignore',
       '--check',

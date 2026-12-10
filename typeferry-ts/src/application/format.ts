@@ -6,6 +6,7 @@ import type { ResolvedApplicationConfig } from './config'
 import {
   DEFAULT_PRETTIER_IGNORES,
   defaultPrettierConfig,
+  findLocalGitIgnorePath,
   findLocalPrettierIgnorePath,
   hasLocalPrettierConfig,
 } from './prettier-config'
@@ -23,6 +24,7 @@ export interface BuildFormatArgumentsInput {
   readonly defaultConfigPath: string
   readonly useLocalConfig: boolean
   readonly ignorePath: string | undefined
+  readonly gitIgnorePath?: string | undefined
   readonly localIgnorePath?: string | undefined
 }
 
@@ -100,6 +102,9 @@ export function buildFormatArguments(
     if (input.ignorePath !== undefined) {
       arguments_.push('--ignore-path', input.ignorePath)
     }
+    if (input.gitIgnorePath !== undefined) {
+      arguments_.push('--ignore-path', input.gitIgnorePath)
+    }
     if (input.localIgnorePath !== undefined) {
       arguments_.push('--ignore-path', input.localIgnorePath)
     }
@@ -139,6 +144,9 @@ export async function runFormat(
   ])
   const localIgnorePath = needsTempIgnore
     ? findLocalPrettierIgnorePath(config.root)
+    : undefined
+  const gitIgnorePath = needsTempIgnore
+    ? findLocalGitIgnorePath(config.root)
     : undefined
   const needsTempConfig =
     !useLocalConfig &&
@@ -183,6 +191,7 @@ export async function runFormat(
       check: options.check,
       defaultConfigPath,
       ignorePath,
+      ...(gitIgnorePath === undefined ? {} : { gitIgnorePath }),
       ...(localIgnorePath === undefined ? {} : { localIgnorePath }),
       prettierArguments: options.prettierArguments,
       useLocalConfig,
