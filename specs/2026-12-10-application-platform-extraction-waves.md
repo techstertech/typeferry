@@ -237,7 +237,7 @@ Every wave maps one-to-one with a single signed `typeferry-ts` minor release (`v
 - **Wave 2 (`v0.32.0`, implementation commit `1ddc7ec`)**:
   - `just audit-npm-dependencies`: passed with `0` vulnerabilities in both `typeferry-ts` and `template`.
   - `just verify-release`: passed `npm run lint` (`eslint src/`), `npm run typecheck` (`tsc --noEmit`), `189` unit files (`2,248` tests), `19` integration files (`128` tests), `5` Chromium browser files (`25` tests), `npm run build`, `npm run verify:consumer`, and `verify-release-package.mjs` (`763` allowed package files, `542,143` bytes packed).
-- **Wave 3 (`v0.33.0`, implementation commit `f7d0fa4`)**:
+- **Wave 3 (`v0.33.0` / `v0.33.1`, implementation commits `f7d0fa4`, `2024a92`)**:
   - `just audit-npm-dependencies`: passed with `0` vulnerabilities in both `typeferry-ts` and `template`.
-  - `just verify-release`: passed `npm run lint` (`eslint src/`), `npm run typecheck` (`tsc --noEmit`), `194` unit files (`2,289` tests), `19` integration files (`128` tests), `6` Chromium browser files (`28` tests), `npm run build`, `npm run verify:consumer`, and `verify-release-package.mjs` (`790` allowed package files, `565,168` bytes packed).
+  - `just verify-release` (`v0.33.1`): passed `npm run lint` (`eslint src/`), `npm run typecheck` (`tsc --noEmit`), `194` unit files (`2,291` tests), `19` integration files (`128` tests), `6` Chromium browser files (`28` tests), `npm run build`, `npm run verify:consumer`, and `verify-release-package.mjs` (`790` allowed package files, `565,442` bytes packed). (`v0.33.1` resolves consumer-local `playwright` first in `typeferry smoke client` and ensures the loopback HTTP server closes cleanly in `finally` if `chromium.launch()` fails.)
 - **Waves 4–7**: Pending.
