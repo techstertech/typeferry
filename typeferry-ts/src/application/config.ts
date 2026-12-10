@@ -111,6 +111,7 @@ export interface IosReleaseEntitlementExpectations {
 export interface IosReleaseConfig {
   readonly outputDir?: string | undefined;
   readonly sourcePackagesDir?: string | undefined;
+  readonly configuration?: string | undefined;
   readonly exportOptionsPlist?: string | undefined;
   readonly uploadOptionsPlist?: string | undefined;
   readonly teamId?: string | undefined;
@@ -285,6 +286,7 @@ const iosReleaseEntitlementsSchema = z.object({
 const iosReleaseSchema = z.object({
   outputDir: nativeOptionStringSchema.optional(),
   sourcePackagesDir: nativeOptionStringSchema.optional(),
+  configuration: nativeOptionStringSchema.optional(),
   exportOptionsPlist: iosPlistPathSchema.optional(),
   uploadOptionsPlist: iosPlistPathSchema.optional(),
   teamId: z.string().regex(/^[A-Z0-9]{10}$/u, 'Expected a 10-character Apple Team ID').optional(),

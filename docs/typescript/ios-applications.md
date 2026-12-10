@@ -21,6 +21,7 @@ export default defineConfig({
     release: {
       outputDir: 'ios/App/output',
       sourcePackagesDir: 'ios/SourcePackages',
+      configuration: 'Release',
       exportOptionsPlist: 'ios/export-options-testflight.plist',
       uploadOptionsPlist: 'ios/export-options-testflight-upload.plist',
       teamId: 'ABCDE12345',

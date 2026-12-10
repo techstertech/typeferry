@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -7,12 +7,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   computeNextBuildNumber,
+  executeHostCommand,
   formatHashManifest,
   hashDirectoryFiles,
   type HostCommandRunner,
   type IosReleasePlan,
   parseCodesignInfo,
   parseEntitlementsXml,
+  RELEASE_PLAN_DIRNAME,
   resolveRepoRootFromPlanPath,
   runHostArchive,
   runHostClean,
@@ -117,6 +119,11 @@ describe('iOS release host helpers', () => {
 
     const entitlements = parseEntitlementsXml(`<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
+  <key>aps-environment</key><string>production</string>
+  <key>com.apple.developer.kernel.extended-virtual-addressing</key><integer>1</integer>
+  <key>empty-array</key><array/>
+  <key>empty-dict</key><dict/>
+  <key>binary-blob</key><data>AAAA</data>
   <key>application-identifier</key><string>ABCDE12345.com.example.app</string>
   <key>beta-reports-active</key><true/>
   <key>com.apple.developer.associated-domains</key><array><string>webcredentials:example.com</string></array>
@@ -130,6 +137,24 @@ describe('iOS release host helpers', () => {
       betaReportsActive: true,
       associatedDomains: ['webcredentials:example.com'],
     })
+  })
+
+  it('streams executeHostCommand logs directly to disk', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'typeferry-log-stream-'))
+    tempDirectories.push(dir)
+    const logFilePath = path.join(dir, 'nested/command.log')
+
+    const result = await executeHostCommand(
+      process.execPath,
+      ['-e', 'process.stdout.write("hello-out\\n"); process.stderr.write("hello-err\\n")'],
+      { logFilePath },
+    )
+
+    expect(result.stdout).toBe('hello-out\n')
+    expect(result.stderr).toBe('hello-err\n')
+    const saved = await readFile(logFilePath, 'utf8')
+    expect(saved).toContain('hello-out\n')
+    expect(saved).toContain('hello-err\n')
   })
 
   it('resolves repo root from outputDir plan paths portably', () => {
@@ -219,6 +244,42 @@ describe('runHostArchive', () => {
 
     expect(derivedDataPath).toBeTruthy()
     await expect(stat(derivedDataPath!)).rejects.toThrow()
+    // Failed archive removes incomplete releaseDir and saves logs to last-failure.
+    await expect(
+      stat(path.join(repoRoot, plan.outputDir, 'Release-1.0-2026121001')),
+    ).rejects.toThrow()
+    await expect(
+      readFile(
+        path.join(repoRoot, plan.outputDir, RELEASE_PLAN_DIRNAME, 'last-failure/archive.log'),
+        'utf8',
+      ),
+    ).resolves.toContain('ARCHIVE SUCCEEDED')
+  })
+
+  it('preserves explicit plan buildNumber when uncontested and increments only on conflict', async () => {
+    const { repoRoot, plan } = await createTempRepo()
+    await mkdir(path.join(repoRoot, plan.outputDir, 'Release-1.0-2026129905'), {
+      recursive: true,
+    })
+
+    const run = createMockHostRunner({ repoRoot })
+    const first = await runHostArchive({
+      plan: { ...plan, buildNumber: '2026121003' },
+      repoRoot,
+      run,
+      platform: 'darwin',
+      write: () => undefined,
+    })
+    expect(first.receipt.buildNumber).toBe('2026121003')
+
+    const second = await runHostArchive({
+      plan: { ...plan, buildNumber: '2026121003' },
+      repoRoot,
+      run,
+      platform: 'darwin',
+      write: () => undefined,
+    })
+    expect(second.receipt.buildNumber).toBe('2026129906')
   })
 
   it('rejects missing associated domain entitlements in exported IPA', async () => {
@@ -279,9 +340,36 @@ describe('runHostUpload and runHostClean', () => {
       write: () => undefined,
     })
     expect(forced.upload?.succeeded).toBe(true)
+
+    const releaseRelative = `ios/App/output/${path.basename(releaseDir)}`
+    await writeFile(
+      path.join(releaseDir, 'receipt.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        appId: 'com.example.app',
+        marketingVersion: '1.0',
+        buildNumber: '2026121001',
+        preparedAt: '2026-12-10T10:00:00.000Z',
+        archivedAt: '2026-12-10T10:01:00.000Z',
+        archivePath: `${releaseRelative}/App.xcarchive`,
+        appBundleName: '../Evil.app',
+        assetCount: 2,
+        webBundleSha256: plan.webBundleSha256,
+      }),
+    )
+    await expect(
+      runHostUpload({
+        plan,
+        repoRoot,
+        releaseDir: releaseRelative,
+        run,
+        platform: 'darwin',
+        write: () => undefined,
+      }),
+    ).rejects.toThrow(/Invalid receipt appBundleName/u)
   })
 
-  it('prunes heavy subdirectories from older releases while keeping receipts and supporting dry-run', async () => {
+  it('prunes heavy subdirectories from older releases while ignoring broken symlinks and keeping receipts', async () => {
     const { repoRoot, plan } = await createTempRepo()
     const outputDir = path.join(repoRoot, plan.outputDir)
 
@@ -294,6 +382,10 @@ describe('runHostUpload and runHostClean', () => {
       await writeFile(path.join(dir, 'receipt.json'), '{"ok":true}\n')
       await writeFile(path.join(dir, 'archive.log'), 'log\n')
     }
+    await symlink(
+      '/nonexistent/framework-target',
+      path.join(outputDir, 'Release-1.0-2026121001/App.xcarchive/BrokenLink'),
+    )
 
     const dryRunResult = await runHostClean({
       outputDir,
@@ -342,8 +434,9 @@ function createMockHostRunner(options: {
 }): HostCommandRunner {
   const teamId = options.teamId ?? 'ABCDE12345'
   const associatedDomains = options.associatedDomains ?? ['webcredentials:example.com']
+  let archivedBuildNumber = '2026121001'
 
-  return vi.fn(async (executable, args, cmdOptions) => {
+  return vi.fn<HostCommandRunner>(async (executable, args, cmdOptions) => {
     options.onCall?.(executable, args)
 
     if (executable === 'xcodebuild' && args.includes('-showBuildSettings')) {
@@ -362,6 +455,10 @@ function createMockHostRunner(options: {
     }
 
     if (executable === 'xcodebuild' && args.includes('archive')) {
+      const buildArg = args.find(arg => arg.startsWith('CURRENT_PROJECT_VERSION='))
+      if (buildArg) {
+        archivedBuildNumber = buildArg.slice('CURRENT_PROJECT_VERSION='.length)
+      }
       const archivePath = args[args.indexOf('-archivePath') + 1]!
       const derivedPath = args[args.indexOf('-derivedDataPath') + 1]!
       await mkdir(derivedPath, { recursive: true })
@@ -398,7 +495,7 @@ function createMockHostRunner(options: {
       const cmd = args[1] ?? ''
       if (cmd.includes('CFBundleIdentifier')) return { stdout: 'com.example.app\n', stderr: '' }
       if (cmd.includes('CFBundleShortVersionString')) return { stdout: '1.0\n', stderr: '' }
-      if (cmd.includes('CFBundleVersion')) return { stdout: '2026121001\n', stderr: '' }
+      if (cmd.includes('CFBundleVersion')) return { stdout: `${archivedBuildNumber}\n`, stderr: '' }
       if (cmd.includes('ITSAppUsesNonExemptEncryption')) return { stdout: 'false\n', stderr: '' }
     }
 

@@ -21,6 +21,7 @@ describe('iOS release configuration', () => {
               release: {
                 outputDir: 'ios/App/output',
                 sourcePackagesDir: 'ios/SourcePackages',
+                configuration: 'Beta',
                 exportOptionsPlist: 'ios/export-options-testflight.plist',
                 uploadOptionsPlist: 'ios/export-options-testflight-upload.plist',
                 teamId: 'ABCDE12345',
@@ -40,6 +41,7 @@ describe('iOS release configuration', () => {
     expect(config.client.targets.ios?.release).toEqual({
       outputDir: 'ios/App/output',
       sourcePackagesDir: 'ios/SourcePackages',
+      configuration: 'Beta',
       exportOptionsPlist: 'ios/export-options-testflight.plist',
       uploadOptionsPlist: 'ios/export-options-testflight-upload.plist',
       teamId: 'ABCDE12345',

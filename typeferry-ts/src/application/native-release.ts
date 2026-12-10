@@ -180,7 +180,7 @@ export async function prepareIosRelease(
       containerKind,
       containerPath,
       scheme: xcode?.scheme ?? 'App',
-      configuration: xcode?.configuration ?? 'Release',
+      configuration: release?.configuration ?? 'Release',
     },
     outputDir: toPosixRelativePath(config.root, resolvedOutputDir),
     ...(sourcePackagesDir ? { sourcePackagesDir } : {}),

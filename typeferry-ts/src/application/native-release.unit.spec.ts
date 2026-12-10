@@ -167,6 +167,43 @@ describe('prepareIosRelease', () => {
     expect(cleanDryOutput).toContain('Dry run: would prune')
   })
 
+  it('defaults release build configuration to Release even when xcode.configuration is Debug', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'typeferry-release-cfg-'))
+    tempDirectories.push(root)
+
+    await mkdir(path.join(root, 'ios/App/App/public'), { recursive: true })
+    await mkdir(path.join(root, 'dist/ios-web'), { recursive: true })
+    await writeFile(path.join(root, 'dist/ios-web/index.html'), '<html></html>')
+    await writeFile(path.join(root, 'ios/App/App/public/index.html'), '<html></html>')
+    await writeFile(
+      path.join(root, 'ios/App/App/TypeFerryNative.swift'),
+      Object.values(IOS_NATIVE_TEMPLATES).join('\n'),
+    )
+
+    const debugSimulatorConfig = resolveApplicationConfig(
+      root,
+      defineConfig({
+        application: { id: 'com.example.app', name: 'Example App' },
+        client: {
+          targets: {
+            ios: {
+              runtime: 'capacitor',
+              backend: { origin: 'https://example.com' },
+              xcode: { configuration: 'Debug' },
+            },
+          },
+        },
+      }),
+    )
+
+    const prepared = await prepareIosRelease(
+      debugSimulatorConfig,
+      { skipBuild: true },
+      { write: () => undefined },
+    )
+    expect(prepared.plan.xcode.configuration).toBe('Release')
+  })
+
   it('rejects prepare-release when public web assets drift from dist/ios-web', async () => {
     const { root, config } = await createSampleIosWorkspace()
     await writeFile(

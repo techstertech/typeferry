@@ -1,14 +1,15 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { realpathSync } from 'node:fs'
+import { createWriteStream, realpathSync } from 'node:fs'
 import {
   access,
+  copyFile,
+  lstat,
   mkdir,
   mkdtemp,
   readdir,
   readFile,
   rm,
-  stat,
   writeFile,
 } from 'node:fs/promises'
 import os from 'node:os'
@@ -134,6 +135,10 @@ export const executeHostCommand: HostCommandRunner = async (
     throw new Error(`Command aborted: ${executable}`)
   }
 
+  if (options.logFilePath) {
+    await mkdir(path.dirname(options.logFilePath), { recursive: true })
+  }
+
   return new Promise((resolve, reject) => {
     const child = spawn(executable, [...arguments_], {
       cwd: options.cwd,
@@ -142,10 +147,12 @@ export const executeHostCommand: HostCommandRunner = async (
       stdio: ['ignore', 'pipe', 'pipe'],
     })
 
+    const logStream = options.logFilePath
+      ? createWriteStream(options.logFilePath, { flags: 'w', encoding: 'utf8' })
+      : undefined
     let stdout = ''
     let stderr = ''
     let totalBytes = 0
-    const logChunks: string[] = []
     let settled = false
     let timeoutHandle: ReturnType<typeof setTimeout> | undefined
     let killHandle: ReturnType<typeof setTimeout> | undefined
@@ -160,6 +167,13 @@ export const executeHostCommand: HostCommandRunner = async (
       }
     }
 
+    const closeLogStream = async (): Promise<void> => {
+      if (!logStream) return
+      await new Promise<void>(resolveStream => {
+        logStream.end(() => resolveStream())
+      })
+    }
+
     const abortRun = (error: Error, signal: NodeJS.Signals = 'SIGTERM'): void => {
       if (settled) return
       settled = true
@@ -167,6 +181,7 @@ export const executeHostCommand: HostCommandRunner = async (
       killHandle = setTimeout(() => sendSignal('SIGKILL'), 2_000)
       killHandle.unref()
       cleanupListeners()
+      logStream?.destroy()
       reject(error)
     }
 
@@ -183,7 +198,7 @@ export const executeHostCommand: HostCommandRunner = async (
     }
 
     const consume = (channel: 'stdout' | 'stderr', chunk: string): void => {
-      if (options.logFilePath) logChunks.push(chunk)
+      logStream?.write(chunk)
       if (options.stream) {
         if (channel === 'stdout') process.stdout.write(chunk)
         else process.stderr.write(chunk)
@@ -205,6 +220,9 @@ export const executeHostCommand: HostCommandRunner = async (
     child.stderr.setEncoding('utf8')
     child.stdout.on('data', (chunk: string) => consume('stdout', chunk))
     child.stderr.on('data', (chunk: string) => consume('stderr', chunk))
+    logStream?.on('error', error => {
+      abortRun(new Error(`Unable to write log file: ${error.message}`))
+    })
 
     process.on('SIGINT', onInterrupt)
     process.on('SIGTERM', onInterrupt)
@@ -223,6 +241,7 @@ export const executeHostCommand: HostCommandRunner = async (
       if (settled) return
       settled = true
       cleanupListeners()
+      logStream?.destroy()
       reject(new Error(`Unable to execute ${executable}: ${error.message}`))
     })
 
@@ -230,13 +249,7 @@ export const executeHostCommand: HostCommandRunner = async (
       if (settled) return
       settled = true
       cleanupListeners()
-      const finalize = async (): Promise<void> => {
-        if (options.logFilePath) {
-          await mkdir(path.dirname(options.logFilePath), { recursive: true })
-          await writeFile(options.logFilePath, logChunks.join(''), 'utf8')
-        }
-      }
-      finalize().then(
+      closeLogStream().then(
         () => {
           if (code !== 0) {
             const tail = (stderr || stdout).slice(-DIAGNOSTIC_TAIL_BYTES).trim()
@@ -263,19 +276,19 @@ export function computeNextBuildNumber(
   const year = String(now.getFullYear())
   const month = String(now.getMonth() + 1).padStart(2, '0')
   const day = String(now.getDate()).padStart(2, '0')
-  const todayBase = Number(`${year}${month}${day}01`)
+  const todayBase = BigInt(`${year}${month}${day}01`)
 
-  let highest = todayBase - 1
+  let highest = todayBase - 1n
   for (const entry of existingEntries) {
     const match = BUILD_DIR_PATTERN.exec(entry)
     if (!match?.[1]) continue
-    const candidate = Number.parseInt(match[1], 10)
-    if (Number.isSafeInteger(candidate) && candidate > highest) {
+    const candidate = BigInt(match[1])
+    if (candidate > highest) {
       highest = candidate
     }
   }
 
-  return String(highest + 1)
+  return String(highest + 1n)
 }
 
 /**
@@ -316,7 +329,7 @@ export function parseEntitlementsXml(xml: string): ParsedEntitlements {
   const body = xml.slice(dictStart + '<dict>'.length, dictEnd)
   const entries = new Map<string, unknown>()
   const pairPattern =
-    /<key>([^<]+)<\/key>\s*(?:<string>([^<]*)<\/string>|<(true|false)\/>|<array>([\s\S]*?)<\/array>|<dict>[\s\S]*?<\/dict>)/gu
+    /<key>([^<]+)<\/key>\s*(?:<string>([^<]*)<\/string>|<(true|false)\/>|<array>([\s\S]*?)<\/array>|<array\/>|<dict>[\s\S]*?<\/dict>|<dict\/>|<integer>[^<]*<\/integer>|<real>[^<]*<\/real>|<data>[\s\S]*?<\/data>|<date>[^<]*<\/date>)/gu
 
   for (const match of body.matchAll(pairPattern)) {
     const key = match[1]?.trim()
@@ -599,14 +612,12 @@ export async function runHostArchive(
   await mkdir(outputDir, { recursive: true })
 
   const existingEntries = await readdir(outputDir)
+  const hasBuildConflict = existingEntries.some(
+    entry => BUILD_DIR_PATTERN.exec(entry)?.[1] === plan.buildNumber,
+  )
   const buildNumber =
     options.buildNumberOverride ??
-    String(
-      Math.max(
-        Number(plan.buildNumber),
-        Number(computeNextBuildNumber(existingEntries)),
-      ),
-    )
+    (hasBuildConflict ? computeNextBuildNumber(existingEntries) : plan.buildNumber)
 
   if (!POSITIVE_INTEGER_PATTERN.test(buildNumber)) {
     throw new Error(`Invalid build number: ${buildNumber}`)
@@ -833,6 +844,10 @@ export async function runHostArchive(
 
     write(`Verified release ready: ${toPosixRelative(repoRoot, releaseDir)}`)
     return { releaseDir, receipt }
+  } catch (error) {
+    await preserveFailureLogs(releaseDir, outputDir)
+    await rm(releaseDir, { recursive: true, force: true })
+    throw error
   } finally {
     await rm(temporaryDerivedData, { recursive: true, force: true })
   }
@@ -1001,9 +1016,9 @@ export async function runHostUpload(
     : await resolveLatestReleaseDir(repoRoot, outputDir)
 
   const receiptPath = path.join(targetReleaseDir, 'receipt.json')
-  const receipt = JSON.parse(
-    await readFile(receiptPath, 'utf8'),
-  ) as IosReleaseReceipt
+  const receipt = validateReleaseReceipt(
+    JSON.parse(await readFile(receiptPath, 'utf8')),
+  )
 
   if (receipt.upload?.succeeded && !options.force) {
     throw new Error(
@@ -1047,7 +1062,12 @@ export async function runHostUpload(
   }
 
   const processingReported = uploadLog.includes('Uploaded package is processing.')
-  const appPath = path.join(archivePath, 'Products', 'Applications', receipt.appBundleName)
+  const appPath = path.join(
+    archivePath,
+    'Products',
+    'Applications',
+    receipt.appBundleName,
+  )
   const postHashes = formatHashManifest(await hashDirectoryFiles(appPath))
   await writeFile(
     path.join(targetReleaseDir, 'post-upload-app-hashes.txt'),
@@ -1153,19 +1173,99 @@ export async function runHostClean(
   return { kept, pruned, reclaimedBytes }
 }
 
+async function preserveFailureLogs(
+  releaseDir: string,
+  outputDir: string,
+): Promise<void> {
+  const failureDir = path.join(outputDir, RELEASE_PLAN_DIRNAME, 'last-failure')
+  try {
+    await mkdir(failureDir, { recursive: true })
+    for (const filename of ['archive.log', 'export.log']) {
+      const source = path.join(releaseDir, filename)
+      if (await pathExists(source)) {
+        await copyFile(source, path.join(failureDir, filename))
+      }
+    }
+  } catch {
+    // Best-effort log preservation should not mask the primary failure.
+  }
+}
+
+export function validateReleaseReceipt(raw: unknown): IosReleaseReceipt {
+  const record = expectRecord(raw, 'receipt.json')
+  if (record['schemaVersion'] !== IOS_RELEASE_PLAN_SCHEMA_VERSION) {
+    throw new Error(
+      `Unsupported receipt schemaVersion: ${String(record['schemaVersion'])}`,
+    )
+  }
+  const appBundleName = expectString(record['appBundleName'], 'receipt.appBundleName')
+  if (path.basename(appBundleName) !== appBundleName || !appBundleName.endsWith('.app')) {
+    throw new Error(`Invalid receipt appBundleName: ${appBundleName}`)
+  }
+
+  let upload: IosReleaseReceipt['upload']
+  if (record['upload'] !== undefined) {
+    const uploadRecord = expectRecord(record['upload'], 'receipt.upload')
+    upload = {
+      uploadedAt: expectString(uploadRecord['uploadedAt'], 'receipt.upload.uploadedAt'),
+      succeeded: expectBoolean(uploadRecord['succeeded'], 'receipt.upload.succeeded'),
+      processingReported: expectBoolean(
+        uploadRecord['processingReported'],
+        'receipt.upload.processingReported',
+      ),
+    }
+  }
+
+  return {
+    schemaVersion: 1,
+    appId: expectString(record['appId'], 'receipt.appId'),
+    marketingVersion: expectString(record['marketingVersion'], 'receipt.marketingVersion'),
+    buildNumber: expectString(record['buildNumber'], 'receipt.buildNumber'),
+    ...(record['gitCommit'] !== undefined
+      ? { gitCommit: expectString(record['gitCommit'], 'receipt.gitCommit') }
+      : {}),
+    preparedAt: expectString(record['preparedAt'], 'receipt.preparedAt'),
+    archivedAt: expectString(record['archivedAt'], 'receipt.archivedAt'),
+    archivePath: expectString(record['archivePath'], 'receipt.archivePath'),
+    appBundleName,
+    ...(record['teamId'] !== undefined
+      ? { teamId: expectString(record['teamId'], 'receipt.teamId') }
+      : {}),
+    ...(record['nonExemptEncryption'] !== undefined
+      ? {
+          nonExemptEncryption: expectBoolean(
+            record['nonExemptEncryption'],
+            'receipt.nonExemptEncryption',
+          ),
+        }
+      : {}),
+    assetCount: expectNumber(record['assetCount'], 'receipt.assetCount'),
+    webBundleSha256: expectString(record['webBundleSha256'], 'receipt.webBundleSha256'),
+    ...(record['ipaPath'] !== undefined
+      ? { ipaPath: expectString(record['ipaPath'], 'receipt.ipaPath') }
+      : {}),
+    ...(record['ipaSha256'] !== undefined
+      ? { ipaSha256: expectString(record['ipaSha256'], 'receipt.ipaSha256') }
+      : {}),
+    ...(upload ? { upload } : {}),
+  }
+}
+
 async function measureDirectoryBytes(target: string): Promise<number> {
-  const targetStat = await stat(target)
+  const targetStat = await lstat(target)
+  if (targetStat.isSymbolicLink()) return 0
   if (!targetStat.isDirectory()) return targetStat.size
 
   let total = 0
   const children = await readdir(target, { withFileTypes: true })
   for (const child of children) {
+    if (child.isSymbolicLink()) continue
     const childPath = path.join(target, child.name)
     if (child.isDirectory()) {
       total += await measureDirectoryBytes(childPath)
     } else if (child.isFile()) {
-      const fileStat = await stat(childPath)
-      total += fileStat.size
+      const fileStat = await lstat(childPath)
+      if (!fileStat.isSymbolicLink()) total += fileStat.size
     }
   }
   return total
