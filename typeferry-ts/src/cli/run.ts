@@ -6,6 +6,13 @@ import { runFormat } from '../application/format'
 import { installHooks, runHook, uninstallHooks } from '../application/hooks'
 import { runLint } from '../application/lint'
 import { runNative } from '../application/native'
+import {
+  prepareIosRelease,
+  runIosCleanReleases,
+  runIosRelease,
+  runIosUpload,
+  verifyNativeBridge,
+} from '../application/native-release'
 import { runNativeSimulator } from '../application/native-simulator'
 import { findApplicationRoot } from '../application/paths'
 import { runTests } from '../application/run-tests'
@@ -38,6 +45,43 @@ export async function runCli(arguments_: readonly string[]): Promise<void> {
       case 'logs':
       case 'screenshot':
         if (!await runNativeSimulator(config, parsed)) process.exitCode = 1
+        break
+      case 'verify-bridge': {
+        const result = await verifyNativeBridge(config)
+        process.stdout.write(
+          `Verified native bridge (${result.bytes} bytes): ios/App/App/TypeFerryNative.swift\n`,
+        )
+        break
+      }
+      case 'prepare-release':
+        await prepareIosRelease(config, {
+          buildNumber: parsed.buildNumber,
+          outputDir: parsed.outputDir,
+          skipBuild: parsed.skipBuild,
+        })
+        break
+      case 'release':
+        await runIosRelease(config, {
+          buildNumber: parsed.buildNumber,
+          outputDir: parsed.outputDir,
+          skipBuild: parsed.skipBuild,
+          xcodebuildArguments: parsed.xcodebuildArguments,
+        })
+        break
+      case 'upload':
+        await runIosUpload(config, {
+          releaseDir: parsed.releaseDir,
+          outputDir: parsed.outputDir,
+          force: parsed.force,
+          xcodebuildArguments: parsed.xcodebuildArguments,
+        })
+        break
+      case 'clean-releases':
+        await runIosCleanReleases(config, {
+          keep: parsed.keep,
+          outputDir: parsed.outputDir,
+          dryRun: parsed.dryRun,
+        })
         break
       default:
         await runNative(config, parsed.action)

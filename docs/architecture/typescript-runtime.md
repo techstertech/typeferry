@@ -102,7 +102,15 @@ under DerivedData by default and never overwrite existing output files.
 Typed `client.targets.ios.xcode` fields select a project or workspace, scheme,
 configuration and DerivedData directory; `simulator.device` supplies an optional
 default selector overridden by `--device`. These settings configure the build
-container, not the location of the generated `ios/App` scaffold. Product
+container, not the location of the generated `ios/App` scaffold.
+
+For release workflows, `native-release.ts` verifies bridge parity and prepares a
+repo-relative `release-plan.json` plus a standalone zero-dependency host runner
+(`native-release-host.ts` / `ios-release-host.mjs`) that uses only `node:*`
+built-ins. Archiving, strict signature and entitlement checks, explicit uploads,
+and release pruning run through that runner without requiring host
+`node_modules`, while account credentials, export plists, and release timing
+policy remain application-owned. Product
 identity, native signing settings, entitlements and app data remain app-owned.
 There is no automatic distribution or publication path. See the
 [iOS simulator workflow](../typescript/ios-applications.md#simulator-workflow)

@@ -17,6 +17,20 @@ export default defineConfig({
     },
     // Optional: choose an exact installed device name or its UDID.
     simulator: { device: 'iPhone 17' },
+    // Optional: configure release archiving, export verification, and uploads.
+    release: {
+      outputDir: 'ios/App/output',
+      sourcePackagesDir: 'ios/SourcePackages',
+      exportOptionsPlist: 'ios/export-options-testflight.plist',
+      uploadOptionsPlist: 'ios/export-options-testflight-upload.plist',
+      teamId: 'ABCDE12345',
+      nonExemptEncryption: false,
+      entitlements: {
+        getTaskAllow: false,
+        betaReportsActive: true,
+        associatedDomains: ['webcredentials:example.com'],
+      },
+    },
     permissions: {
       camera: { purpose: 'Show your camera preview.' },
       microphone: { purpose: 'Include sound in your recording.' },
@@ -115,9 +129,49 @@ integrate an arbitrary native application.
 Simulator builds use ad-hoc signing while retaining the project's signing
 settings and entitlements. TypeFerry selects the application product by the
 configured bundle identifier and simulator platform, rather than guessing the
-first build product. These commands do not configure accounts, certificates or
-provisioning, archive distribution builds, upload to TestFlight, or publish
-anything. Physical-device signing and release workflows remain app-owned.
+first build product. These simulator commands do not configure accounts or
+upload builds.
+
+## Release preparation, host signing, explicit upload, and cleanup
+
+When configured with `client.targets.ios.release`, TypeFerry automates generic
+bridge checks, container-to-macOS release handoff, signed archives, IPA
+verification, explicit uploads, and artifact pruning while keeping signing
+identities, export plists, and credentials application-owned:
+
+```sh
+npm exec -- typeferry native verify-bridge ios
+npm exec -- typeferry native prepare-release ios
+npm exec -- typeferry native release ios
+npm exec -- typeferry native upload ios -- -authenticationKeyPath "$ASC_KEY_PATH"
+npm exec -- typeferry native clean-releases ios --keep 5
+```
+
+For containerized workspaces where Node dependencies live in Linux Docker
+while Xcode runs on macOS without host `node_modules`, split execution at the
+prepared plan boundary:
+
+```sh
+# Inside the build container:
+npm exec -- typeferry native prepare-release ios
+
+# On macOS (uses only Node built-in modules; zero host node_modules required):
+node ios/App/output/.typeferry-release/ios-release-host.mjs archive
+node ios/App/output/.typeferry-release/ios-release-host.mjs upload
+node ios/App/output/.typeferry-release/ios-release-host.mjs clean --keep 5 --dry-run
+```
+
+| Command | Behavior | Options |
+|---|---|---|
+| `native verify-bridge ios` | Verify `ios/App/App/TypeFerryNative.swift` matches installed `IOS_NATIVE_TEMPLATES` | — |
+| `native prepare-release ios` | Verify bridge, build iOS web assets, run `cap copy ios`, verify asset parity, pick monotonic `YYYYMMDDNN` build number, and emit `release-plan.json` + standalone `ios-release-host.mjs` | `--build`, `--output-dir`, `--skip-build` |
+| `native release ios` | Run `prepare-release`, archive via `xcodebuild`, verify `Info.plist`, deep strict `codesign`, Team ID, embedded `public/` parity, export `.ipa` (when `exportOptionsPlist` is configured), check IPA entitlements, clean temporary `DerivedData`, and write `receipt.json` | `--build`, `--output-dir`, `--skip-build`, `-- <xcodebuild-args...>` |
+| `native upload ios` | Explicitly upload an archived release using `uploadOptionsPlist`, compare pre/post-upload hashes, and record upload state in `receipt.json` (refuses duplicate uploads without `--force`) | `[<release-dir>]`, `--output-dir`, `--force`, `-- <xcodebuild-args...>` |
+| `native clean-releases ios` | Remove `App.xcarchive`, `Export`, and `Upload` from releases older than `--keep N` while retaining `receipt.json`, logs, and hash manifests | `--keep`, `--output-dir`, `--dry-run` |
+
+`prepare-release` and `release` never trigger App Store Connect uploads or
+App Store Review submissions. Always inspect the verified archive/IPA receipt
+and invoke `upload` explicitly when ready.
 
 `typeferry/application/runtime` exports `getApplicationRuntime()` and
 `resolveBackendUrl(path)`. Only public target/backend metadata is embedded. Do

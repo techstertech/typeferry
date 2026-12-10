@@ -45,6 +45,7 @@ async function main() {
     await verifyZeroConfigFailureModes(applicationRoot)
     await verifyOverrideMode(applicationRoot)
     await verifyManagedGitHooks(applicationRoot)
+    await verifyNativeIosReleaseCli(applicationRoot)
 
     for (const scriptName of ['build', 'test']) {
       const result = runWithEnv('npm', ['run', scriptName], applicationRoot, cleanNoticeEnv, true)
@@ -472,6 +473,74 @@ function assertNoRelativeMarkdownLinks(markdown) {
         `Unexpected relative Markdown link in packaged AGENTS.md: ${target}`,
       )
     }
+  }
+}
+
+async function verifyNativeIosReleaseCli(applicationRoot) {
+  const configPath = path.join(applicationRoot, 'typeferry.config.ts')
+  const originalConfig = await readFile(configPath, 'utf8')
+  const outputDir = path.join(applicationRoot, 'ios/App/output')
+  const appDir = path.join(applicationRoot, 'ios/App/App')
+
+  try {
+    await writeFile(
+      configPath,
+      [
+        "import { defineConfig } from 'typeferry/config'",
+        '',
+        'export default defineConfig({',
+        "  application: { id: 'com.example.consumer', name: 'Consumer App' },",
+        '  client: {',
+        '    targets: {',
+        '      ios: {',
+        "        runtime: 'capacitor',",
+        "        backend: { origin: 'https://example.invalid' },",
+        "        release: { outputDir: 'ios/App/output' },",
+        '      },',
+        '    },',
+        '  },',
+        '})',
+        '',
+      ].join('\n'),
+    )
+
+    const { IOS_NATIVE_TEMPLATES } = await import(
+      path.join(applicationRoot, 'node_modules/typeferry/dist/native/templates/index.js')
+    )
+
+    const missingBridge = spawnSync('npx', ['typeferry', 'native', 'verify-bridge', 'ios'], {
+      cwd: applicationRoot,
+      encoding: 'utf8',
+    })
+    assert.notEqual(missingBridge.status, 0)
+    assert.match(missingBridge.stderr, /Missing ios\/App\/App\/TypeFerryNative\.swift/u)
+
+    await mkdir(appDir, { recursive: true })
+    await writeFile(
+      path.join(appDir, 'TypeFerryNative.swift'),
+      Object.values(IOS_NATIVE_TEMPLATES).join('\n'),
+    )
+
+    const validBridge = run('npx', ['typeferry', 'native', 'verify-bridge', 'ios'], applicationRoot, false)
+    assert.match(validBridge, /Verified native bridge/u)
+
+    for (const build of ['2026121001', '2026121002']) {
+      const releaseDir = path.join(outputDir, `Release-1.0-${build}`)
+      await mkdir(path.join(releaseDir, 'App.xcarchive'), { recursive: true })
+      await writeFile(path.join(releaseDir, 'App.xcarchive/blob'), 'x'.repeat(512))
+      await writeFile(path.join(releaseDir, 'receipt.json'), '{"ok":true}\n')
+    }
+
+    const cleanOutput = run(
+      'npx',
+      ['typeferry', 'native', 'clean-releases', 'ios', '--keep', '1', '--dry-run'],
+      applicationRoot,
+      false,
+    )
+    assert.match(cleanOutput, /Dry run: would prune 1 older release/u)
+  } finally {
+    await rm(path.join(applicationRoot, 'ios'), { recursive: true, force: true })
+    await writeFile(configPath, originalConfig)
   }
 }
 

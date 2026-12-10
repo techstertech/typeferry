@@ -246,3 +246,103 @@ describe('managed Git hooks and pre-commit CLI arguments', () => {
     expect(() => parseCliArguments(arguments_)).toThrow()
   })
 })
+
+describe('native release CLI arguments', () => {
+  it('parses verify-bridge, prepare-release, release, upload, and clean-releases', () => {
+    expect(parseCliArguments(['native', 'verify-bridge', 'ios'])).toEqual({
+      command: 'native',
+      action: 'verify-bridge',
+      target: 'ios',
+    })
+    expect(
+      parseCliArguments([
+        'native',
+        'prepare-release',
+        'ios',
+        '--build',
+        '2026121001',
+        '--output-dir',
+        'ios/App/output',
+        '--skip-build',
+      ]),
+    ).toEqual({
+      command: 'native',
+      action: 'prepare-release',
+      target: 'ios',
+      buildNumber: '2026121001',
+      outputDir: 'ios/App/output',
+      skipBuild: true,
+    })
+    expect(
+      parseCliArguments([
+        'native',
+        'release',
+        'ios',
+        '--',
+        '-authenticationKeyPath',
+        '/tmp/AuthKey.p8',
+      ]),
+    ).toEqual({
+      command: 'native',
+      action: 'release',
+      target: 'ios',
+      skipBuild: false,
+      xcodebuildArguments: ['-authenticationKeyPath', '/tmp/AuthKey.p8'],
+    })
+    expect(
+      parseCliArguments([
+        'native',
+        'upload',
+        'ios',
+        'ios/App/output/Release-1.0-2026121001',
+        '--force',
+        '--output-dir',
+        'ios/App/output',
+        '--',
+        '-authenticationKeyID',
+        'KEY123',
+      ]),
+    ).toEqual({
+      command: 'native',
+      action: 'upload',
+      target: 'ios',
+      releaseDir: 'ios/App/output/Release-1.0-2026121001',
+      outputDir: 'ios/App/output',
+      force: true,
+      xcodebuildArguments: ['-authenticationKeyID', 'KEY123'],
+    })
+    expect(
+      parseCliArguments([
+        'native',
+        'clean-releases',
+        'ios',
+        '--keep',
+        '3',
+        '--dry-run',
+      ]),
+    ).toEqual({
+      command: 'native',
+      action: 'clean-releases',
+      target: 'ios',
+      keep: 3,
+      dryRun: true,
+    })
+  })
+
+  it.each([
+    ['verify-bridge', 'ios', '--skip-build'],
+    ['prepare-release', 'ios', '--build', '0'],
+    ['prepare-release', 'ios', '--build', 'abc'],
+    ['prepare-release', 'ios', '--force'],
+    ['prepare-release', 'ios', '--', '-foo'],
+    ['release', 'ios', '--dry-run'],
+    ['release', 'ios', '--build', '1', '--build', '2'],
+    ['upload', 'ios', 'dir1', 'dir2'],
+    ['upload', 'ios', '--skip-build'],
+    ['clean-releases', 'ios', '--keep', '0'],
+    ['clean-releases', 'ios', '--keep', 'abc'],
+    ['clean-releases', 'ios', '--', '-foo'],
+  ])('rejects malformed native release arguments: %j', (...arguments_) => {
+    expect(() => parseCliArguments(['native', ...arguments_])).toThrow()
+  })
+})

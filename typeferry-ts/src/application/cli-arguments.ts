@@ -12,6 +12,41 @@ export type NativeCliArguments =
   | { readonly command: 'native'; readonly action: 'run'; readonly target: 'ios'; readonly device?: string; readonly headless: boolean }
   | { readonly command: 'native'; readonly action: 'logs'; readonly target: 'ios'; readonly device?: string }
   | { readonly command: 'native'; readonly action: 'screenshot'; readonly target: 'ios'; readonly device?: string; readonly output?: string }
+  | { readonly command: 'native'; readonly action: 'verify-bridge'; readonly target: 'ios' }
+  | {
+      readonly command: 'native';
+      readonly action: 'prepare-release';
+      readonly target: 'ios';
+      readonly buildNumber?: string;
+      readonly outputDir?: string;
+      readonly skipBuild: boolean;
+    }
+  | {
+      readonly command: 'native';
+      readonly action: 'release';
+      readonly target: 'ios';
+      readonly buildNumber?: string;
+      readonly outputDir?: string;
+      readonly skipBuild: boolean;
+      readonly xcodebuildArguments: readonly string[];
+    }
+  | {
+      readonly command: 'native';
+      readonly action: 'upload';
+      readonly target: 'ios';
+      readonly releaseDir?: string;
+      readonly outputDir?: string;
+      readonly force: boolean;
+      readonly xcodebuildArguments: readonly string[];
+    }
+  | {
+      readonly command: 'native';
+      readonly action: 'clean-releases';
+      readonly target: 'ios';
+      readonly keep: number;
+      readonly outputDir?: string;
+      readonly dryRun: boolean;
+    }
 
 export type CliArguments =
   | { readonly command: 'help' }
@@ -73,8 +108,11 @@ const MANAGED_HOOKS = new Set<ManagedHookName>([
   'pre-push',
 ])
 
+const DEFAULT_CLEAN_RELEASES_KEEP = 5
+const POSITIVE_INTEGER_PATTERN = /^[1-9][0-9]*$/u
+
 export const CLI_USAGE =
-  'Usage: typeferry <help|--help|-h|develop [-- server-args...]|build [--target ios]|native <add|sync|open|devices|doctor|run|logs|screenshot> ios [--device name-or-UDID] [--json] [--output path] [--headless]|lint [--fix] [--cache] [-- eslint-args...]|format [--check] [-- prettier-args...]|hooks <install [--force]|uninstall|run <pre-commit|post-commit|pre-push>> [-- hook-args...]|pre-commit [--no-format] [--no-lint] [--no-typecheck]|test [unit|integration|browser] [--watch] [-- vitest-args...]>'
+  'Usage: typeferry <help|--help|-h|develop [-- server-args...]|build [--target ios]|native <add|sync|open|devices|doctor|run|logs|screenshot|verify-bridge|prepare-release|release|upload|clean-releases> ios [options] [-- xcodebuild-args...]|lint [--fix] [--cache] [-- eslint-args...]|format [--check] [-- prettier-args...]|hooks <install [--force]|uninstall|run <pre-commit|post-commit|pre-push>> [-- hook-args...]|pre-commit [--no-format] [--no-lint] [--no-typecheck]|test [unit|integration|browser] [--watch] [-- vitest-args...]>'
 
 export function parseCliArguments(arguments_: readonly string[]): CliArguments {
   const [command, ...rest] = arguments_
@@ -319,13 +357,16 @@ function parseTestArguments(arguments_: readonly string[]): CliArguments {
 }
 
 function parseNativeArguments(arguments_: readonly string[]): NativeCliArguments {
-  const [action, target, ...options] = arguments_
+  const [action, target, ...rawOptions] = arguments_
   const command = 'native'
 
   if (target !== 'ios') throw new Error(CLI_USAGE)
-  if (action === 'add' || action === 'sync' || action === 'open') {
-    if (options.length > 0) throw new Error(CLI_USAGE)
+  if (action === 'add' || action === 'sync' || action === 'open' || action === 'verify-bridge') {
+    if (rawOptions.length > 0) throw new Error(CLI_USAGE)
     return { command, action, target }
+  }
+  if (action === 'prepare-release' || action === 'release' || action === 'upload' || action === 'clean-releases') {
+    return parseNativeReleaseArguments(action, target, rawOptions)
   }
   if (action !== 'devices' && action !== 'doctor' && action !== 'run' && action !== 'logs' && action !== 'screenshot') throw new Error(CLI_USAGE)
 
@@ -335,8 +376,8 @@ function parseNativeArguments(arguments_: readonly string[]): NativeCliArguments
   let output: string | undefined
   const seen = new Set<string>()
 
-  for (let index = 0; index < options.length; index += 1) {
-    const option = options[index]
+  for (let index = 0; index < rawOptions.length; index += 1) {
+    const option = rawOptions[index]
     if (option === undefined || seen.has(option)) throw new Error(`Duplicate native option. ${CLI_USAGE}`)
     seen.add(option)
     if (option === '--headless' && action === 'run') {
@@ -348,7 +389,7 @@ function parseNativeArguments(arguments_: readonly string[]): NativeCliArguments
       continue
     }
     if ((option === '--device' && action !== 'devices') || (option === '--output' && action === 'screenshot')) {
-      const value = options[index + 1]?.trim()
+      const value = rawOptions[index + 1]?.trim()
       if (!value || value.startsWith('--') || value.includes('\0')) throw new Error(`Expected a value for ${option}. ${CLI_USAGE}`)
       if (option === '--device') device = value
       else output = value
@@ -364,4 +405,125 @@ function parseNativeArguments(arguments_: readonly string[]): NativeCliArguments
   if (action === 'doctor') return { command, action, target, json, ...selection }
   if (action === 'screenshot') return { command, action, target, ...selection, ...(output === undefined ? {} : { output }) }
   return { command, action, target, ...selection }
+}
+
+function parseNativeReleaseArguments(
+  action: 'prepare-release' | 'release' | 'upload' | 'clean-releases',
+  target: 'ios',
+  rawOptions: readonly string[],
+): NativeCliArguments {
+  const { ownArguments, forwardedArguments } = splitForwardedArguments(rawOptions)
+  if (forwardedArguments.length > 0 && action !== 'release' && action !== 'upload') {
+    throw new Error(`Forwarded arguments after -- are only supported for native release and upload. ${CLI_USAGE}`)
+  }
+  if (rawOptions.includes('--') && action !== 'release' && action !== 'upload') {
+    throw new Error(`Unexpected -- separator for native ${action}. ${CLI_USAGE}`)
+  }
+
+  let buildNumber: string | undefined
+  let outputDir: string | undefined
+  let skipBuild = false
+  let force = false
+  let dryRun = false
+  let keep = DEFAULT_CLEAN_RELEASES_KEEP
+  let releaseDir: string | undefined
+  const seen = new Set<string>()
+
+  const readValue = (option: string, raw: string | undefined): string => {
+    const value = raw?.trim()
+    if (!value || value.startsWith('--') || value.includes('\0')) {
+      throw new Error(`Expected a value for ${option}. ${CLI_USAGE}`)
+    }
+    return value
+  }
+
+  for (let index = 0; index < ownArguments.length; index += 1) {
+    const option = ownArguments[index]
+    if (option === undefined) continue
+
+    if (!option.startsWith('-') && action === 'upload') {
+      const value = option.trim()
+      if (!value || value.includes('\0') || releaseDir !== undefined) {
+        throw new Error(`Unexpected release directory argument: ${option}. ${CLI_USAGE}`)
+      }
+      releaseDir = value
+      continue
+    }
+
+    if (seen.has(option)) throw new Error(`Duplicate native option: ${option}. ${CLI_USAGE}`)
+    seen.add(option)
+
+    if (option === '--output-dir') {
+      outputDir = readValue(option, ownArguments[index + 1])
+      index += 1
+      continue
+    }
+    if (option === '--build' && (action === 'prepare-release' || action === 'release')) {
+      const value = readValue(option, ownArguments[index + 1])
+      if (!POSITIVE_INTEGER_PATTERN.test(value)) {
+        throw new Error(`Expected a positive integer build number for --build. ${CLI_USAGE}`)
+      }
+      buildNumber = value
+      index += 1
+      continue
+    }
+    if (option === '--skip-build' && (action === 'prepare-release' || action === 'release')) {
+      skipBuild = true
+      continue
+    }
+    if (option === '--force' && action === 'upload') {
+      force = true
+      continue
+    }
+    if (option === '--dry-run' && action === 'clean-releases') {
+      dryRun = true
+      continue
+    }
+    if (option === '--keep' && action === 'clean-releases') {
+      const value = readValue(option, ownArguments[index + 1])
+      if (!POSITIVE_INTEGER_PATTERN.test(value)) {
+        throw new Error(`Expected a positive integer for --keep. ${CLI_USAGE}`)
+      }
+      const parsedKeep = Number.parseInt(value, 10)
+      if (!Number.isSafeInteger(parsedKeep) || parsedKeep < 1) {
+        throw new Error(`Expected a safe positive integer for --keep. ${CLI_USAGE}`)
+      }
+      keep = parsedKeep
+      index += 1
+      continue
+    }
+
+    throw new Error(`Unknown native option: ${option}. ${CLI_USAGE}`)
+  }
+
+  const command = 'native' as const
+  const optionalBuild = buildNumber === undefined ? {} : { buildNumber }
+  const optionalOutputDir = outputDir === undefined ? {} : { outputDir }
+
+  if (action === 'prepare-release') {
+    return { command, action, target, skipBuild, ...optionalBuild, ...optionalOutputDir }
+  }
+  if (action === 'release') {
+    return {
+      command,
+      action,
+      target,
+      skipBuild,
+      xcodebuildArguments: forwardedArguments,
+      ...optionalBuild,
+      ...optionalOutputDir,
+    }
+  }
+  if (action === 'upload') {
+    return {
+      command,
+      action,
+      target,
+      force,
+      xcodebuildArguments: forwardedArguments,
+      ...(releaseDir === undefined ? {} : { releaseDir }),
+      ...optionalOutputDir,
+    }
+  }
+  return { command, action, target, keep, dryRun, ...optionalOutputDir }
 }

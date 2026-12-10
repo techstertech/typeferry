@@ -95,10 +95,34 @@ export interface IosSimulatorConfig {
   readonly device?: string | undefined;
 }
 
+/**
+ * Expected entitlements verified against an exported iOS archive or IPA.
+ */
+export interface IosReleaseEntitlementExpectations {
+  readonly getTaskAllow?: boolean | undefined;
+  readonly betaReportsActive?: boolean | undefined;
+  readonly associatedDomains?: readonly string[] | undefined;
+}
+
+/**
+ * Optional generic iOS release configuration. Signing credentials stay outside
+ * configuration and are passed through Xcode accounts or explicit CLI flags.
+ */
+export interface IosReleaseConfig {
+  readonly outputDir?: string | undefined;
+  readonly sourcePackagesDir?: string | undefined;
+  readonly exportOptionsPlist?: string | undefined;
+  readonly uploadOptionsPlist?: string | undefined;
+  readonly teamId?: string | undefined;
+  readonly nonExemptEncryption?: boolean | undefined;
+  readonly entitlements?: IosReleaseEntitlementExpectations | undefined;
+}
+
 export interface IosApplicationTarget {
   readonly runtime: 'capacitor';
   readonly xcode?: IosXcodeConfig | undefined;
   readonly simulator?: IosSimulatorConfig | undefined;
+  readonly release?: IosReleaseConfig | undefined;
   readonly backend: { readonly origin: string };
   readonly permissions?: {
     readonly camera?: { readonly purpose: string } | undefined;
@@ -249,6 +273,24 @@ const iosXcodeSchema = z.object({
   derivedDataPath: nativeOptionStringSchema.optional(),
 }).strict().refine(value => value.project === undefined || value.workspace === undefined, 'Select either an Xcode project or workspace, not both');
 const iosSimulatorSchema = z.object({ device: nativeOptionStringSchema.optional() }).strict();
+const iosPlistPathSchema = nativeOptionStringSchema.refine(
+  value => value.endsWith('.plist'),
+  'Expected a .plist path',
+);
+const iosReleaseEntitlementsSchema = z.object({
+  getTaskAllow: z.boolean().optional(),
+  betaReportsActive: z.boolean().optional(),
+  associatedDomains: z.array(nativeOptionStringSchema).min(1).optional(),
+}).strict();
+const iosReleaseSchema = z.object({
+  outputDir: nativeOptionStringSchema.optional(),
+  sourcePackagesDir: nativeOptionStringSchema.optional(),
+  exportOptionsPlist: iosPlistPathSchema.optional(),
+  uploadOptionsPlist: iosPlistPathSchema.optional(),
+  teamId: z.string().regex(/^[A-Z0-9]{10}$/u, 'Expected a 10-character Apple Team ID').optional(),
+  nonExemptEncryption: z.boolean().optional(),
+  entitlements: iosReleaseEntitlementsSchema.optional(),
+}).strict();
 const hookCommandTokenSchema = z
   .string()
   .trim()
@@ -289,6 +331,7 @@ const configSchema = z
       runtime: z.literal('capacitor'),
       xcode: iosXcodeSchema.optional(),
       simulator: iosSimulatorSchema.optional(),
+      release: iosReleaseSchema.optional(),
       backend: z.object({ origin: httpsOriginSchema }).strict(),
       permissions: z.object({ camera: permissionSchema.optional(), microphone: permissionSchema.optional() }).strict().optional(),
     }).strict().optional() }).strict().optional() }).strict().optional(),

@@ -11,7 +11,10 @@ import { readIosSimulators, requireBootedSimulator, selectIosSimulator } from '.
 import { inspectSimulatorEnvironment } from './native-doctor'
 import { resolveSimulatorProduct, resolveSimulatorSettings, simulatorBuildArguments, type SimulatorSettings } from './native-simulator-settings'
 
-type SimulatorCommand = Exclude<NativeCliArguments, { readonly action: 'add' | 'sync' | 'open' }>
+type SimulatorCommand = Extract<
+  NativeCliArguments,
+  { readonly action: 'devices' | 'doctor' | 'run' | 'logs' | 'screenshot' }
+>
 
 export interface SimulatorDependencies {
   readonly run: NativeCommandRunner
