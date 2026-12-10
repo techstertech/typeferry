@@ -16,13 +16,20 @@ export interface ClientNodeContext extends Record<string, unknown> {
   user?: ClientNodeUser
 }
 
-export class ClientNode extends EventEmitter2 {
+export type ClientNodeUserOf<TContext extends ClientNodeContext> =
+  TContext['user'] extends ClientNodeUser | undefined
+    ? NonNullable<TContext['user']>
+    : ClientNodeUser
+
+export class ClientNode<
+  TContext extends ClientNodeContext = ClientNodeContext,
+> extends EventEmitter2 {
   uuid = ''
   isAuthenticated = false
   meta: Record<string, unknown> = {}
-  context: ClientNodeContext | null = {}
+  context: TContext | null = {} as TContext
   userId: string | null = null
-  user: ClientNodeUser | null = null
+  user: ClientNodeUserOf<TContext> | null = null
   socket: TypeFerrySocket | null | undefined
   /** Framework-agnostic request exposed by the Hono adapter. */
   req: TypeFerryRequest | undefined
@@ -81,9 +88,9 @@ export class ClientNode extends EventEmitter2 {
     this.uuid = uuid
   }
 
-  setContext(context: ClientNodeContext | null) {
+  setContext(context: TContext | null) {
     this.clearUserIdentity()
-    this.context = this.authenticated ? context : {}
+    this.context = this.authenticated ? context : ({} as TContext)
 
     this.setUserId()
   }
@@ -122,12 +129,12 @@ export class ClientNode extends EventEmitter2 {
     if (!userId) return
 
     this.userId = String(userId)
-    this.user = user
-    this.server.indexClientByUserId(this)
+    this.user = user as ClientNodeUserOf<TContext>
+    this.server.indexClientByUserId(this as ClientNode)
   }
 
   private clearUserIdentity(): void {
-    if (this.userId !== null) this.server.removeClientFromUserIndex(this)
+    if (this.userId !== null) this.server.removeClientFromUserIndex(this as ClientNode)
 
     this.userId = null
     this.user = null
@@ -224,12 +231,12 @@ export class ClientNode extends EventEmitter2 {
   /** Idempotency guard — prevents duplicate DISCONNECT events. */
   private closed = false
 
-  close(): void {
+  close(code?: number, reason?: string): void {
     if (this.closed) return
     this.closed = true
 
     if (this.socket) {
-      this.socket.close()
+      this.socket.close(code, reason)
     }
 
     this.emit(ServerEvents.DISCONNECT)

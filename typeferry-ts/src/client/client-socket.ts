@@ -1,6 +1,7 @@
 import {
   TYPEFERRY_WS_PATH,
   ClientEvents,
+  ConnectionLostError,
   MessageType,
   Presentation,
   isAuthMessage,
@@ -486,7 +487,7 @@ export class ClientSocket extends EventEmitter2 {
   private rejectAllPending(reason: string): void {
     for (const [, entry] of this.pending) {
       clearTimeout(entry.timer)
-      entry.reject(new Error(reason))
+      entry.reject(new ConnectionLostError(reason))
     }
     this.pending.clear()
   }

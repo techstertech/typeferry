@@ -7,6 +7,8 @@ export * from './logger'
 
 export * from './backend-origin'
 
+export { ConnectionLostError, isTransportError } from '../utils'
+
 export type {
   MethodAtPath,
   MethodCallArgs,

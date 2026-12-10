@@ -1001,4 +1001,40 @@ describe('authenticateNode', () => {
     expect(errorSpy).toHaveBeenCalled()
     expect(node.emitAuthResult).not.toHaveBeenCalled()
   })
+
+  it('bypasses WebSocket RPC rate limits when rateLimit.shouldBypass returns true', async () => {
+    const limiter = { tryRemoveTokens: vi.fn(() => false) }
+    const bypassedNode = createMockNode({
+      authenticated: true,
+      context: { user: { isAdmin: true } },
+      limiter,
+    })
+    const throttledNode = createMockNode({
+      authenticated: true,
+      context: { user: { isAdmin: false } },
+      limiter,
+    })
+    const server = createMockServer({
+      rateLimit: {
+        max: 1,
+        interval: 60_000,
+        shouldBypass: (candidate: { context?: { user?: { isAdmin?: boolean } } | null }) =>
+          Boolean(candidate.context?.user?.isAdmin),
+      },
+    })
+
+    await handleRpc(server as any, bypassedNode as any, 'call-1', 'testMethod')
+    expect(server._method.exec).toHaveBeenCalledTimes(1)
+    expect(limiter.tryRemoveTokens).not.toHaveBeenCalled()
+
+    await handleRpcVoid(server as any, bypassedNode as any, 'testMethod')
+    expect(server._method.exec).toHaveBeenCalledTimes(2)
+
+    await handleRpc(server as any, throttledNode as any, 'call-2', 'testMethod')
+    expect(limiter.tryRemoveTokens).toHaveBeenCalledTimes(1)
+    expect(server._method.exec).toHaveBeenCalledTimes(2)
+    expect(throttledNode.socket.send).toHaveBeenCalledWith(
+      expect.stringContaining(Errors.RATE_LIMIT_EXCEEDED),
+    )
+  })
 })

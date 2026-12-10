@@ -23,6 +23,7 @@ function buildOptions(nsMeta: NamespaceMeta, meta: MethodMeta): MethodOptions {
   const isProtected = meta.protected ?? nsMeta.protected
   const isCached = meta.cached ?? nsMeta.cached
   const maxAge = meta.maxAge ?? (isCached ? nsMeta.maxAge : undefined)
+  const isSensitive = meta.sensitive ?? nsMeta.sensitive ?? false
 
   return {
     ...(isProtected === undefined ? {} : { protected: isProtected }),
@@ -30,6 +31,7 @@ function buildOptions(nsMeta: NamespaceMeta, meta: MethodMeta): MethodOptions {
     ...(meta.schema === undefined ? {} : { schema: meta.schema }),
     ...(isCached ? { cache: true } : {}),
     ...(maxAge === undefined ? {} : { maxAge }),
+    ...(isSensitive ? { sensitive: true } : {}),
   }
 }
 

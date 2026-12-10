@@ -15,6 +15,29 @@ export class SchemaValidationError extends Error {
   }
 }
 
+/**
+ * Error raised when an in-flight RPC rejects because its underlying client
+ * socket closed or was retired before a response arrived.
+ */
+export class ConnectionLostError extends Error {
+  readonly isTransportError = true as const
+
+  constructor(message = 'Connection lost') {
+    super(message)
+    this.name = 'ConnectionLostError'
+  }
+}
+
+/**
+ * Returns true when an error represents an expected transport disconnect or
+ * retirement rather than an application-level rejection.
+ */
+export function isTransportError(error: unknown): error is ConnectionLostError {
+  if (error instanceof ConnectionLostError) return true
+  if (!(error instanceof Error)) return false
+  return (error as { isTransportError?: unknown }).isTransportError === true
+}
+
 export enum Errors {
   AUTHENTICATION_FAILED = 'Authentication Failed',
   EVENT_FORBIDDEN = 'Event Forbidden',

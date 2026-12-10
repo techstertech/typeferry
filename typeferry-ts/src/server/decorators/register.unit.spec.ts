@@ -260,4 +260,51 @@ describe('registerNamespace', () => {
     NAMESPACE_META.delete(MwTest)
     METHOD_META.delete(MwTest)
   })
+
+  it('merges class-level sensitive and method-level sensitive overrides into MethodOptions', () => {
+    class SensitiveNs {
+      secret(_client: any, _params: any) {
+        return 'secret'
+      }
+      publicInfo(_client: any, _params: any) {
+        return 'info'
+      }
+    }
+
+    NAMESPACE_META.set(SensitiveNs, {
+      prefix: 'sec',
+      protected: false,
+      cached: false,
+      maxAge: 60_000,
+      sensitive: true,
+    })
+
+    const methodMap = new Map<string, MethodMeta>()
+    methodMap.set('secret', {
+      name: 'secret',
+      middleware: [],
+    })
+    methodMap.set('publicInfo', {
+      name: 'publicInfo',
+      middleware: [],
+      sensitive: false,
+    })
+    METHOD_META.set(SensitiveNs, methodMap)
+
+    registerNamespace(SensitiveNs)
+
+    expect(mockAddMethod).toHaveBeenCalledWith(
+      'sec.secret',
+      expect.any(Function),
+      expect.objectContaining({ sensitive: true }),
+    )
+    expect(mockAddMethod).toHaveBeenCalledWith(
+      'sec.publicInfo',
+      expect.any(Function),
+      expect.not.objectContaining({ sensitive: true }),
+    )
+
+    NAMESPACE_META.delete(SensitiveNs)
+    METHOD_META.delete(SensitiveNs)
+  })
 })

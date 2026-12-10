@@ -49,6 +49,17 @@ export type WebSocketHandshakeAuthenticator = (
 // RPC handling
 // ---------------------------------------------------------------------------
 
+function isRateLimited(server: Server, node: ClientNode): boolean {
+  if (!node.limiter) return false
+  if (
+    typeof server.rateLimit === 'object' &&
+    server.rateLimit.shouldBypass?.(node)
+  ) {
+    return false
+  }
+  return !node.limiter.tryRemoveTokens(1)
+}
+
 function getMaxOutboundBufferBytes(server: Server): number {
   const value = (
     server as { webSocketTransport?: { maxOutboundBufferBytes?: unknown } }
@@ -65,7 +76,7 @@ export async function handleRpc(
   params?: unknown,
 ): Promise<void> {
   const maxOutboundBufferBytes = getMaxOutboundBufferBytes(server)
-  if (node.limiter && !node.limiter.tryRemoveTokens(1)) {
+  if (isRateLimited(server, node)) {
     return sendResponse(
       node,
       id,
@@ -131,7 +142,7 @@ export async function handleRpcVoid(
   method: string,
   params?: unknown
 ): Promise<void> {
-  if (node.limiter && !node.limiter.tryRemoveTokens(1)) {
+  if (isRateLimited(server, node)) {
     console.warn('[TypeFerry] Rate limit exceeded for void call:', method)
     return
   }

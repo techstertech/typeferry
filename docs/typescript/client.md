@@ -103,6 +103,6 @@ the client context changes while its refresh response is outstanding.
 
 ## Lifecycle
 
-Create one client per browser application unless isolation is intentional. Observe its connection state, handle rejected promises, and close application-owned clients during teardown. For React UI state, prefer the [React hooks](react.md), which reuse this client rather than replacing it. Other UI frameworks can integrate directly with the framework-agnostic client lifecycle.
+Create one client per browser application unless isolation is intentional. Observe its connection state, handle rejected promises, and close application-owned clients during teardown. In-flight RPC calls rejected because the socket closes or is retired throw `ConnectionLostError`; check `isTransportError(error)` from `typeferry/client` or `typeferry/utils` to distinguish transport disconnections from application errors. For React UI state, prefer the [React hooks](react.md), which reuse this client rather than replacing it. Other UI frameworks can integrate directly with the framework-agnostic client lifecycle.
 
 For live updates, see [events and channels](events-and-channels.md). For identity context and reconnection behavior, see [authentication](authentication.md).

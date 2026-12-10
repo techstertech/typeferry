@@ -4,12 +4,15 @@ import type { RequestListener } from 'node:http'
 import type { Hono } from 'hono'
 import type { z } from 'zod'
 
+import { EJSON } from '../ejson'
 import type { MethodParams as MethodParameters, ServerMethods } from '../utils'
 import {
+  Errors,
   TypeFerryEvents,
   Methods,
   NO_CHANNEL,
   Presentation,
+  PublicError,
   ServerEvents,
   waitForAll,
 } from '../utils'
@@ -18,10 +21,12 @@ import type { ClientNodeContext } from './client-node'
 import { createMethodProxy } from './create-method-proxy'
 import { DefaultMethods } from './default-methods'
 import type { Event } from './event'
+import type { ServerHttpMiddleware } from './http-middleware'
 import type { MethodFunction, MethodOptions } from './method'
 import { Method } from './method'
 import { ServerChannel } from './server-channel'
 import type { TypeFerrySocket } from './types'
+import { WorkDrainRegistry, type TrackedWork } from './work-drain-registry'
 import {
   NodeHonoTransport,
   RedisTransport,
@@ -60,12 +65,53 @@ export type AuthSetup<TParameters = unknown, TResult = unknown> = {
   logIn: MethodFunction<TParameters, TResult>
 }
 
-export type RateLimit =
-  | boolean
-  | {
-      max: number
-      interval: number
-    }
+export interface RateLimitConfig {
+  readonly max: number
+  readonly interval: number
+  readonly shouldBypass?: (node: ClientNode) => boolean
+}
+
+export type RateLimit = boolean | RateLimitConfig
+
+export interface SlowMethodEvent {
+  readonly method: string
+  readonly time: number
+  readonly params: unknown
+  readonly result: unknown
+}
+
+export interface InvokeMethodOptions<
+  TContext extends ClientNodeContext = ClientNodeContext,
+> {
+  readonly context?: TContext
+  readonly authenticated?: boolean
+  /**
+   * When `true`, passes the handler result through `EJSON.parse(EJSON.stringify(result))`
+   * to enforce wire-serialization parity. Defaults to `false`.
+   */
+  readonly serialize?: boolean
+  /**
+   * When `false`, skips `@Protected()` / `protected: true` authorization enforcement
+   * for in-process calls. Defaults to `true`.
+   */
+  readonly enforceProtected?: boolean
+}
+
+export interface ShutdownHook {
+  readonly name: string
+  readonly handler: () => void | Promise<void>
+}
+
+export interface ShutdownOptions {
+  readonly timeoutMs?: number
+  readonly drainTimeoutMs?: number
+  readonly onDrainTimeout?: (remaining: readonly TrackedWork[]) => void
+}
+
+export interface SignalHandlerOptions extends ShutdownOptions {
+  readonly signals?: readonly NodeJS.Signals[]
+  readonly exitProcess?: boolean
+}
 
 /** Default request-body ceiling retained across the runtime migration. */
 export const DEFAULT_MAX_REQUEST_BODY_SIZE_BYTES = 128 * 1024 * 1024
@@ -123,6 +169,25 @@ export type ServerOptions = {
    */
   securityHeaders?: boolean | SecurityHeadersOptions | undefined
   shouldAllowChannelSubscribe?: ChannelChecker
+  /**
+   * Controls whether constructing the server immediately binds its listening
+   * socket (`true`, default) or defers binding until `await server.start()`
+   * (`false`).
+   */
+  listen?: boolean
+  /**
+   * Registers an optional built-in HTTP GET readiness route returning 200 when
+   * `server.ready && server.acceptConnections`, and 503 with `Retry-After`
+   * otherwise.
+   */
+  healthPath?: string
+  /**
+   * Minimum execution duration (in ms) before `ServerEvents.METHOD_EXECUTION`
+   * triggers slow-method diagnostics logging or `onSlowMethod`.
+   */
+  slowMethodThresholdMs?: number
+  /** Custom slow-method diagnostic handler invoked when `slowMethodThresholdMs` is exceeded. */
+  onSlowMethod?: (event: SlowMethodEvent) => void
 }
 
 export type ProxyMethodCreation = {
@@ -166,7 +231,15 @@ export class Server<
 
   public handlers: Methods = {} as Methods
 
+  readonly workDrain: WorkDrainRegistry
+
   private closePromise?: Promise<boolean>
+  private startPromise?: Promise<void>
+  private shutdownPromise?: Promise<void>
+  private listening = false
+  private redisConnected = false
+  private readonly shutdownHooks: ShutdownHook[] = []
+  private cleanupSignalHandlers?: (() => void) | undefined
 
   private initializeGlobalInstance(globalInstance: boolean) {
     if (globalInstance) {
@@ -203,11 +276,16 @@ export class Server<
     requestBodySizeLimits = [],
     authTimeoutMs,
     securityHeaders,
+    listen = true,
+    healthPath,
+    slowMethodThresholdMs,
+    onSlowMethod,
   }: ServerOptions = {}) {
     super(NO_CHANNEL)
 
     this.m = createMethodProxy(this)
     this.setServer(this)
+    this.workDrain = new WorkDrainRegistry()
     this.createDefaultMethods()
 
     this.initializeGlobalInstance(globalInstance)
@@ -224,6 +302,35 @@ export class Server<
     this.maxRequestBodySize = maxRequestBodySize
     this.allowedContextKeys = allowedContextKeys
 
+    if (slowMethodThresholdMs !== undefined) {
+      if (!Number.isFinite(slowMethodThresholdMs) || slowMethodThresholdMs < 0) {
+        throw new Error(
+          'slowMethodThresholdMs must be a non-negative finite number',
+        )
+      }
+      this.on(ServerEvents.METHOD_EXECUTION, (event: SlowMethodEvent) => {
+        if (event.time < slowMethodThresholdMs) return
+        if (onSlowMethod) {
+          onSlowMethod(event)
+          return
+        }
+        console.warn(
+          `[TypeFerry] Slow method "${event.method}" took ${event.time.toFixed(2)}ms`,
+          {
+            method: event.method,
+            time: event.time,
+            params: event.params,
+          },
+        )
+      })
+    }
+
+    if (redis) {
+      this.once(ServerEvents.REDIS_CONNECT, () => {
+        this.redisConnected = true
+      })
+    }
+
     this.httpTransport = new NodeHonoTransport(
       this,
       origins,
@@ -233,16 +340,28 @@ export class Server<
       allowOriginless,
       authTimeoutMs,
       securityHeaders,
+      healthPath,
     )
     this.webSocketTransport = new WebSocketTransport(this, origins, ws)
     this.redisTransport = redis ? new RedisTransport(this, redis) : null
-    this.setupHttpListening()
 
     this.addEvent(TypeFerryEvents.METHOD_REFRESH)
     this.channels.set(NO_CHANNEL, this)
 
-    const readinessEvents = [ServerEvents.HTTP_LISTENING]
-    if (this.redisTransport) readinessEvents.push(ServerEvents.REDIS_CONNECT)
+    if (listen) {
+      this.listening = true
+      this.setupHttpListening()
+      this.startReadinessWatcher()
+    } else {
+      this.acceptConnections = false
+    }
+  }
+
+  private startReadinessWatcher(): void {
+    const readinessEvents: string[] = [ServerEvents.HTTP_LISTENING]
+    if (this.redisTransport && !this.redisConnected) {
+      readinessEvents.push(ServerEvents.REDIS_CONNECT)
+    }
 
     waitForAll(this, readinessEvents)
       .then(() => {
@@ -252,6 +371,25 @@ export class Server<
       .catch((error: Error) => {
         console.error('[TypeFerry] Server readiness timeout:', error.message)
       })
+  }
+
+  /**
+   * Starts listening (when constructed with `listen: false`), waits for
+   * transport readiness, and opens connection acceptance.
+   */
+  start(): Promise<void> {
+    this.startPromise ??= this.startInternal()
+    return this.startPromise
+  }
+
+  private async startInternal(): Promise<void> {
+    if (!this.listening) {
+      this.listening = true
+      this.setupHttpListening()
+      this.startReadinessWatcher()
+    }
+    await this.isReady()
+    this.acceptConnections = true
   }
 
   /**
@@ -278,6 +416,17 @@ export class Server<
     return this.httpTransport.app
   }
 
+  /**
+   * Typed Hono middleware bound to this server's authentication and context
+   * resolution pipeline.
+   */
+  get httpMiddleware(): ServerHttpMiddleware {
+    return {
+      auth: this.httpTransport.authMiddleware,
+      context: this.httpTransport.contextMiddleware,
+    }
+  }
+
   setAuth<TParameters, TResult>({
     auth,
     logIn,
@@ -291,12 +440,117 @@ export class Server<
     this.shouldAllowChannelSubscribe = checker
   }
 
+  /**
+   * Registers a named cleanup hook invoked sequentially during {@link shutdown}.
+   * Returns a disposer that removes the hook if it is no longer needed.
+   */
+  registerShutdownHook(
+    name: string,
+    handler: () => void | Promise<void>,
+  ): () => void {
+    const hook: ShutdownHook = { name, handler }
+    this.shutdownHooks.push(hook)
+
+    return () => {
+      const index = this.shutdownHooks.indexOf(hook)
+      if (index !== -1) {
+        this.shutdownHooks.splice(index, 1)
+      }
+    }
+  }
+
+  /**
+   * Gracefully shuts down the server:
+   * 1. Rejects new incoming requests (`acceptConnections = false`).
+   * 2. Drains active `workDrain` operations up to `drainTimeoutMs ?? timeoutMs`,
+   *    calling `onDrainTimeout` and `workDrain.abortAll()` if work remains.
+   * 3. Executes registered shutdown hooks sequentially, isolating hook errors.
+   * 4. Closes underlying transports via {@link close}.
+   */
+  shutdown(options: ShutdownOptions = {}): Promise<void> {
+    this.shutdownPromise ??= this.runShutdown(options)
+    return this.shutdownPromise
+  }
+
+  private async runShutdown(options: ShutdownOptions): Promise<void> {
+    this.acceptConnections = false
+
+    const drainTimeoutMs =
+      options.drainTimeoutMs ?? options.timeoutMs ?? 30_000
+    if (this.workDrain.getActiveCount() > 0) {
+      const completed = await this.workDrain.waitForCompletion(drainTimeoutMs)
+      if (!completed) {
+        options.onDrainTimeout?.(this.workDrain.listActive())
+        this.workDrain.abortAll()
+      }
+    }
+
+    for (const hook of [...this.shutdownHooks]) {
+      try {
+        await hook.handler()
+      } catch (error) {
+        console.error(
+          `[TypeFerry] Shutdown hook "${hook.name}" failed:`,
+          error,
+        )
+      }
+    }
+
+    await this.close()
+  }
+
+  /**
+   * Installs process signal handlers that execute {@link shutdown} cleanly and
+   * returns an uninstall function that removes the listeners.
+   */
+  installSignalHandlers(options: SignalHandlerOptions = {}): () => void {
+    const signals: readonly NodeJS.Signals[] = options.signals ?? [
+      'SIGUSR2',
+      'SIGINT',
+      'SIGQUIT',
+      'SIGTERM',
+    ]
+    const exitProcess = options.exitProcess ?? true
+
+    const listener = () => {
+      cleanup()
+      void this.shutdown(options).then(
+        () => {
+          if (exitProcess) process.exit(0)
+        },
+        (error: unknown) => {
+          console.error('[TypeFerry] Graceful shutdown failed:', error)
+          if (exitProcess) process.exit(1)
+        },
+      )
+    }
+
+    const cleanup = () => {
+      for (const signal of signals) {
+        process.off(signal, listener)
+      }
+      if (this.cleanupSignalHandlers === cleanup) {
+        this.cleanupSignalHandlers = undefined
+      }
+    }
+
+    this.cleanupSignalHandlers?.()
+    this.cleanupSignalHandlers = cleanup
+
+    for (const signal of signals) {
+      process.once(signal, listener)
+    }
+
+    return cleanup
+  }
+
   close(): Promise<boolean> {
     this.closePromise ??= this.closeTransports()
     return this.closePromise
   }
 
   private async closeTransports(): Promise<boolean> {
+    this.cleanupSignalHandlers?.()
     this.allClients.forEach((node) => node.close())
     this.allClients.clear()
     this.clientsByUserId.clear()
@@ -339,6 +593,56 @@ export class Server<
     node.isServer = true
 
     return await methodInstance.exec(parameters, node)
+  }
+
+  /**
+   * Executes a registered RPC method in-process using a constructed server-side
+   * `ClientNode` with optional context, authentication state, and EJSON
+   * serialization round-tripping.
+   */
+  async invoke<
+    TResult = unknown,
+    TParams = unknown,
+    TContext extends ClientNodeContext = ClientNodeContext,
+  >(
+    method: string,
+    params?: TParams,
+    options: InvokeMethodOptions<TContext> = {},
+  ): Promise<TResult> {
+    this.debugger(`[server] Invoking ${method}`, params)
+
+    const methodInstance = this.methods.get(method)
+    if (!methodInstance) {
+      throw new Error(`Method not found: ${method}`)
+    }
+
+    const node = new ClientNode<TContext>(this)
+    node.isServer = true
+
+    const authenticated =
+      options.authenticated ?? Boolean(options.context?.user)
+    node.authenticated = authenticated
+    if (authenticated && options.context) {
+      node.setContext(options.context)
+    }
+
+    try {
+      if (
+        options.enforceProtected !== false &&
+        methodInstance.isProtected &&
+        !node.authenticated
+      ) {
+        throw new PublicError(Errors.METHOD_FORBIDDEN)
+      }
+
+      const result = await methodInstance.exec(params, node as ClientNode)
+      if (options.serialize) {
+        return EJSON.parse(EJSON.stringify(result)) as TResult
+      }
+      return result as TResult
+    } finally {
+      this.removeClientFromUserIndex(node as ClientNode)
+    }
   }
 
   createDefaultMethods() {
@@ -432,6 +736,27 @@ export class Server<
     }
 
     this.emit(ServerEvents.USER_DISCONNECTED, { userId, count })
+    return count
+  }
+
+  /**
+   * Disconnects all live client connections matching `predicate`, optionally
+   * forwarding a WebSocket close code and reason.
+   */
+  disconnectClients(
+    predicate: (node: ClientNode) => boolean,
+    code?: number,
+    reason?: string,
+  ): number {
+    const snapshot = [...this.allClients.values()]
+    let count = 0
+
+    for (const node of snapshot) {
+      if (!predicate(node)) continue
+      node.close(code, reason)
+      count++
+    }
+
     return count
   }
 

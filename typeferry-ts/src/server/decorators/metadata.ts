@@ -15,15 +15,16 @@ import type { z } from 'zod'
 
 import type { AnyFunction } from '../../utils'
 
-/** Class-level metadata set by @Namespace, @Protected, @Cached */
+/** Class-level metadata set by @Namespace, @Protected, @Cached, @Sensitive */
 export interface NamespaceMeta {
   prefix: string
   protected: boolean
   cached: boolean
   maxAge: number
+  sensitive?: boolean
 }
 
-/** Per-method metadata set by @Method, @Schema, @Use, @Public, @Cached, @NoCache */
+/** Per-method metadata set by @Method, @Schema, @Use, @Public, @Cached, @NoCache, @Sensitive, @NonSensitive */
 export interface MethodMeta {
   name: string
   schema?: z.ZodType
@@ -33,6 +34,8 @@ export interface MethodMeta {
   /** undefined = inherit from class */
   cached?: boolean
   maxAge?: number
+  /** undefined = inherit from class */
+  sensitive?: boolean
 }
 
 /** Keyed by class constructor — stores namespace-level config */
@@ -54,6 +57,7 @@ const DEFAULT_NAMESPACE_META: NamespaceMeta = {
   protected: false,
   cached: false,
   maxAge: 60_000,
+  sensitive: false,
 }
 
 /** Get or initialize namespace metadata for a class constructor */

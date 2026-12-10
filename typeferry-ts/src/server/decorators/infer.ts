@@ -21,9 +21,9 @@ import type { CallOptions } from '../../utils'
 type ExtractMethodSignature<T> = T extends (
   ...args: infer Args
 ) => Promise<infer R>
-  ? Args extends [ClientNode, infer P]
+  ? Args extends [ClientNode<any>, infer P]
     ? { params: P; result: R }
-    : Args extends [ClientNode]
+    : Args extends [ClientNode<any>]
       ? { params: undefined; result: R }
       : never
   : never

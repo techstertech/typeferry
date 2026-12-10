@@ -58,6 +58,8 @@ export class NodeHonoTransport {
   private httpRateLimiter: DisposableRateLimiter | undefined
   private authTimeoutMs: number
   private securityHeaders: ResolvedSecurityHeaders
+  private healthPath: string | undefined
+  private listeningStarted = false
 
   constructor(
     server: Server,
@@ -68,12 +70,17 @@ export class NodeHonoTransport {
     allowOriginless = false,
     authTimeoutMs: number = AUTH_TIMEOUT_MS,
     securityHeaders?: boolean | SecurityHeadersOptions,
+    healthPath?: string,
   ) {
     if (!Number.isFinite(authTimeoutMs) || authTimeoutMs <= 0) {
       throw new Error('HTTP authTimeoutMs must be a positive finite number')
     }
+    if (healthPath !== undefined) {
+      validateHealthPath(healthPath)
+    }
     this.server = server
     this.authTimeoutMs = authTimeoutMs
+    this.healthPath = healthPath
     this.securityHeaders = resolveSecurityHeaders(
       securityHeaders,
       process.env.NODE_ENV === 'production',
@@ -249,6 +256,22 @@ export class NodeHonoTransport {
       })(c, next)
     })
 
+    if (this.healthPath !== undefined) {
+      this.app.get(this.healthPath, (c) => {
+        if (!this.server.ready || !this.server.acceptConnections) {
+          c.header(
+            'Retry-After',
+            String(SERVER_NOT_READY_RESPONSE.retryAfterSeconds),
+          )
+          return c.text(
+            SERVER_NOT_READY_RESPONSE.body,
+            SERVER_NOT_READY_RESPONSE.status,
+          )
+        }
+        return c.text('OK', 200)
+      })
+    }
+
     this.app.post('/__h', (c) => this.handleRpc(c))
   }
 
@@ -282,6 +305,8 @@ export class NodeHonoTransport {
 
   /** Starts the listener after all protocol transports have attached. */
   listen(onListening: () => void): void {
+    if (this.listeningStarted) return
+    this.listeningStarted = true
     this.http?.listen(this.server.port, this.server.host, () => {
       const address = this.http?.address() as AddressInfo | null | undefined
       if (address) this.server.port = address.port
@@ -616,6 +641,20 @@ export class NodeHonoTransport {
       })
     })
     this.server.emit(HttpTransportEvents.HTTP_SERVER_CLOSED)
+  }
+}
+
+function validateHealthPath(healthPath: string): void {
+  if (
+    !healthPath.startsWith('/') ||
+    healthPath === '/' ||
+    healthPath.endsWith('/') ||
+    healthPath.includes('\0') ||
+    /[?#%\s]/u.test(healthPath)
+  ) {
+    throw new Error(
+      'Health check path must be a non-root path without query, fragment, encoding or trailing slash',
+    )
   }
 }
 

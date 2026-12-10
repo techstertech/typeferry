@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { ClientEvents, MessageType, Presentation } from '../utils'
+import { ClientEvents, ConnectionLostError, MessageType, Presentation, isTransportError } from '../utils'
 import { ClientSocket } from './client-socket'
 
 // ---------------------------------------------------------------------------
@@ -107,6 +107,20 @@ describe('ClientSocket', () => {
       ).rejects.toThrow('Socket not ready')
     })
 
+    it('rejects pending calls with ConnectionLostError when socket closes unexpectedly or retires', async () => {
+      socket.connect()
+      const activeSocket = socket.socket as unknown as MockWebSocket
+      activeSocket.onopen?.()
+      const pending = socket.emitWithAck('rpc', { method: 'test.method' })
+
+      activeSocket.onclose?.()
+
+      const caught = await pending.catch((err: unknown) => err)
+      expect(caught).toBeInstanceOf(ConnectionLostError)
+      expect(isTransportError(caught)).toBe(true)
+      expect((caught as Error).message).toBe('Connection lost')
+    })
+
     it('rejects pending calls when the connection is retired for replacement', async () => {
       socket.connect()
       const activeSocket = socket.socket as unknown as MockWebSocket
@@ -115,7 +129,10 @@ describe('ClientSocket', () => {
 
       socket.retireConnection()
 
-      await expect(pending).rejects.toThrow('Connection lost')
+      const caught = await pending.catch((err: unknown) => err)
+      expect(caught).toBeInstanceOf(ConnectionLostError)
+      expect(isTransportError(caught)).toBe(true)
+      expect((caught as Error).message).toBe('Connection lost')
       expect(socket.socket).toBeUndefined()
       expect(mockClient.emit).toHaveBeenCalledWith(
         ClientEvents.WEBSOCKET_CLOSED,
