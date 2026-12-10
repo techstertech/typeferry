@@ -222,7 +222,7 @@ Every wave maps one-to-one with a single signed `typeferry-ts` minor release (`v
 ## Execution checklist
 
 - [x] **Wave 1 (`v0.31.0`)**: Unit decorator transform, `client.targetAliases`, Vitest CI browser reporter & config defaults, ESLint/Prettier `ios/SourcePackages` + `TypeFerry` global ignores, `typeferry typecheck` / `clean`, subpath exports clean-up.
-- [ ] **Wave 2 (`v0.32.0`)**: Deferred `Server.start()`, `healthPath`, `WorkDrainRegistry` shutdown hooks, typed Hono middlewares, `@Sensitive()` + redaction, `server.invoke`, `ClientNode<TContext>`, `rateLimit.shouldBypass`, predicate `disconnectClients`, `ConnectionLostError`.
+- [x] **Wave 2 (`v0.32.0`)**: Deferred `Server.start()`, `healthPath`, `WorkDrainRegistry` shutdown hooks, typed Hono middlewares, `@Sensitive()` + redaction, `server.invoke`, `ClientNode<TContext>`, `rateLimit.shouldBypass`, predicate `disconnectClients`, `ConnectionLostError`.
 - [ ] **Wave 3 (`v0.33.0`)**: `typeferry/test` server/HTTP/MongoDB/CDP helpers, `typeferry audit`, `build.server.external` + `node --check` + `package-runtime` + `smoke client`.
 - [ ] **Wave 4 (`v0.34.0`)**: `<StrictMode>`-safe `ClientProvider`, always-on `useTokenRefresh`, `SessionAdmission`, `SessionRecovery`, `SessionRestoreHint`, WS header/revocation authenticator, `createNativeAuthRoutes`.
 - [ ] **Wave 5 (`v0.35.0`)**: Swift `TypeFerryPasskeyPlugin` + `TypeFerryPasskeyPolicy`, lazy `typeferry/native` & download helpers, unified passkey client hooks, AASA route & store-injected WebAuthn handlers.
@@ -234,4 +234,7 @@ Every wave maps one-to-one with a single signed `typeferry-ts` minor release (`v
 - **Wave 1 (`v0.31.0` / `v0.31.1`, implementation commits `5175be0`, `87a496a`)**:
   - `just audit-npm-dependencies`: passed with `0` vulnerabilities in both `typeferry-ts` and `template`.
   - `just verify-release`: passed `npm run lint` (`eslint src/`), `npm run typecheck` (`tsc --noEmit`), `184` unit files (`2,230` tests), `19` integration files (`128` tests), `5` Chromium browser files (`25` tests), `npm run build`, `npm run verify:consumer` (packed consumer smoke including zero-Babel decorated unit spec, `ios/SourcePackages` ignore parity with local `.prettierignore`, `clean --cache`, and `typecheck` via `typeferry/tsconfig/base.json`), and `verify-release-package.mjs` (`754` allowed package files, `532,491` bytes packed).
-- **Waves 2–7**: Pending.
+- **Wave 2 (`v0.32.0`, implementation commit `1ddc7ec`)**:
+  - `just audit-npm-dependencies`: passed with `0` vulnerabilities in both `typeferry-ts` and `template`.
+  - `just verify-release`: passed `npm run lint` (`eslint src/`), `npm run typecheck` (`tsc --noEmit`), `189` unit files (`2,248` tests), `19` integration files (`128` tests), `5` Chromium browser files (`25` tests), `npm run build`, `npm run verify:consumer`, and `verify-release-package.mjs` (`763` allowed package files, `542,143` bytes packed).
+- **Waves 3–7**: Pending.
