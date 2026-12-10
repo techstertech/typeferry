@@ -73,16 +73,18 @@ describe('application tool configuration', () => {
   it('creates the conventional bundled server options', () => {
     expect(createServerBuildOptions(config)).toMatchObject({
       bundle: true,
+      charset: 'utf8',
       entryPoints: [`${ROOT}/server/index.ts`],
       format: 'cjs',
+      keepNames: true,
       outfile: `${ROOT}/dist/server/index.cjs`,
       platform: 'node',
       sourcemap: true,
     })
-    expect(createServerBuildOptions(config).external).toEqual([])
+    expect(createServerBuildOptions(config).external).toEqual(['vite'])
   })
 
-  it('externalizes configured server runtime packages', () => {
+  it('externalizes configured server runtime packages alongside vite', () => {
     const configured = resolveApplicationConfig(ROOT, {
       build: {
         server: {
@@ -92,6 +94,7 @@ describe('application tool configuration', () => {
     })
 
     expect(createServerBuildOptions(configured).external).toEqual([
+      'vite',
       'sharp',
       '@scope/runtime/subpath',
     ])

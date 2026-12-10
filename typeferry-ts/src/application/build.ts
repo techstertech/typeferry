@@ -5,7 +5,7 @@ import { build as buildServer } from 'esbuild'
 import { build as buildClient } from 'vite'
 
 import type { ApplicationTarget, ResolvedApplicationConfig } from './config'
-import { createServerBuildOptions } from './server-build'
+import { checkServerBundleSyntax, createServerBuildOptions } from './server-build'
 import { assertRequiredEntryPoints } from './template-reference'
 import { createViteConfig } from './vite-config'
 
@@ -28,10 +28,16 @@ export async function runBuild(
     recursive: true,
   })
 
+  const serverBuildOptions = createServerBuildOptions(config)
+
   await Promise.all([
     buildClient(createViteConfig(config, 'build')),
-    buildServer(createServerBuildOptions(config)),
+    buildServer(serverBuildOptions),
   ])
+
+  if (typeof serverBuildOptions.outfile === 'string') {
+    await checkServerBundleSyntax(serverBuildOptions.outfile)
+  }
 
   await config.extensions.afterBuild?.({ target })
 }

@@ -40,7 +40,11 @@ commands, optional configuration, safety boundaries, and completion checks.
 | `typeferry/config` | Optional typed application configuration |
 | `typeferry/eslint` | Default ESLint flat config and `defineEslintConfig` helper |
 | `typeferry/prettier` | Default Prettier config and `definePrettierConfig` helper |
-| `typeferry/test` | Unstable mirror of the installed Vitest API |
+| `typeferry/test` | Unstable mirror of the installed Vitest API plus browser test helpers |
+| `typeferry/test/browser` | Browser-safe iframe coordinate and animation-frame input helpers |
+| `typeferry/test/server` | Server method callers, HTTP RPC helpers, and MongoDB integration harness |
+| `typeferry/application/audit` | Programmatic Node.js runtime and `npm audit` security checks |
+| `typeferry/application/package-runtime` | Standalone runtime dependency closure extractor |
 
 Applications should import these compiled package exports. Do not alias or import TypeFerry source files from application code.
 
@@ -58,7 +62,9 @@ Applications using the conventional root-level `client/`, `common/`,
     "lint": "typeferry lint",
     "format": "typeferry format",
     "format:check": "typeferry format --check",
-    "test": "typeferry test"
+    "test": "typeferry test",
+    "audit": "typeferry audit",
+    "smoke:client-bundle": "typeferry smoke client"
   }
 }
 ```
@@ -67,7 +73,9 @@ Applications using the conventional root-level `client/`, `common/`,
 local `eslint.config.*` / Prettier config files when present (extendable via
 `typeferry/eslint` and `typeferry/prettier`). `typeferry hooks install` and
 `typeferry pre-commit` manage Git hooks (`pre-commit`, `post-commit`, `pre-push`)
-declaratively through `typeferry.config.ts`.
+declaratively through `typeferry.config.ts`. `typeferry package-runtime` copies
+configured runtime server dependencies into an isolated directory for container
+builds.
 
 `typeferry test unit`, `typeferry test integration`, and
 `typeferry test browser` select one project. Add `--watch` for watch mode.

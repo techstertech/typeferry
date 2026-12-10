@@ -366,4 +366,70 @@ describe('native release CLI arguments', () => {
   ])('rejects malformed native release arguments: %j', (...arguments_) => {
     expect(() => parseCliArguments(['native', ...arguments_])).toThrow()
   })
+
+  it('parses Wave 3 audit, package-runtime, and smoke client commands', () => {
+    expect(parseCliArguments(['audit'])).toEqual({
+      command: 'audit',
+      skipNode: false,
+      skipPackages: false,
+    })
+    expect(
+      parseCliArguments(['audit', '--skip-node', '--max-attempts', '5']),
+    ).toEqual({
+      command: 'audit',
+      skipNode: true,
+      skipPackages: false,
+      maxAttempts: 5,
+    })
+    expect(
+      parseCliArguments([
+        'package-runtime',
+        '--source',
+        'node_modules',
+        '--output',
+        'runtime',
+        '--roots-file',
+        'config/server-runtime-packages.json',
+        '--root',
+        'sharp',
+      ]),
+    ).toEqual({
+      command: 'package-runtime',
+      source: 'node_modules',
+      output: 'runtime',
+      rootsFile: 'config/server-runtime-packages.json',
+      roots: ['sharp'],
+    })
+    expect(
+      parseCliArguments([
+        'smoke',
+        'client',
+        '--dir',
+        'dist/client',
+        '--settle-ms',
+        '500',
+        '--fatal-heading',
+        'Application Error',
+      ]),
+    ).toEqual({
+      command: 'smoke',
+      target: 'client',
+      dir: 'dist/client',
+      settleMs: 500,
+      fatalHeading: 'Application Error',
+    })
+  })
+
+  it.each([
+    ['audit', '--max-attempts', '0'],
+    ['audit', '--skip-node', '--skip-node'],
+    ['audit', '--unknown'],
+    ['package-runtime'],
+    ['package-runtime', '--output', 'runtime', '--source'],
+    ['smoke'],
+    ['smoke', 'server'],
+    ['smoke', 'client', '--settle-ms', '-1'],
+  ])('rejects malformed Wave 3 CLI arguments: %j', (...arguments_) => {
+    expect(() => parseCliArguments(arguments_)).toThrow()
+  })
 })

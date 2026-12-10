@@ -636,7 +636,7 @@ export class Server<
       }
 
       const result = await methodInstance.exec(params, node as ClientNode)
-      if (options.serialize) {
+      if (options.serialize && result !== undefined) {
         return EJSON.parse(EJSON.stringify(result)) as TResult
       }
       return result as TResult

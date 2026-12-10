@@ -219,7 +219,12 @@ describe('Server Wave 2 lifecycle, decorators, middleware, and invocation', () =
     )
     expect(ejsonResult.when).toEqual(EJSON.parse(EJSON.stringify(when)))
 
-    expect(slowEvents).toHaveLength(3)
+    server.addMethod('wave2.voidOp', () => undefined)
+    await expect(
+      server.invoke('wave2.voidOp', undefined, { serialize: true }),
+    ).resolves.toBeUndefined()
+
+    expect(slowEvents).toHaveLength(4)
     expect(slowEvents[0]?.params).toBe(REDACTED_METHOD_TELEMETRY)
     expect(slowEvents[0]?.result).toBe(REDACTED_METHOD_TELEMETRY)
     expect(slowEvents[1]?.params).toEqual({ value: 'hello' })

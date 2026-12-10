@@ -146,11 +146,32 @@ through `devDependencies` or transitive hoisting is rejected because it may not
 survive a production-only install.
 
 The configured list applies to the watched development server and the
-production server build. TypeFerry leaves each matching import in the generated
-server artifact; it does not install or copy the package. Production images and
-other deployment environments must ship the lockfile-derived runtime graph. A
-multi-stage npm image can run `npm prune --omit=dev` after building and copy the
-resulting `node_modules`, `package.json`, and lockfile into its runtime stage.
+production server build (`'vite'` is always externalized, and server bundles
+default to `charset: 'utf8'`, `keepNames: true`, and automatic `node --check`
+syntax verification after emit). TypeFerry leaves each matching import in the
+generated server artifact; it does not install or copy the package. Production
+images and other deployment environments must ship the lockfile-derived runtime
+graph. A multi-stage image can either run `npm prune --omit=dev` or extract
+only the declared server closure with `typeferry package-runtime`:
+
+```sh
+typeferry package-runtime --source node_modules --output runtime --roots-file server-runtime-packages.json
+```
+
+When `--roots-file` and `--root` are omitted, `typeferry package-runtime`
+defaults to `build.server.external` (excluding `'vite'`).
+
+### Security audit and client smoke checks
+
+Run `typeferry audit` to verify both the exact pinned `engines.node` release
+against the official Node.js security release index and package advisories via
+bounded `npm audit --audit-level=low` retries (`--skip-node`, `--skip-packages`,
+`--max-attempts N`).
+
+Run `typeferry smoke client` after `typeferry build` to serve `dist/client/`
+on a temporary loopback HTTP server and verify in headless Chromium that the
+compiled app boots without uncaught `pageerror`s or a fatal error boundary
+(`--dir`, `--settle-ms`, `--fatal-heading`).
 
 ## Test
 
@@ -189,10 +210,21 @@ transitive Vitest installation:
 import { describe, expect, it, vi } from "typeferry/test";
 ```
 
-`typeferry/test` mirrors the Vitest version installed by TypeFerry. Those
-individual exports follow Vitest and do not receive an independent TypeFerry
-compatibility guarantee. Browser tests also expose Vitest globals; use the
-global `vi` when browser transformation cannot mock through the re-export.
+`typeferry/test` mirrors the Vitest version installed by TypeFerry plus
+browser coordinate/input helpers (`toBrowserPagePoint`,
+`waitForBrowserInputFrame`, `revealBrowserInputSurface`). Dedicated subpaths
+keep Node-only test helpers isolated from browser bundles:
+
+- `typeferry/test/browser`: browser-safe DOM coordinate and input frame helpers.
+- `typeferry/test/server`: `createMethodCaller`, `normalizeTestContextUser`,
+  `createNodeTestHonoApp`, `getTypeFerryHttpServer`, `parseRpcAuthResponse`,
+  `loginHttpUser`, `callHttpMethod`, `getTestMongoUri`, `clearTestMongoDatabase`,
+  `dropTestMongoDatabase`, and `createIntegrationSetup`.
+
+Vitest exports follow the installed Vitest release and do not receive an
+independent TypeFerry compatibility guarantee. Browser tests also expose Vitest
+globals; use the global `vi` when browser transformation cannot mock through the
+re-export.
 
 Arguments after `--` are forwarded to Vitest. Use this boundary for focused
 file filters and runner options; TypeFerry command options such as `--watch`
@@ -293,7 +325,7 @@ export default defineConfig({
       commands: [],
     },
     postCommit: ["git rev-parse HEAD > commit"],
-    prePush: ["./scripts/audit.sh"],
+    prePush: ["npm run audit"],
   },
 });
 ```

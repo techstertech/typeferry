@@ -53,6 +53,26 @@ export type CliArguments =
   | { readonly command: 'build'; readonly target?: 'ios' }
   | { readonly command: 'clean'; readonly cacheOnly: boolean }
   | { readonly command: 'typecheck'; readonly tscArguments: readonly string[] }
+  | {
+      readonly command: 'audit'
+      readonly skipNode: boolean
+      readonly skipPackages: boolean
+      readonly maxAttempts?: number
+    }
+  | {
+      readonly command: 'package-runtime'
+      readonly source?: string
+      readonly output: string
+      readonly rootsFile?: string
+      readonly roots: readonly string[]
+    }
+  | {
+      readonly command: 'smoke'
+      readonly target: 'client'
+      readonly dir?: string
+      readonly settleMs?: number
+      readonly fatalHeading?: string
+    }
   | NativeCliArguments
   | { readonly command: 'develop'; readonly serverArguments: readonly string[] }
   | {
@@ -114,7 +134,7 @@ const DEFAULT_CLEAN_RELEASES_KEEP = 5
 const POSITIVE_INTEGER_PATTERN = /^[1-9][0-9]*$/u
 
 export const CLI_USAGE =
-  'Usage: typeferry <help|--help|-h|develop [-- server-args...]|build [--target ios]|clean [--cache]|typecheck [-- tsc-args...]|native <add|sync|open|devices|doctor|run|logs|screenshot|verify-bridge|prepare-release|release|upload|clean-releases> ios [options] [-- xcodebuild-args...]|lint [--fix] [--cache] [-- eslint-args...]|format [--check] [-- prettier-args...]|hooks <install [--force]|uninstall|run <pre-commit|post-commit|pre-push>> [-- hook-args...]|pre-commit [--no-format] [--no-lint] [--no-typecheck]|test [unit|integration|browser] [--watch] [-- vitest-args...]>'
+  'Usage: typeferry <help|--help|-h|develop [-- server-args...]|build [--target ios]|clean [--cache]|typecheck [-- tsc-args...]|audit [--skip-node] [--skip-packages] [--max-attempts N]|package-runtime [--source dir] --output dir [--roots-file json] [--root pkg]|smoke client [--dir dir] [--settle-ms ms] [--fatal-heading text]|native <add|sync|open|devices|doctor|run|logs|screenshot|verify-bridge|prepare-release|release|upload|clean-releases> ios [options] [-- xcodebuild-args...]|lint [--fix] [--cache] [-- eslint-args...]|format [--check] [-- prettier-args...]|hooks <install [--force]|uninstall|run <pre-commit|post-commit|pre-push>> [-- hook-args...]|pre-commit [--no-format] [--no-lint] [--no-typecheck]|test [unit|integration|browser] [--watch] [-- vitest-args...]>'
 
 export function parseCliArguments(arguments_: readonly string[]): CliArguments {
   const [command, ...rest] = arguments_
@@ -129,6 +149,9 @@ export function parseCliArguments(arguments_: readonly string[]): CliArguments {
   if (command === 'native') return parseNativeArguments(rest)
   if (command === 'clean') return parseCleanArguments(rest)
   if (command === 'typecheck') return parseTypecheckArguments(rest)
+  if (command === 'audit') return parseAuditArguments(rest)
+  if (command === 'package-runtime') return parsePackageRuntimeArguments(rest)
+  if (command === 'smoke') return parseSmokeArguments(rest)
   if (command === 'build') {
     if (rest.length === 2 && rest[0] === '--target' && rest[1] === 'ios') return { command, target: 'ios' }
     if (rest.length > 0) throw new Error(`Unexpected build arguments. ${CLI_USAGE}`)
@@ -180,6 +203,167 @@ function parseTypecheckArguments(arguments_: readonly string[]): CliArguments {
   }
 
   return { command: 'typecheck', tscArguments: arguments_.slice(1) }
+}
+
+function readOptionValue(option: string, raw: string | undefined): string {
+  const value = raw?.trim()
+  if (!value || value.startsWith('--') || value.includes('\0')) {
+    throw new Error(`Expected a value for ${option}. ${CLI_USAGE}`)
+  }
+  return value
+}
+
+function parseAuditArguments(arguments_: readonly string[]): CliArguments {
+  let skipNode = false
+  let skipPackages = false
+  let maxAttempts: number | undefined
+
+  for (let index = 0; index < arguments_.length; index += 1) {
+    const argument = arguments_[index]
+    if (argument === '--skip-node') {
+      if (skipNode) throw new Error(`Duplicate audit option: --skip-node. ${CLI_USAGE}`)
+      skipNode = true
+      continue
+    }
+    if (argument === '--skip-packages') {
+      if (skipPackages) throw new Error(`Duplicate audit option: --skip-packages. ${CLI_USAGE}`)
+      skipPackages = true
+      continue
+    }
+    if (argument === '--max-attempts') {
+      if (maxAttempts !== undefined) {
+        throw new Error(`Duplicate audit option: --max-attempts. ${CLI_USAGE}`)
+      }
+      const value = readOptionValue(argument, arguments_[index + 1])
+      if (!POSITIVE_INTEGER_PATTERN.test(value)) {
+        throw new Error(`Expected a positive integer for --max-attempts. ${CLI_USAGE}`)
+      }
+      const parsed = Number.parseInt(value, 10)
+      if (!Number.isSafeInteger(parsed) || parsed < 1) {
+        throw new Error(`Expected a safe positive integer for --max-attempts. ${CLI_USAGE}`)
+      }
+      maxAttempts = parsed
+      index += 1
+      continue
+    }
+    throw new Error(`Unknown audit argument: ${argument}. ${CLI_USAGE}`)
+  }
+
+  return {
+    command: 'audit',
+    skipNode,
+    skipPackages,
+    ...(maxAttempts === undefined ? {} : { maxAttempts }),
+  }
+}
+
+function parsePackageRuntimeArguments(
+  arguments_: readonly string[],
+): CliArguments {
+  let source: string | undefined
+  let output: string | undefined
+  let rootsFile: string | undefined
+  const roots: string[] = []
+
+  for (let index = 0; index < arguments_.length; index += 1) {
+    const argument = arguments_[index]
+    if (argument === '--source') {
+      if (source !== undefined) {
+        throw new Error(`Duplicate package-runtime option: --source. ${CLI_USAGE}`)
+      }
+      source = readOptionValue(argument, arguments_[index + 1])
+      index += 1
+      continue
+    }
+    if (argument === '--output') {
+      if (output !== undefined) {
+        throw new Error(`Duplicate package-runtime option: --output. ${CLI_USAGE}`)
+      }
+      output = readOptionValue(argument, arguments_[index + 1])
+      index += 1
+      continue
+    }
+    if (argument === '--roots-file') {
+      if (rootsFile !== undefined) {
+        throw new Error(`Duplicate package-runtime option: --roots-file. ${CLI_USAGE}`)
+      }
+      rootsFile = readOptionValue(argument, arguments_[index + 1])
+      index += 1
+      continue
+    }
+    if (argument === '--root') {
+      roots.push(readOptionValue(argument, arguments_[index + 1]))
+      index += 1
+      continue
+    }
+    throw new Error(`Unknown package-runtime argument: ${argument}. ${CLI_USAGE}`)
+  }
+
+  if (output === undefined) {
+    throw new Error(`Missing required --output option for package-runtime. ${CLI_USAGE}`)
+  }
+
+  return {
+    command: 'package-runtime',
+    output,
+    roots,
+    ...(source === undefined ? {} : { source }),
+    ...(rootsFile === undefined ? {} : { rootsFile }),
+  }
+}
+
+function parseSmokeArguments(arguments_: readonly string[]): CliArguments {
+  const [target, ...rest] = arguments_
+  if (target !== 'client') {
+    throw new Error(`Unknown smoke target: ${target ?? '(missing)'}. ${CLI_USAGE}`)
+  }
+
+  let dir: string | undefined
+  let settleMs: number | undefined
+  let fatalHeading: string | undefined
+
+  for (let index = 0; index < rest.length; index += 1) {
+    const argument = rest[index]
+    if (argument === '--dir') {
+      if (dir !== undefined) throw new Error(`Duplicate smoke option: --dir. ${CLI_USAGE}`)
+      dir = readOptionValue(argument, rest[index + 1])
+      index += 1
+      continue
+    }
+    if (argument === '--settle-ms') {
+      if (settleMs !== undefined) {
+        throw new Error(`Duplicate smoke option: --settle-ms. ${CLI_USAGE}`)
+      }
+      const value = readOptionValue(argument, rest[index + 1])
+      if (!/^[0-9]+$/u.test(value)) {
+        throw new Error(`Expected a non-negative integer for --settle-ms. ${CLI_USAGE}`)
+      }
+      settleMs = Number.parseInt(value, 10)
+      index += 1
+      continue
+    }
+    if (argument === '--fatal-heading') {
+      if (fatalHeading !== undefined) {
+        throw new Error(`Duplicate smoke option: --fatal-heading. ${CLI_USAGE}`)
+      }
+      const value = rest[index + 1]
+      if (value === undefined || value.startsWith('--') || value.includes('\0')) {
+        throw new Error(`Expected a value for --fatal-heading. ${CLI_USAGE}`)
+      }
+      fatalHeading = value
+      index += 1
+      continue
+    }
+    throw new Error(`Unknown smoke argument: ${argument}. ${CLI_USAGE}`)
+  }
+
+  return {
+    command: 'smoke',
+    target: 'client',
+    ...(dir === undefined ? {} : { dir }),
+    ...(settleMs === undefined ? {} : { settleMs }),
+    ...(fatalHeading === undefined ? {} : { fatalHeading }),
+  }
 }
 
 function splitForwardedArguments(arguments_: readonly string[]): {

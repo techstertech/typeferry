@@ -23,16 +23,21 @@ describe('application package contract', () => {
     expect(manifest.exports).toHaveProperty('./eslint')
     expect(manifest.exports).toHaveProperty('./prettier')
     expect(manifest.exports).toHaveProperty('./test')
+    expect(manifest.exports).toHaveProperty('./test/browser')
+    expect(manifest.exports).toHaveProperty('./test/server')
+    expect(manifest.exports).toHaveProperty('./application/audit')
+    expect(manifest.exports).toHaveProperty('./application/package-runtime')
     expect(manifest.exports).toHaveProperty('./minimongo')
     expect(manifest.exports).toHaveProperty('./sqlite')
     expect(manifest.exports).toHaveProperty('./sqlite/server')
     expect(manifest.exports).toHaveProperty('./sqlite/react')
   })
 
-  it('mirrors the installed Vitest API', () => {
+  it('mirrors the installed Vitest API and browser test helpers', () => {
     expect(testApi.describe).toBeTypeOf('function')
     expect(testApi.expect).toBeTypeOf('function')
     expect(testApi.vi).toBeTypeOf('object')
+    expect(testApi.toBrowserPagePoint).toBeTypeOf('function')
   })
 
   it('keeps application tooling out of existing runtime source', async () => {

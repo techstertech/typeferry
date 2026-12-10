@@ -1,3 +1,4 @@
+import { runApplicationAudit } from '../application/audit'
 import { runBuild } from '../application/build'
 import { runClean } from '../application/clean'
 import { CLI_USAGE, parseCliArguments } from '../application/cli-arguments'
@@ -15,8 +16,10 @@ import {
   verifyNativeBridge,
 } from '../application/native-release'
 import { runNativeSimulator } from '../application/native-simulator'
+import { runPackageRuntime } from '../application/package-runtime'
 import { findApplicationRoot } from '../application/paths'
 import { runTests } from '../application/run-tests'
+import { runClientSmoke } from '../application/smoke-client'
 import {
   formatTemplateReferenceNotice,
   shouldEmitTemplateReferenceNotice,
@@ -49,6 +52,41 @@ export async function runCli(arguments_: readonly string[]): Promise<void> {
       tscArguments: parsed.tscArguments,
     })
     if (exitCode !== 0) process.exitCode = exitCode
+    return
+  }
+
+  if (parsed.command === 'audit') {
+    const exitCode = await runApplicationAudit(config, {
+      skipNode: parsed.skipNode,
+      skipPackages: parsed.skipPackages,
+      ...(parsed.maxAttempts !== undefined
+        ? { maxAttempts: parsed.maxAttempts }
+        : {}),
+    })
+    if (exitCode !== 0) process.exitCode = exitCode
+    return
+  }
+
+  if (parsed.command === 'package-runtime') {
+    await runPackageRuntime(config, {
+      output: parsed.output,
+      roots: parsed.roots,
+      ...(parsed.source !== undefined ? { source: parsed.source } : {}),
+      ...(parsed.rootsFile !== undefined
+        ? { rootsFile: parsed.rootsFile }
+        : {}),
+    })
+    return
+  }
+
+  if (parsed.command === 'smoke') {
+    await runClientSmoke(config, {
+      ...(parsed.dir !== undefined ? { dir: parsed.dir } : {}),
+      ...(parsed.settleMs !== undefined ? { settleMs: parsed.settleMs } : {}),
+      ...(parsed.fatalHeading !== undefined
+        ? { fatalHeading: parsed.fatalHeading }
+        : {}),
+    })
     return
   }
 

@@ -86,15 +86,20 @@ Use these scripts unless the application already has equivalent wrappers:
     "test": "typeferry test",
     "test:unit": "typeferry test unit",
     "test:integration": "typeferry test integration",
-    "test:browser": "typeferry test browser"
+    "test:browser": "typeferry test browser",
+    "audit": "typeferry audit",
+    "smoke:client-bundle": "typeferry smoke client"
   }
 }
 ```
 
 `typeferry develop` runs the browser application and watched Node server.
 Arguments following `--` go to the server. `typeferry build` writes the client
-to `dist/client/` and the server bundle to `dist/server/index.cjs`; production
-startup remains application-owned.
+to `dist/client/` and the server bundle to `dist/server/index.cjs` (externalizing
+`'vite'`, enabling UTF-8 / `keepNames`, and checking bundle syntax via
+`node --check`); production startup remains application-owned. Use
+`typeferry package-runtime` inside minimal multi-stage container builds to copy
+declared server externals cleanly into a standalone `runtime/` directory.
 
 ## Configure only when necessary
 
@@ -176,9 +181,12 @@ Name tests according to the environment they require:
 | Real browser and React       | `*.browser.spec.tsx`       | `typeferry test browser`     |
 
 Optional setup files are `test/setup-unit.ts`, `test/setup-integration.ts`, and
-`test/setup-browser.ts`. Import test APIs from `typeferry/test`. Browser tests
-also have Vitest globals because browser mocking cannot be reliably mirrored
-through a re-export; use the global `vi` there.
+`test/setup-browser.ts`. Import Vitest APIs from `typeferry/test`, browser
+iframe/gesture helpers from `typeferry/test/browser`, and server/HTTP/MongoDB
+integration harnesses (`createMethodCaller`, `createIntegrationSetup`,
+`getTestMongoUri`) from `typeferry/test/server`. Browser tests also have Vitest
+globals because browser mocking cannot be reliably mirrored through a
+re-export; use the global `vi` there.
 
 Do not replace integration tests with mocks when the behavior depends on a
 database, transaction, change stream, transport, or process lifecycle. Do not
@@ -213,7 +221,8 @@ npm run test:unit
 npm run test:integration
 npm run test:browser
 npm run build
-npm audit --audit-level=low
+npm run smoke:client-bundle
+npm run audit
 ```
 
 Confirm that `dist/client/` and `dist/server/index.cjs` exist after a successful

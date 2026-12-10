@@ -93,6 +93,22 @@
       "types": "./dist/testing/index.d.ts",
       "import": "./dist/testing/index.js"
     },
+    "./test/browser": {
+      "types": "./dist/testing/browser.d.ts",
+      "import": "./dist/testing/browser.js"
+    },
+    "./test/server": {
+      "types": "./dist/testing/server.d.ts",
+      "import": "./dist/testing/server.js"
+    },
+    "./application/audit": {
+      "types": "./dist/application/audit.d.ts",
+      "import": "./dist/application/audit.js"
+    },
+    "./application/package-runtime": {
+      "types": "./dist/application/package-runtime.d.ts",
+      "import": "./dist/application/package-runtime.js"
+    },
     "./tsconfig/base.json": "./dist/tsconfig/base.json",
     "./tsconfig/config.json": "./dist/tsconfig/config.json",
     "./*": {
