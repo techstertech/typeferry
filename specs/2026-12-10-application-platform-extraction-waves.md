@@ -11,6 +11,7 @@ superseded-by:
 implementation:
   commits:
     - 5175be0
+    - 87a496a
   pull-request:
 ---
 
@@ -230,7 +231,7 @@ Every wave maps one-to-one with a single signed `typeferry-ts` minor release (`v
 
 ## Verification results
 
-- **Wave 1 (`v0.31.0`, implementation commit `5175be0`)**:
+- **Wave 1 (`v0.31.0` / `v0.31.1`, implementation commits `5175be0`, `87a496a`)**:
   - `just audit-npm-dependencies`: passed with `0` vulnerabilities in both `typeferry-ts` and `template`.
-  - `just verify-release`: passed `npm run lint` (`eslint src/`), `npm run typecheck` (`tsc --noEmit`), `184` unit files (`2,230` tests), `19` integration files (`128` tests), `5` Chromium browser files (`25` tests), `npm run build`, `npm run verify:consumer` (packed consumer smoke including zero-Babel decorated unit spec, `ios/SourcePackages` ignore parity with local `.prettierignore`, `clean --cache`, and `typecheck` via `typeferry/tsconfig/base.json`), and `verify-release-package.mjs` (`754` allowed package files, `532,277` bytes packed).
+  - `just verify-release`: passed `npm run lint` (`eslint src/`), `npm run typecheck` (`tsc --noEmit`), `184` unit files (`2,230` tests), `19` integration files (`128` tests), `5` Chromium browser files (`25` tests), `npm run build`, `npm run verify:consumer` (packed consumer smoke including zero-Babel decorated unit spec, `ios/SourcePackages` ignore parity with local `.prettierignore`, `clean --cache`, and `typecheck` via `typeferry/tsconfig/base.json`), and `verify-release-package.mjs` (`754` allowed package files, `532,491` bytes packed).
 - **Waves 2–7**: Pending.

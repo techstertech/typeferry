@@ -12,7 +12,7 @@ React and Node.js application. It is executable reference code, not framework
 source to import. For an existing application, install the verified release tarball:
 
 ```sh
-npm install https://github.com/techstertech/typeferry/releases/download/v0.31.0/typeferry-0.31.0.tgz
+npm install https://github.com/techstertech/typeferry/releases/download/v0.31.1/typeferry-0.31.1.tgz
 ```
 
 Before editing, inspect the application's `package.json`, nearest `AGENTS.md`,
