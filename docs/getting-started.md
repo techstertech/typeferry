@@ -63,7 +63,7 @@ the complete command contract and optional configuration.
 5. Mutations emit `messages:changed` on the owner's channel; `useRemoteEvent` refetches authoritative state.
 
 The template uses the typed `client.rpc` interface available in
-TypeFerry 0.38.0.
+TypeFerry 0.38.1.
 
 Read [server and RPC](typescript/server-rpc.md) and [React integration](typescript/react.md) to build the same flow in your application.
 

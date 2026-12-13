@@ -10,7 +10,7 @@ contract. React, MongoDB, and SQLite integrations are optional.
 - For a new integration, install the release archive from GitHub. This package requires Node.js `>=24.19.0 <27` and npm `11.17.0`.
 
 ```sh
-npm install https://github.com/techstertech/typeferry/releases/download/v0.38.0/typeferry-0.38.0.tgz
+npm install https://github.com/techstertech/typeferry/releases/download/v0.38.1/typeferry-0.38.1.tgz
 ```
 
 See [a typed method](#define-and-serve-a-typed-method) or run `npx typeferry --help`.
