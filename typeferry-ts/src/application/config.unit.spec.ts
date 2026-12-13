@@ -1,6 +1,7 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -13,8 +14,14 @@ import {
 } from "./config";
 
 const temporaryRoots: string[] = [];
+const readOnlyDirs: string[] = [];
 
 afterEach(async () => {
+  await Promise.all(
+    readOnlyDirs
+      .splice(0)
+      .map((dir) => chmod(dir, 0o755).catch(() => undefined)),
+  );
   await Promise.all(
     temporaryRoots
       .splice(0)
@@ -340,6 +347,273 @@ describe("application configuration", () => {
     await expect(loadApplicationConfig(root)).rejects.toThrow();
     const entries = await readdir(root);
     expect(entries.filter((name) => name.startsWith(".typeferry-config-"))).toEqual([]);
+  });
+
+  it("loads configuration from a read-only application root without writing temporary files", async () => {
+    const root = await writeApplication({
+      dependencies: {},
+      devDependencies: {},
+    });
+    await mkdir(path.join(root, "common"));
+    await writeFile(
+      path.join(root, "common", "ports.ts"),
+      "export const CLIENT_PORT = 4123\n",
+    );
+    await writeFile(
+      path.join(root, "typeferry.config.ts"),
+      [
+        'import path from "node:path";',
+        'import { CLIENT_PORT } from "@/common/ports";',
+        "export default {",
+        "  development: {",
+        "    clientPort: CLIENT_PORT,",
+        '    serverEnvironmentFile: path.join("config", ".env.ro"),',
+        "  },",
+        "};",
+      ].join("\n"),
+    );
+
+    readOnlyDirs.push(root);
+    await chmod(root, 0o555);
+
+    await expect(loadApplicationConfig(root)).resolves.toMatchObject({
+      development: {
+        clientPort: 4123,
+        serverEnvironmentFile: path.join("config", ".env.ro"),
+      },
+    });
+
+    const entries = await readdir(root);
+    expect(entries.filter((name) => name.startsWith(".typeferry-config-"))).toEqual([]);
+  });
+
+  it("resolves hoisted monorepo ESM and CJS packages when the application root is read-only", async () => {
+    const workspaceRoot = await mkdtemp(
+      path.join(os.tmpdir(), "typeferry-config-monorepo-"),
+    );
+    temporaryRoots.push(workspaceRoot);
+
+    const esmPkgDir = path.join(workspaceRoot, "node_modules", "hoisted-esm-pkg");
+    const cjsPkgDir = path.join(workspaceRoot, "node_modules", "hoisted-cjs-pkg");
+    const appRoot = path.join(workspaceRoot, "apps", "web");
+
+    await mkdir(esmPkgDir, { recursive: true });
+    await mkdir(cjsPkgDir, { recursive: true });
+    await mkdir(appRoot, { recursive: true });
+
+    await writeFile(
+      path.join(esmPkgDir, "package.json"),
+      JSON.stringify({
+        name: "hoisted-esm-pkg",
+        type: "module",
+        exports: { ".": "./index.js" },
+      }),
+    );
+    await writeFile(
+      path.join(esmPkgDir, "index.js"),
+      "export const CLIENT_PORT = 4321;\n",
+    );
+
+    await writeFile(
+      path.join(cjsPkgDir, "package.json"),
+      JSON.stringify({
+        name: "hoisted-cjs-pkg",
+        main: "./index.cjs",
+      }),
+    );
+    await writeFile(
+      path.join(cjsPkgDir, "index.cjs"),
+      "module.exports = { SERVER_PORT: 4322 };\n",
+    );
+
+    await writeFile(
+      path.join(appRoot, "package.json"),
+      JSON.stringify({ name: "web", dependencies: {}, devDependencies: {} }),
+    );
+    await writeFile(
+      path.join(appRoot, "typeferry.config.ts"),
+      [
+        'import { CLIENT_PORT } from "hoisted-esm-pkg";',
+        'import cjsPkg from "hoisted-cjs-pkg";',
+        "export default {",
+        "  development: {",
+        "    clientPort: CLIENT_PORT,",
+        "    serverPort: cjsPkg.SERVER_PORT,",
+        "  },",
+        "};",
+      ].join("\n"),
+    );
+
+    readOnlyDirs.push(appRoot);
+    await chmod(appRoot, 0o555);
+
+    await expect(loadApplicationConfig(appRoot)).resolves.toMatchObject({
+      development: {
+        clientPort: 4321,
+        serverPort: 4322,
+      },
+    });
+  });
+
+  it("preserves source import.meta metadata and createRequire resolution across bundled modules", async () => {
+    const root = await writeApplication({
+      dependencies: {},
+      devDependencies: {},
+    });
+    const helperDir = path.join(root, "common");
+    const helperPath = path.join(helperDir, "meta-helper.ts");
+    const configPath = path.join(root, "typeferry.config.ts");
+
+    await mkdir(helperDir);
+    await writeFile(
+      helperPath,
+      [
+        "export const helperMeta = {",
+        "  url: import.meta.url,",
+        "  dirname: import.meta.dirname,",
+        "  filename: import.meta.filename,",
+        "};",
+      ].join("\n"),
+    );
+    await writeFile(
+      configPath,
+      [
+        "// leading comment",
+        'import { createRequire } from "node:module";',
+        'import path from "node:path";',
+        'import { fileURLToPath } from "node:url";',
+        'import { helperMeta } from "@/common/meta-helper";',
+        "const __dirname = path.dirname(fileURLToPath(import.meta.url));",
+        "const require = createRequire(import.meta.url);",
+        "const resolvedManifest = require.resolve(\"./package.json\");",
+        "export default {",
+        "  extensions: {",
+        "    vite: (viteConfig: Record<string, unknown>) => ({",
+        "      ...viteConfig,",
+        "      define: {",
+        "        configUrl: JSON.stringify(import.meta.url),",
+        "        configDirname: JSON.stringify(import.meta.dirname),",
+        "        configFilename: JSON.stringify(import.meta.filename),",
+        "        computedDirname: JSON.stringify(__dirname),",
+        "        helperMeta: JSON.stringify(helperMeta),",
+        "        resolvedManifest: JSON.stringify(resolvedManifest),",
+        "      },",
+        "    }),",
+        "  },",
+        "};",
+      ].join("\n"),
+    );
+
+    const resolved = await loadApplicationConfig(root);
+    const canonicalRoot = await realpath(root);
+    const canonicalHelperDir = path.join(canonicalRoot, "common");
+    const canonicalHelperPath = path.join(canonicalHelperDir, "meta-helper.ts");
+    const canonicalConfigPath = path.join(canonicalRoot, "typeferry.config.ts");
+    const viteResult = resolved.extensions.vite?.(
+      {},
+      { command: "build", target: "web" },
+    );
+    const define = viteResult?.define as Record<string, string>;
+
+    expect(JSON.parse(define["configUrl"] ?? "")).toBe(
+      pathToFileURL(canonicalConfigPath).href,
+    );
+    expect(JSON.parse(define["configDirname"] ?? "")).toBe(canonicalRoot);
+    expect(JSON.parse(define["configFilename"] ?? "")).toBe(canonicalConfigPath);
+    expect(JSON.parse(define["computedDirname"] ?? "")).toBe(canonicalRoot);
+    expect(JSON.parse(define["helperMeta"] ?? "")).toEqual({
+      url: pathToFileURL(canonicalHelperPath).href,
+      dirname: canonicalHelperDir,
+      filename: canonicalHelperPath,
+    });
+    expect(JSON.parse(define["resolvedManifest"] ?? "")).toBe(
+      path.join(canonicalRoot, "package.json"),
+    );
+  });
+
+  it("re-evaluates configuration without stale ESM cache across repeated calls", async () => {
+    const root = await writeApplication({
+      dependencies: {},
+      devDependencies: {},
+    });
+    await writeFile(
+      path.join(root, "typeferry.config.ts"),
+      [
+        "export default {",
+        "  development: {",
+        '    clientPort: Number(process.env["TEST_TYPEFERRY_CONFIG_PORT"] ?? "8000"),',
+        "  },",
+        "};",
+      ].join("\n"),
+    );
+
+    const previousPort = process.env["TEST_TYPEFERRY_CONFIG_PORT"];
+
+    try {
+      process.env["TEST_TYPEFERRY_CONFIG_PORT"] = "4501";
+      await expect(loadApplicationConfig(root)).resolves.toMatchObject({
+        development: { clientPort: 4501 },
+      });
+
+      process.env["TEST_TYPEFERRY_CONFIG_PORT"] = "4502";
+      await expect(loadApplicationConfig(root)).resolves.toMatchObject({
+        development: { clientPort: 4502 },
+      });
+    } finally {
+      if (previousPort === undefined) {
+        delete process.env["TEST_TYPEFERRY_CONFIG_PORT"];
+      } else {
+        process.env["TEST_TYPEFERRY_CONFIG_PORT"] = previousPort;
+      }
+    }
+  });
+
+  it("bundles local JSON imports and tsconfig paths TypeScript aliases inline", async () => {
+    const root = await writeApplication({
+      dependencies: {},
+      devDependencies: {},
+    });
+    await mkdir(path.join(root, "common"));
+    await mkdir(path.join(root, "lib"));
+    await writeFile(
+      path.join(root, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: {
+          baseUrl: ".",
+          paths: {
+            "custom-lib/*": ["./lib/*"],
+          },
+        },
+      }),
+    );
+    await writeFile(
+      path.join(root, "common", "settings.json"),
+      JSON.stringify({ clientPort: 4601 }),
+    );
+    await writeFile(
+      path.join(root, "lib", "custom-port.ts"),
+      "export const SERVER_PORT: number = 4602;\n",
+    );
+    await writeFile(
+      path.join(root, "typeferry.config.ts"),
+      [
+        'import settings from "./common/settings.json";',
+        'import { SERVER_PORT } from "custom-lib/custom-port";',
+        "export default {",
+        "  development: {",
+        "    clientPort: settings.clientPort,",
+        "    serverPort: SERVER_PORT,",
+        "  },",
+        "};",
+      ].join("\n"),
+    );
+
+    await expect(loadApplicationConfig(root)).resolves.toMatchObject({
+      development: {
+        clientPort: 4601,
+        serverPort: 4602,
+      },
+    });
   });
 
   it("resolves default and custom declarative hooks configuration", () => {

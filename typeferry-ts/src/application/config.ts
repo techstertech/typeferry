@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { access, readFile, rm } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
+import { isBuiltin } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import {
   build as buildConfig,
   type BuildOptions,
+  type Loader,
   type Plugin as EsbuildPlugin,
 } from "esbuild";
 import type { InlineConfig } from "vite";
@@ -957,6 +959,17 @@ function resolvePreCommitHookConfig(
   };
 }
 
+const SKIP_EXTERNAL_RESOLVE_KEY = Symbol("typeferryConfigSkipExternalResolve");
+const IMPORT_META_URL_VAR = "__typeferry_config_import_meta_url__";
+const IMPORT_META_DIRNAME_VAR = "__typeferry_config_import_meta_dirname__";
+const IMPORT_META_FILENAME_VAR = "__typeferry_config_import_meta_filename__";
+const BUNDLED_EXTENSION_PATTERN = /\.(?:json|[cm]?tsx?)$/iu;
+const WINDOWS_ABSOLUTE_PATH_PATTERN = /^[a-zA-Z]:[\\/]/u;
+
+/**
+ * Loads and validates `typeferry.config.ts` from `root` in memory without
+ * writing temporary artifacts into the application workspace.
+ */
 export async function loadApplicationConfig(
   root: string,
 ): Promise<ResolvedApplicationConfig> {
@@ -968,34 +981,48 @@ export async function loadApplicationConfig(
     return resolveApplicationConfig(root, withEnvironmentOverrides({}));
   }
 
-  const compiledPath = path.join(root, `.typeferry-config-${randomUUID()}.mjs`);
+  const buildResult = await buildConfig({
+    entryPoints: [configPath],
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    mainFields: ["main"],
+    write: false,
+    define: {
+      "import.meta.url": IMPORT_META_URL_VAR,
+      "import.meta.dirname": IMPORT_META_DIRNAME_VAR,
+      "import.meta.filename": IMPORT_META_FILENAME_VAR,
+    },
+    plugins: [
+      createRootAliasPlugin(root),
+      createExternalPackagesPlugin(),
+      createImportMetaPlugin(),
+    ],
+  });
 
-  try {
-    await buildConfig({
-      entryPoints: [configPath],
-      outfile: compiledPath,
-      bundle: true,
-      format: "esm",
-      platform: "node",
-      packages: "external",
-      plugins: [createRootAliasPlugin(root)],
-      write: true,
-    });
-
-    const loadedModule = (await import(pathToFileURL(compiledPath).href)) as {
-      default?: unknown;
-    };
-    const loaded: unknown = loadedModule.default ?? loadedModule;
-    const parsed = configSchema.parse(loaded);
-    const resolved = resolveApplicationConfig(
-      root,
-      withEnvironmentOverrides(parsed),
+  const outputFile = buildResult.outputFiles?.[0];
+  if (!outputFile) {
+    throw new Error(
+      `Failed to compile application configuration at ${configPath}: esbuild produced no output`,
     );
-    await validateServerExternalDependencies(resolved);
-    return resolved;
-  } finally {
-    await rm(compiledPath, { force: true });
   }
+
+  // Appending a unique comment busts Node's ESM module cache across repeated
+  // loads of the same configuration file without writing files to disk.
+  const bundledSource = `${outputFile.text}\n// typeferry-config-load:${randomUUID()}\n`;
+  const moduleUrl = `data:text/javascript;base64,${Buffer.from(bundledSource, "utf8").toString("base64")}`;
+
+  const loadedModule = (await import(moduleUrl)) as {
+    default?: unknown;
+  };
+  const loaded: unknown = loadedModule.default ?? loadedModule;
+  const parsed = configSchema.parse(loaded);
+  const resolved = resolveApplicationConfig(
+    root,
+    withEnvironmentOverrides(parsed),
+  );
+  await validateServerExternalDependencies(resolved);
+  return resolved;
 }
 
 function createRootAliasPlugin(root: string): EsbuildPlugin {
@@ -1010,6 +1037,134 @@ function createRootAliasPlugin(root: string): EsbuildPlugin {
       );
     },
   };
+}
+
+/**
+ * Externalizes Node built-ins and installed packages using resolved `file://`
+ * URLs so a `data:` ESM module can import hoisted workspace dependencies.
+ */
+function createExternalPackagesPlugin(): EsbuildPlugin {
+  return {
+    name: "typeferry-config-external-packages",
+    setup(build) {
+      // Keep the filter free of the `/u` flag because esbuild uses Go RE2.
+      build.onResolve({ filter: /^[^./#]/ }, async (args) => {
+        if (
+          args.kind === "entry-point" ||
+          hasSkipExternalResolveFlag(args.pluginData) ||
+          args.path.startsWith("@/") ||
+          path.isAbsolute(args.path) ||
+          WINDOWS_ABSOLUTE_PATH_PATTERN.test(args.path)
+        ) {
+          return undefined;
+        }
+
+        if (isBuiltin(args.path) || args.path.startsWith("file:")) {
+          return { path: args.path, external: true };
+        }
+
+        const resolved = await build.resolve(args.path, {
+          kind: args.kind,
+          resolveDir: args.resolveDir,
+          ...(args.importer ? { importer: args.importer } : {}),
+          pluginData: { [SKIP_EXTERNAL_RESOLVE_KEY]: true },
+        });
+
+        if (resolved.errors.length > 0) {
+          return { errors: resolved.errors, warnings: resolved.warnings };
+        }
+
+        if (resolved.external) {
+          return { path: resolved.path, external: true };
+        }
+
+        if (!resolved.path) {
+          return undefined;
+        }
+
+        // Bundle JSON and TypeScript sources (such as tsconfig path aliases)
+        // inline because Node cannot import them directly via `file://`.
+        if (BUNDLED_EXTENSION_PATTERN.test(resolved.path)) {
+          return { path: resolved.path };
+        }
+
+        const isImport =
+          args.kind === "import-statement" || args.kind === "dynamic-import";
+
+        return {
+          path: isImport ? pathToFileURL(resolved.path).href : resolved.path,
+          external: true,
+        };
+      });
+    },
+  };
+}
+
+/**
+ * Injects per-module `import.meta` file constants so bundled modules preserve
+ * source-file paths even when executed from an in-memory `data:` module.
+ */
+function createImportMetaPlugin(): EsbuildPlugin {
+  return {
+    name: "typeferry-config-import-meta",
+    setup(build) {
+      // Keep the filter free of the `/u` flag because esbuild uses Go RE2.
+      build.onLoad({ filter: /\.[cm]?[jt]sx?$/i, namespace: "file" }, async (args) => {
+        const source = await readFile(args.path, "utf8");
+
+        return {
+          contents: injectImportMetaPrelude(source, args.path),
+          loader: resolveEsbuildLoader(args.path),
+          resolveDir: path.dirname(args.path),
+        };
+      });
+    },
+  };
+}
+
+function injectImportMetaPrelude(source: string, filePath: string): string {
+  const normalizedSource = source.startsWith("\uFEFF") ? source.slice(1) : source;
+  const prelude =
+    `const ${IMPORT_META_URL_VAR} = ${JSON.stringify(pathToFileURL(filePath).href)};` +
+    `const ${IMPORT_META_DIRNAME_VAR} = ${JSON.stringify(path.dirname(filePath))};` +
+    `const ${IMPORT_META_FILENAME_VAR} = ${JSON.stringify(filePath)};`;
+
+  if (!normalizedSource.startsWith("#!")) {
+    return `${prelude}${normalizedSource}`;
+  }
+
+  const newlineIndex = normalizedSource.indexOf("\n");
+  if (newlineIndex === -1) {
+    return `${normalizedSource}\n${prelude}`;
+  }
+
+  return (
+    normalizedSource.slice(0, newlineIndex + 1) +
+    prelude +
+    normalizedSource.slice(newlineIndex + 1)
+  );
+}
+
+function resolveEsbuildLoader(filePath: string): Loader {
+  const extension = path.extname(filePath).toLowerCase();
+
+  if (extension === ".tsx") return "tsx";
+  if (extension === ".jsx") return "jsx";
+  if (extension === ".ts" || extension === ".mts" || extension === ".cts") {
+    return "ts";
+  }
+
+  return "js";
+}
+
+function hasSkipExternalResolveFlag(pluginData: unknown): boolean {
+  if (typeof pluginData !== "object" || pluginData === null) {
+    return false;
+  }
+
+  return Boolean(
+    (pluginData as Record<PropertyKey, unknown>)[SKIP_EXTERNAL_RESOLVE_KEY],
+  );
 }
 
 async function validateServerExternalDependencies(
