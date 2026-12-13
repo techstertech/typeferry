@@ -88,6 +88,14 @@ export type CliArguments =
   | NativeCliArguments
   | { readonly command: 'develop'; readonly serverArguments: readonly string[] }
   | {
+      readonly command: 'migrate'
+      readonly action: 'create'
+      readonly name: string
+      readonly dir?: string
+      readonly importPath?: string
+      readonly symbol?: string
+    }
+  | {
       readonly command: 'lint'
       readonly fix: boolean
       readonly cache: boolean
@@ -146,7 +154,7 @@ const DEFAULT_CLEAN_RELEASES_KEEP = 5
 const POSITIVE_INTEGER_PATTERN = /^[1-9][0-9]*$/u
 
 export const CLI_USAGE =
-  'Usage: typeferry <help|--help|-h|develop [-- server-args...]|build [--target ios]|clean [--cache]|typecheck [--group name]... [--concurrency N] [--files path...]... [--changed [--base ref]] [--staged] [--engine tsc|tsgo] [--no-cache|--incremental] [--fail-fast] [-- tsc-args...]|audit [--skip-node] [--skip-packages] [--max-attempts N]|package-runtime [--source dir] --output dir [--roots-file json] [--root pkg]|smoke client [--dir dir] [--settle-ms ms] [--fatal-heading text]|native <add|sync|open|devices|doctor|run|logs|screenshot|verify-bridge|prepare-release|release|upload|clean-releases> ios [options] [-- xcodebuild-args...]|lint [--fix] [--cache] [-- eslint-args...]|format [--check] [-- prettier-args...]|hooks <install [--force]|uninstall|run <pre-commit|post-commit|pre-push>> [-- hook-args...]|pre-commit [--no-format] [--no-lint] [--no-typecheck]|test [unit|integration|browser] [--watch] [-- vitest-args...]>'
+  'Usage: typeferry <help|--help|-h|develop [-- server-args...]|build [--target ios]|clean [--cache]|typecheck [--group name]... [--concurrency N] [--files path...]... [--changed [--base ref]] [--staged] [--engine tsc|tsgo] [--no-cache|--incremental] [--fail-fast] [-- tsc-args...]|audit [--skip-node] [--skip-packages] [--max-attempts N]|package-runtime [--source dir] --output dir [--roots-file json] [--root pkg]|smoke client [--dir dir] [--settle-ms ms] [--fatal-heading text]|migrate create <name> [--dir dir] [--import-path spec] [--symbol name]|native <add|sync|open|devices|doctor|run|logs|screenshot|verify-bridge|prepare-release|release|upload|clean-releases> ios [options] [-- xcodebuild-args...]|lint [--fix] [--cache] [-- eslint-args...]|format [--check] [-- prettier-args...]|hooks <install [--force]|uninstall|run <pre-commit|post-commit|pre-push>> [-- hook-args...]|pre-commit [--no-format] [--no-lint] [--no-typecheck]|test [unit|integration|browser] [--watch] [-- vitest-args...]>'
 
 export function parseCliArguments(arguments_: readonly string[]): CliArguments {
   const [command, ...rest] = arguments_
@@ -164,6 +172,7 @@ export function parseCliArguments(arguments_: readonly string[]): CliArguments {
   if (command === 'audit') return parseAuditArguments(rest)
   if (command === 'package-runtime') return parsePackageRuntimeArguments(rest)
   if (command === 'smoke') return parseSmokeArguments(rest)
+  if (command === 'migrate') return parseMigrateArguments(rest)
   if (command === 'build') {
     if (rest.length === 2 && rest[0] === '--target' && rest[1] === 'ios') return { command, target: 'ios' }
     if (rest.length > 0) throw new Error(`Unexpected build arguments. ${CLI_USAGE}`)
@@ -897,4 +906,75 @@ function parseNativeReleaseArguments(
     }
   }
   return { command, action, target, keep, dryRun, ...optionalOutputDir }
+}
+
+function parseMigrateArguments(arguments_: readonly string[]): CliArguments {
+  const [action, ...rawOptions] = arguments_
+  if (action !== 'create') {
+    throw new Error(`Unknown migrate action: ${action ?? '(missing)'}. ${CLI_USAGE}`)
+  }
+
+  let name: string | undefined
+  let dir: string | undefined
+  let importPath: string | undefined
+  let symbol: string | undefined
+  const seenOptions = new Set<string>()
+
+  const readOptionValue = (option: string, raw: string | undefined): string => {
+    const value = raw?.trim()
+    if (!value || value.startsWith('--') || value.includes('\0')) {
+      throw new Error(`Expected a value for ${option}. ${CLI_USAGE}`)
+    }
+    return value
+  }
+
+  for (let index = 0; index < rawOptions.length; index += 1) {
+    const token = rawOptions[index]
+    if (token === undefined) continue
+
+    if (!token.startsWith('-')) {
+      const trimmed = token.trim()
+      if (!trimmed || trimmed.includes('\0') || name !== undefined) {
+        throw new Error(`Unexpected migrate argument: ${token}. ${CLI_USAGE}`)
+      }
+      name = trimmed
+      continue
+    }
+
+    if (seenOptions.has(token)) {
+      throw new Error(`Duplicate migrate option: ${token}. ${CLI_USAGE}`)
+    }
+    seenOptions.add(token)
+
+    if (token === '--dir') {
+      dir = readOptionValue(token, rawOptions[index + 1])
+      index += 1
+      continue
+    }
+    if (token === '--import-path') {
+      importPath = readOptionValue(token, rawOptions[index + 1])
+      index += 1
+      continue
+    }
+    if (token === '--symbol') {
+      symbol = readOptionValue(token, rawOptions[index + 1])
+      index += 1
+      continue
+    }
+
+    throw new Error(`Unknown migrate option: ${token}. ${CLI_USAGE}`)
+  }
+
+  if (!name) {
+    throw new Error(`Expected migration name. ${CLI_USAGE}`)
+  }
+
+  return {
+    command: 'migrate',
+    action: 'create',
+    name,
+    ...(dir === undefined ? {} : { dir }),
+    ...(importPath === undefined ? {} : { importPath }),
+    ...(symbol === undefined ? {} : { symbol }),
+  }
 }

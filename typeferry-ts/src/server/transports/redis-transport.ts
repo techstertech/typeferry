@@ -6,6 +6,18 @@ import {
   RedisListeners,
   ServerEvents,
 } from '../../utils'
+import {
+  buildClusterNodePresence,
+  getClusterPresenceNodeKey,
+  getClusterPresenceNodePattern,
+  parseClusterNodePresence,
+  resolveClusterPresenceOptions,
+  type ClusterClientPresence,
+  type ClusterNodePresence,
+  type ClusterPresenceOptions,
+  type ResolvedClusterPresenceOptions,
+} from '../cluster-presence'
+import type { ClientNode } from '../client-node'
 import type { Server } from '../server'
 import {
   createResp2RedisClient,
@@ -38,6 +50,8 @@ export type RedisMessage = {
 export type RedisTransportOptions = Resp2ClientOptions & {
   /** Optional shared secret used to sign and verify cluster Redis envelopes. */
   signingSecret?: string
+  /** Optional Redis-backed cluster presence configuration. */
+  clusterPresence?: boolean | ClusterPresenceOptions
 }
 
 export const RedisKey = {
@@ -207,7 +221,18 @@ export class RedisTransport {
   pub: Resp2RedisClient | undefined
   sub: Resp2RedisClient | undefined
   private readonly signingSecret: string | undefined
+  private readonly presenceConfig: ResolvedClusterPresenceOptions
   private closed = false
+  private heartbeatTimer: ReturnType<typeof setInterval> | undefined
+  private presenceDirty = false
+  private presenceMicrotaskPending = false
+  private presenceFlushPromise: Promise<void> | undefined
+  private readonly clientConnectedAt = new WeakMap<ClientNode, number>()
+  private readonly disconnectedClients = new WeakSet<ClientNode>()
+  private readonly onClientConnection: (node: ClientNode) => void
+  private readonly onClientDisconnection: (node: ClientNode) => void
+  private readonly onClientAuthChange: () => void
+  private readonly onRedisReady: () => void
 
   server: Server
 
@@ -218,18 +243,142 @@ export class RedisTransport {
   constructor(server: Server, opts: RedisTransportOptions | boolean) {
     this.server = server
     if (typeof opts === 'object' && opts !== null) {
-      const { signingSecret, ...clientOpts } = opts
+      const { signingSecret, clusterPresence, ...clientOpts } = opts
       this.signingSecret = signingSecret || undefined
+      this.presenceConfig = resolveClusterPresenceOptions(clusterPresence)
       this.opts = normalizeClientOptions({
         ...RedisTransport.defaultRedisOpts,
         ...clientOpts,
       })
     } else {
       this.signingSecret = undefined
+      this.presenceConfig = resolveClusterPresenceOptions(undefined)
       this.opts = normalizeClientOptions(RedisTransport.defaultRedisOpts)
     }
 
+    this.onClientConnection = (node: ClientNode) => {
+      if (!this.clientConnectedAt.has(node)) {
+        this.clientConnectedAt.set(node, Date.now())
+      }
+      this.disconnectedClients.delete(node)
+      this.schedulePresenceSync()
+    }
+    this.onClientDisconnection = (node: ClientNode) => {
+      this.disconnectedClients.add(node)
+      this.schedulePresenceSync()
+    }
+    this.onClientAuthChange = () => {
+      this.schedulePresenceSync()
+    }
+    this.onRedisReady = () => {
+      this.startPresenceHeartbeat()
+      void this.flushPresence().catch(() => undefined)
+    }
+
+    if (this.presenceConfig.enabled) {
+      for (const node of this.server.allClients.values()) {
+        if (!this.clientConnectedAt.has(node)) {
+          this.clientConnectedAt.set(node, Date.now())
+        }
+      }
+      this.server.on(ServerEvents.CONNECTION, this.onClientConnection)
+      this.server.on(ServerEvents.DISCONNECTION, this.onClientDisconnection)
+      this.server.on(ServerEvents.AUTHENTICATION, this.onClientAuthChange)
+      this.server.on(ServerEvents.LOGOUT, this.onClientAuthChange)
+      this.server.on(ServerEvents.REDIS_CONNECT, this.onRedisReady)
+    }
+
     this.connect().catch(console.error)
+  }
+
+  get isClusterPresenceEnabled(): boolean {
+    return this.presenceConfig.enabled
+  }
+
+  private getLocalConnectedAt(node: ClientNode): number {
+    let connectedAt = this.clientConnectedAt.get(node)
+    if (connectedAt === undefined) {
+      connectedAt = Date.now()
+      this.clientConnectedAt.set(node, connectedAt)
+    }
+    return connectedAt
+  }
+
+  buildLocalPresenceSnapshot(): ClusterNodePresence {
+    return buildClusterNodePresence(this.server, {
+      ...(this.presenceConfig.selectClientMetadata
+        ? { selectClientMetadata: this.presenceConfig.selectClientMetadata }
+        : {}),
+      getConnectedAt: node => this.getLocalConnectedAt(node),
+      isExcluded: node => this.disconnectedClients.has(node),
+    })
+  }
+
+  private startPresenceHeartbeat(): void {
+    if (!this.presenceConfig.enabled || this.closed) return
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer)
+    }
+
+    this.heartbeatTimer = setInterval(() => {
+      this.schedulePresenceSync()
+    }, this.presenceConfig.heartbeatIntervalMs)
+    this.heartbeatTimer.unref()
+  }
+
+  private schedulePresenceSync(): void {
+    if (!this.presenceConfig.enabled || this.closed || !this.pub?.isOpen) {
+      return
+    }
+
+    this.presenceDirty = true
+    if (this.presenceFlushPromise || this.presenceMicrotaskPending) {
+      return
+    }
+
+    this.presenceMicrotaskPending = true
+    queueMicrotask(() => {
+      this.presenceMicrotaskPending = false
+      if (!this.closed) {
+        void this.flushPresence().catch(() => undefined)
+      }
+    })
+  }
+
+  /**
+   * Serializes local presence writes to Redis so rapid connect/auth/close
+   * transitions converge cleanly without overlapping `SET` calls.
+   */
+  async flushPresence(): Promise<void> {
+    if (!this.presenceConfig.enabled || this.closed || !this.pub?.isOpen) {
+      return
+    }
+
+    this.presenceDirty = true
+    if (this.presenceFlushPromise) {
+      await this.presenceFlushPromise
+      return
+    }
+
+    const flushLoop = async (): Promise<void> => {
+      while (this.presenceDirty && !this.closed && this.pub?.isOpen) {
+        this.presenceDirty = false
+        const snapshot = this.buildLocalPresenceSnapshot()
+        const key = getClusterPresenceNodeKey(
+          this.presenceConfig.keyPrefix,
+          this.server.uuid,
+        )
+        await this.pub.set(key, JSON.stringify(snapshot), {
+          PX: this.presenceConfig.nodeTtlMs,
+        })
+      }
+    }
+
+    this.presenceFlushPromise = flushLoop().finally(() => {
+      this.presenceFlushPromise = undefined
+    })
+
+    await this.presenceFlushPromise
   }
 
   private async connect() {
@@ -316,9 +465,35 @@ export class RedisTransport {
 
   async close() {
     this.closed = true
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer)
+      this.heartbeatTimer = undefined
+    }
+    this.presenceDirty = false
+    this.server.off(ServerEvents.CONNECTION, this.onClientConnection)
+    this.server.off(ServerEvents.DISCONNECTION, this.onClientDisconnection)
+    this.server.off(ServerEvents.AUTHENTICATION, this.onClientAuthChange)
+    this.server.off(ServerEvents.LOGOUT, this.onClientAuthChange)
+    this.server.off(ServerEvents.REDIS_CONNECT, this.onRedisReady)
+
+    if (this.presenceFlushPromise) {
+      await Promise.allSettled([this.presenceFlushPromise])
+    }
+
     if (this.pub?.isOpen) {
-      await this.pub.del(`typeferry:clients:${this.server.uuid}`)
-      await this.pub.sRem(`typeferry:servers`, this.server.uuid)
+      const keysToDelete = [`typeferry:clients:${this.server.uuid}`]
+      if (this.presenceConfig.enabled) {
+        keysToDelete.push(
+          getClusterPresenceNodeKey(
+            this.presenceConfig.keyPrefix,
+            this.server.uuid,
+          ),
+        )
+      }
+      await Promise.allSettled([
+        this.pub.del(keysToDelete),
+        this.pub.sRem(`typeferry:servers`, this.server.uuid),
+      ])
     }
 
     await this.pub?.quit()
@@ -328,29 +503,67 @@ export class RedisTransport {
     this.sub = undefined
   }
 
-  public async getStats() {
-    let clientCount = 0
-    let userCount = 0
-    const users = new Set<string>()
-
-    if (!this.pub) {
-      return { clientCount, userCount, users: [] }
+  /**
+   * Flushes local presence and aggregates active node snapshots across Redis.
+   */
+  async listClusterNodes(): Promise<ClusterNodePresence[]> {
+    if (!this.presenceConfig.enabled) {
+      return [this.buildLocalPresenceSnapshot()]
     }
 
-    const servers = await this.pub.sMembers(`typeferry:servers`)
+    if (!this.pub?.isOpen) {
+      return [this.buildLocalPresenceSnapshot()]
+    }
 
-    for (const server of servers) {
-      clientCount += await this.pub.sCard(`typeferry:clients:${server}`)
-      userCount += await this.pub.sCard(`typeferry:users:${server}`)
+    await this.flushPresence()
 
-      const serverUsers = await this.pub.sMembers(`typeferry:users:${server}`)
+    const keys = await this.pub.keys(
+      getClusterPresenceNodePattern(this.presenceConfig.keyPrefix),
+    )
+    if (keys.length === 0) {
+      return []
+    }
 
-      serverUsers.forEach(user => users.add(user))
+    const rawPayloads = await Promise.all(
+      keys.map(async key => (this.pub?.isOpen ? this.pub.get(key) : null)),
+    )
+
+    const nodes: ClusterNodePresence[] = []
+    for (const raw of rawPayloads) {
+      if (typeof raw !== 'string') continue
+      const parsed = parseClusterNodePresence(raw)
+      if (parsed) {
+        nodes.push(parsed)
+      }
+    }
+
+    nodes.sort((left, right) => left.serverId.localeCompare(right.serverId))
+    return nodes
+  }
+
+  /**
+   * Lists connected client snapshots aggregated across all active cluster nodes.
+   */
+  async listClusterClients(): Promise<ClusterClientPresence[]> {
+    const nodes = await this.listClusterNodes()
+    return nodes.flatMap(node => node.clients)
+  }
+
+  public async getStats() {
+    const nodes = await this.listClusterNodes()
+    const users = new Set<string>()
+    let clientCount = 0
+
+    for (const node of nodes) {
+      clientCount += node.clientCount
+      for (const userId of node.userIds) {
+        users.add(userId)
+      }
     }
 
     return {
       clientCount,
-      userCount,
+      userCount: users.size,
       users: Array.from(users),
     }
   }

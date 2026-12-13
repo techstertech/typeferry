@@ -7,6 +7,7 @@ import { runDevelop } from '../application/develop'
 import { runFormat } from '../application/format'
 import { installHooks, runHook, uninstallHooks } from '../application/hooks'
 import { runLint } from '../application/lint'
+import { runMigrateCreate } from '../application/migrate'
 import { runNative } from '../application/native'
 import {
   prepareIosRelease,
@@ -98,6 +99,18 @@ export async function runCli(arguments_: readonly string[]): Promise<void> {
       ...(parsed.fatalHeading !== undefined
         ? { fatalHeading: parsed.fatalHeading }
         : {}),
+    })
+    return
+  }
+
+  if (parsed.command === 'migrate') {
+    await runMigrateCreate(config, {
+      name: parsed.name,
+      ...(parsed.dir !== undefined ? { dir: parsed.dir } : {}),
+      ...(parsed.importPath !== undefined
+        ? { importPath: parsed.importPath }
+        : {}),
+      ...(parsed.symbol !== undefined ? { symbol: parsed.symbol } : {}),
     })
     return
   }

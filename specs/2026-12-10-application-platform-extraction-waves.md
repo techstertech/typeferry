@@ -15,11 +15,11 @@ implementation:
   pull-request:
 ---
 
-# Application Platform Extraction Waves (`v0.31.0`–`v0.37.0`)
+# Application Platform Extraction Waves (`v0.31.0`–`v0.38.0`)
 
 ## Outcome
 
-TypeFerry absorbs generic build, test, server lifecycle, session, native passkey, cluster presence, MongoDB parity, connectivity, and opt-in PWA shell infrastructure across seven backward-compatible minor releases (`v0.31.0` through `v0.37.0`) so full-stack TypeScript applications need zero framework workarounds or duplicated runtime plumbing.
+TypeFerry absorbs generic build, test, server lifecycle, session, native passkey, cluster presence, MongoDB parity, connectivity, and opt-in PWA shell infrastructure across seven backward-compatible minor releases (`v0.31.0` through `v0.38.0`; `v0.36.0`/`v0.36.1` shipped standalone typecheck orchestration and client-safe live-types isolation) so full-stack TypeScript applications need zero framework workarounds or duplicated runtime plumbing.
 
 ## Problem and evidence
 
@@ -67,7 +67,7 @@ Seven self-contained platform extraction waves shipped sequentially as `v0.31.0`
      |
      +------------------------------+-------------------------------+
      v                              v                               v
-  v0.32.0 Wave 2:               v0.33.0 Wave 3:                 v0.36.0 Wave 6:
+  v0.32.0 Wave 2:               v0.33.0 Wave 3:                 v0.37.0 Wave 6:
   Server Lifecycle, @Sensitive, Test Harness, Audit CLI &       Cluster Presence &
   Hono Middleware, server.invoke Runtime Packaging              MongoDB Parity
      |
@@ -76,12 +76,12 @@ Seven self-contained platform extraction waves shipped sequentially as `v0.31.0`
      |
      +------------------------------+
      v                              v
-  v0.35.0 Wave 5:               v0.37.0 Wave 7:
+  v0.35.0 Wave 5:               v0.38.0 Wave 7:
   Native iOS Passkeys, WebAuthn Connectivity & Opt-In PWA
   & Lazy Native Helpers         Offline Shell
 ```
 
-Every wave maps one-to-one with a single signed `typeferry-ts` minor release (`v0.31.0` through `v0.37.0`), verified by the full `just verify-release` gate and packed-tarball consumer checks before tagging.
+Every wave maps one-to-one with a single signed `typeferry-ts` minor release (`v0.31.0` through `v0.38.0`; `v0.36.0`/`v0.36.1` shipped typecheck orchestration and live-types isolation), verified by the full `just verify-release` gate and packed-tarball consumer checks before tagging.
 
 ## Contracts and wave specifications
 
@@ -167,7 +167,7 @@ Every wave maps one-to-one with a single signed `typeferry-ts` minor release (`v
   - Stale or background-cancelled iOS passkey callbacks are fenced and never resolve onto a subsequent ceremony.
 - **Verification methods**: TypeScript unit and Vitest Chromium browser tests with mocked native bridge and `@simplewebauthn/server` fixtures; native macOS XCTest suite validating Swift `TypeFerryPasskeyPolicy` RP ID pinning, base64url limits, and stale-callback fences.
 
-### Wave 6 (`v0.36.0`) — Cluster Presence and MongoDB Parity
+### Wave 6 (`v0.37.0`) — Cluster Presence and MongoDB Parity
 
 - **Dependencies**: Wave 3 (`typeferry/test` MongoDB utilities help validate changes).
 - **Public API, CLI, and runtime contracts**:
@@ -182,7 +182,7 @@ Every wave maps one-to-one with a single signed `typeferry-ts` minor release (`v
   - `synchronizeDocuments` returns identical authoritative state whether loaded cold or via incremental `documentIds` + `lastUpdatedAt` delta sync.
 - **Verification methods**: Redis integration tests across two Server instances for cluster presence and disconnect propagation; MongoDB integration tests (replica-set change streams, migration create + stale lock recovery, incremental sync); unit tests for `createUpdateQuery` and `excludeFields`.
 
-### Wave 7 (`v0.37.0`) — Connectivity State and Opt-In PWA Offline Shell
+### Wave 7 (`v0.38.0`) — Connectivity State and Opt-In PWA Offline Shell
 
 - **Dependencies**: Wave 4 (`useTokenRefresh` / session recovery integration) and Wave 1 (`typeferry config`).
 - **Public API and contracts**:
@@ -226,8 +226,8 @@ Every wave maps one-to-one with a single signed `typeferry-ts` minor release (`v
 - [x] **Wave 3 (`v0.33.0`)**: `typeferry/test` server/HTTP/MongoDB/CDP helpers, `typeferry audit`, `build.server.external` + `node --check` + `package-runtime` + `smoke client`.
 - [x] **Wave 4 (`v0.34.0`)**: `<StrictMode>`-safe `ClientProvider`, always-on `useTokenRefresh`, `SessionAdmission`, `SessionRecovery`, `SessionRestoreHint`, WS header/revocation authenticator, `createNativeAuthRoutes`.
 - [x] **Wave 5 (`v0.35.0`)**: Swift `TypeFerryPasskeyPlugin` + `TypeFerryPasskeyPolicy`, lazy `typeferry/native` & download helpers, unified passkey client hooks, AASA route & store-injected WebAuthn handlers.
-- [ ] **Wave 6 (`v0.36.0`)**: Redis-backed cluster presence on `Server`, `typeferry migrate create` + `MigrationRegistry` + stale-lock option, resilient `startMongoWatch` parity, `synchronizeDocuments` / `createUpdateQuery` / `isObjectIdEqual`.
-- [ ] **Wave 7 (`v0.37.0`)**: `ConnectivityProvider` / `useConnectivity`, opt-in `typeferry/pwa` collector + SW runtime + idle updater, `OfflineAccessProfile` + `OfflineCleanupTombstone` coordinator.
+- [x] **Wave 6 (`v0.37.0`)**: Redis-backed cluster presence on `Server`, `typeferry migrate create` + `MigrationRegistry` + stale-lock option, resilient `startMongoWatch` parity, `synchronizeDocuments` / `createUpdateQuery` / `isObjectIdEqual`.
+- [ ] **Wave 7 (`v0.38.0`)**: `ConnectivityProvider` / `useConnectivity`, opt-in `typeferry/pwa` collector + SW runtime + idle updater, `OfflineAccessProfile` + `OfflineCleanupTombstone` coordinator.
 
 ## Verification results
 
@@ -246,4 +246,7 @@ Every wave maps one-to-one with a single signed `typeferry-ts` minor release (`v
 - **Wave 5 (`v0.35.0`, implementation commit `a14e51b`)**:
   - `just audit-npm-dependencies`: passed with `0` vulnerabilities in both `typeferry-ts` and `template`.
   - `just verify-release`: passed `npm run lint` (`eslint src/`), `npm run typecheck` (`tsc --noEmit`), `205` unit files (`2,332` tests, including macOS Swift `TypeFerryPasskeyPolicy` / `TypeFerryPasskeyRequests`, lazy `typeferry/native`, `usePasskey*` React hooks, AASA route, and `typeferry/auth/server/webauthn`), `19` integration files (`128` tests), `7` Chromium browser files (`29` tests), `npm run build`, `npm run verify:consumer`, and `verify-release-package.mjs` (`832` allowed package files, `603,279` bytes packed).
-- **Waves 6–7**: Pending.
+- **Wave 6 (`v0.37.0`)**:
+  - `just audit-npm-dependencies`: passed with `0` vulnerabilities in both `typeferry-ts` and `template`.
+  - `just verify-release`: passed `npm run lint` (`eslint src/`), `npm run typecheck` (`tsc --noEmit`), `212` unit files (`2,403` tests), `20` integration files (`133` tests, including live Redis multi-server cluster presence and MongoDB replica-set resilient change streams, `MigrationRegistry` stale-lock recovery, and incremental sync), `7` Chromium browser files (`29` tests), `npm run build`, `npm run verify:consumer`, and `verify-release-package.mjs` (`862` allowed package files, `642,819` bytes packed).
+- **Wave 7**: Pending.

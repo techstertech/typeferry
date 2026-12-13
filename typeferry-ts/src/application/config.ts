@@ -201,6 +201,12 @@ export interface ApplicationToolingExtensions {
   readonly afterBuild?: ((context: { readonly target: ApplicationTarget }) => void | Promise<void>) | undefined;
 }
 
+export interface MigrationsConfig {
+  readonly dir?: string | undefined;
+  readonly importPath?: string | undefined;
+  readonly symbol?: string | undefined;
+}
+
 export interface TypeFerryConfig {
   readonly application?: ApplicationIdentity | undefined;
   readonly client?: {
@@ -240,6 +246,7 @@ export interface TypeFerryConfig {
     } | undefined;
   } | undefined;
   readonly typecheck?: TypecheckConfig | undefined;
+  readonly migrations?: MigrationsConfig | undefined;
 }
 
 export interface ResolvedApplicationConfig {
@@ -297,6 +304,11 @@ export interface ResolvedApplicationConfig {
     readonly maxOldSpaceSizeMb?: number;
   };
   readonly hooks: ResolvedHooksConfig;
+  readonly migrations: {
+    readonly dir: string;
+    readonly importPath: string;
+    readonly symbol: string;
+  };
   readonly extensions: ApplicationToolingExtensions;
 }
 
@@ -582,6 +594,21 @@ const configSchema = z
       })
       .optional(),
     hooks: hooksSchema.optional(),
+    migrations: z
+      .object({
+        dir: relativeContainedPathSchema.optional(),
+        importPath: nativeOptionStringSchema.optional(),
+        symbol: z
+          .string()
+          .trim()
+          .regex(
+            /^[A-Za-z_$][A-Za-z0-9_$]*$/u,
+            'Expected a valid TypeScript identifier for migrations.symbol',
+          )
+          .optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -661,6 +688,11 @@ export const DEFAULT_APPLICATION_CONFIG = {
     },
     postCommit: [] as readonly HookCommand[],
     prePush: [] as readonly HookCommand[],
+  },
+  migrations: {
+    dir: "server/migrations",
+    importPath: "@/server/migrator",
+    symbol: "Migrator",
   },
   extensions: {},
 } as const;
@@ -783,6 +815,16 @@ export function resolveApplicationConfig(
         : {}),
     },
     hooks: resolveHooksConfig(config.hooks),
+    migrations: {
+      dir:
+        config.migrations?.dir ?? DEFAULT_APPLICATION_CONFIG.migrations.dir,
+      importPath:
+        config.migrations?.importPath ??
+        DEFAULT_APPLICATION_CONFIG.migrations.importPath,
+      symbol:
+        config.migrations?.symbol ??
+        DEFAULT_APPLICATION_CONFIG.migrations.symbol,
+    },
     extensions: config.extensions ?? {},
   };
 }

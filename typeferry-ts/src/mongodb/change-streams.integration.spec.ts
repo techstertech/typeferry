@@ -1,6 +1,10 @@
 import { ObjectId } from 'mongodb'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import {
+  createResilientChangeStream,
+  watchMongoCollection,
+} from './change-streams'
 import { MongoCollection, MongoWatch } from './decorators'
 import { createTypeFerryMongo, typedMongoCollection } from './index'
 import type { MongoWatchPayload } from './types'
@@ -127,6 +131,186 @@ describe('mongodb change-stream integration', () => {
       })
     } finally {
       await mongo.close()
+    }
+  })
+
+  it('watches collections with excluded dot-notation fields, updatedAt-only suppression, and soft deletes', async () => {
+    if (!(await harness.supportsChangeStreams())) {
+      console.warn(
+        '[TypeFerry MongoDB] Skipping change-stream integration: local MongoDB is not a replica set.',
+      )
+      return
+    }
+
+    const collection = harness.db.collection<{
+      _id?: ObjectId
+      board: string
+      title: string
+      analytics?: { views: number }
+      updatedAt?: Date
+      deletedAt?: Date
+    }>(harness.collectionName('watch_items'))
+    await harness.db.createCollection(collection.collectionName)
+
+    const emitted: Array<{
+      readonly target: string
+      readonly payload: Record<string, unknown>
+    }> = []
+
+    const fakeServer = {
+      addEvent: vi.fn(),
+      emit: vi.fn((_event: string, payload: unknown) => {
+        emitted.push({
+          target: 'server',
+          payload: payload as Record<string, unknown>,
+        })
+        return true
+      }),
+      channel: vi.fn((channel: string) => ({
+        emit: (_event: string, payload: unknown) => {
+          emitted.push({
+            target: channel,
+            payload: payload as Record<string, unknown>,
+          })
+        },
+      })),
+    }
+
+    const watcher = watchMongoCollection<{
+      _id?: ObjectId
+      board: string
+      title: string
+      analytics?: { views: number }
+      updatedAt?: Date
+      deletedAt?: Date
+    }>({
+      collection: collection as never,
+      server: fakeServer as never,
+      event: 'items.changed',
+      getChannel: doc => `board:${doc.board}`,
+      excludeFields: ['analytics'],
+    })
+
+    await new Promise(resolve => setTimeout(resolve, 150))
+
+    try {
+      const { insertedId } = await collection.insertOne({
+        board: 'b-1',
+        title: 'First',
+        analytics: { views: 1 },
+      })
+
+      await waitFor(() => emitted.length === 1)
+      expect(emitted[0]).toMatchObject({
+        target: 'board:b-1',
+        payload: {
+          coll: collection.collectionName,
+          _id: insertedId,
+          deleted: false,
+          doc: {
+            board: 'b-1',
+            title: 'First',
+          },
+        },
+      })
+      expect(
+        (emitted[0]?.payload.doc as Record<string, unknown>).analytics,
+      ).toBeUndefined()
+
+      await collection.updateOne(
+        { _id: insertedId },
+        { $set: { 'analytics.views': 2, updatedAt: new Date() } },
+      )
+      await new Promise(resolve => setTimeout(resolve, 200))
+      expect(emitted).toHaveLength(1)
+
+      await collection.updateOne(
+        { _id: insertedId },
+        { $set: { deletedAt: new Date() } },
+      )
+      await waitFor(() => emitted.length === 2)
+      expect(emitted[1]).toMatchObject({
+        target: 'board:b-1',
+        payload: {
+          _id: insertedId,
+          deleted: true,
+        },
+      })
+
+      await collection.deleteOne({ _id: insertedId })
+      await waitFor(() => emitted.length === 3)
+      expect(emitted[2]).toMatchObject({
+        target: 'server',
+        payload: {
+          _id: insertedId,
+          doc: null,
+          deleted: true,
+        },
+      })
+    } finally {
+      await watcher.close()
+    }
+  })
+
+  it('resumes createResilientChangeStream after unexpected stream closure using resumeAfter', async () => {
+    if (!(await harness.supportsChangeStreams())) {
+      console.warn(
+        '[TypeFerry MongoDB] Skipping change-stream integration: local MongoDB is not a replica set.',
+      )
+      return
+    }
+
+    const collection = harness.db.collection<{ title: string }>(
+      harness.collectionName('resilient_items'),
+    )
+    await harness.db.createCollection(collection.collectionName)
+
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const received: string[] = []
+    let underlyingClose: (() => Promise<void>) | undefined
+    let watchCount = 0
+
+    const wrappedCollection = {
+      collectionName: collection.collectionName,
+      watch: (
+        pipeline?: Record<string, unknown>[],
+        options?: Record<string, unknown>,
+      ) => {
+        watchCount += 1
+        const stream = collection.watch(pipeline, options)
+        if (watchCount === 1) {
+          underlyingClose = () => stream.close()
+        }
+        return stream
+      },
+    }
+
+    const cs = createResilientChangeStream({
+      collection: wrappedCollection,
+      retryIntervalMs: 50,
+    })
+
+    cs.on('change', data => {
+      if ('fullDocument' in data && data.fullDocument?.title) {
+        received.push(String(data.fullDocument.title))
+      }
+    })
+
+    await new Promise(resolve => setTimeout(resolve, 150))
+
+    try {
+      await collection.insertOne({ title: 'one' })
+      await waitFor(() => received.length === 1)
+      expect(received).toEqual(['one'])
+
+      await underlyingClose?.()
+      await collection.insertOne({ title: 'two' })
+
+      await waitFor(() => received.length === 2)
+      expect(received).toEqual(['one', 'two'])
+    } finally {
+      await cs.close()
+      consoleWarn.mockRestore()
     }
   })
 })

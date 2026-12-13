@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import {
+  createMigrationRegistry,
   DEFAULT_MIGRATION_COLLECTION_NAME,
   DEFAULT_MIGRATION_STATE_ID,
   getMongoMigrationState,
@@ -236,5 +237,45 @@ describe('mongodb migrations integration', () => {
         .collection<{ _id: string }>(DEFAULT_MIGRATION_COLLECTION_NAME)
         .countDocuments(),
     ).toBe(0)
+  })
+
+  it('executes registered high-water-mark migrations and recovers stale locks via recoverStaleLockAfterMs', async () => {
+    const registry = createMigrationRegistry({
+      collectionName: 'migrations',
+      stateDocumentId: 'default',
+      trackingMode: 'high-water-mark',
+      lockMode: 'fail-closed',
+    })
+
+    const executed: number[] = []
+    registry.addMigration(2000, 'second step', async () => {
+      executed.push(2000)
+    })
+    registry.addMigration(1000, 'first step', async () => {
+      executed.push(1000)
+    })
+
+    await harness.db
+      .collection<{ _id: string; version: number; isLocked: boolean; lockedAt: Date }>(
+        'migrations',
+      )
+      .insertOne({
+        _id: 'default',
+        version: 1000,
+        isLocked: true,
+        lockedAt: new Date(Date.now() - 12 * 60_000),
+      })
+
+    await expect(
+      registry.run(harness.db, { recoverStaleLockAfterMs: 10 * 60_000 }),
+    ).resolves.toEqual([2000])
+    expect(executed).toEqual([2000])
+
+    const state = await registry.getState(harness.db)
+    expect(state).toMatchObject({
+      _id: 'default',
+      version: 2000,
+      isLocked: false,
+    })
   })
 })

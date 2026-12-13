@@ -288,6 +288,11 @@ with `--fail-fast`), and print a per-project timing summary:
 `typeferry clean` removes `node_modules/.vite`, the managed typecheck cache
 directory (`typecheck.cacheDir`), and `dist/` (`--cache` clears only caches).
 
+`typeferry migrate create <name> [--dir dir] [--import-path spec] [--symbol name]`
+scaffolds a timestamped MongoDB migration file and appends its import to `index.ts`
+using `migrations` defaults configured in `typeferry.config.ts` (default
+`dir: 'server/migrations'`, `importPath: '@/server/migrator'`, `symbol: 'Migrator'`).
+
 To override defaults or enable IDE extension auto-discovery, add thin local
 configuration files that extend the exported presets:
 

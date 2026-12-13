@@ -62,6 +62,7 @@ export interface RunMongoMigrationsOptions {
   readonly lockDurationMs?: number | undefined
   readonly leaseRenewalIntervalMs?: number | undefined
   readonly recoverLocksBefore?: Date | undefined
+  readonly recoverStaleLockAfterMs?: number | undefined
   readonly recoverLocksWithoutTimestamp?: boolean | undefined
   readonly onMigrationStart?: ((migration: MongoMigration) => void) | undefined
   readonly onMigrationComplete?:
@@ -351,7 +352,6 @@ export async function runMongoMigrations(
   const lockMode = options?.lockMode ?? 'lease'
   const lockDurationMs =
     options?.lockDurationMs ?? DEFAULT_MIGRATION_LOCK_DURATION_MS
-  const recoverLocksBefore = options?.recoverLocksBefore
   const recoverLocksWithoutTimestamp =
     options?.recoverLocksWithoutTimestamp ?? false
 
@@ -374,12 +374,38 @@ export async function runMongoMigrations(
   }
 
   if (
-    recoverLocksBefore !== undefined &&
-    (!(recoverLocksBefore instanceof Date) ||
-      Number.isNaN(recoverLocksBefore.getTime()))
+    options?.recoverLocksBefore !== undefined &&
+    (!(options.recoverLocksBefore instanceof Date) ||
+      Number.isNaN(options.recoverLocksBefore.getTime()))
   ) {
     throw new Error('Migration recoverLocksBefore must be a valid Date.')
   }
+
+  if (options?.recoverStaleLockAfterMs !== undefined) {
+    if (
+      !Number.isSafeInteger(options.recoverStaleLockAfterMs) ||
+      options.recoverStaleLockAfterMs <= 0
+    ) {
+      throw new Error(
+        'Migration recoverStaleLockAfterMs must be a positive integer.',
+      )
+    }
+  }
+
+  if (
+    options?.recoverLocksBefore !== undefined &&
+    options?.recoverStaleLockAfterMs !== undefined
+  ) {
+    throw new Error(
+      'Cannot specify both recoverLocksBefore and recoverStaleLockAfterMs.',
+    )
+  }
+
+  const recoverLocksBefore =
+    options?.recoverLocksBefore ??
+    (options?.recoverStaleLockAfterMs !== undefined
+      ? new Date(Date.now() - options.recoverStaleLockAfterMs)
+      : undefined)
 
   const effectiveRenewalIntervalMs =
     lockMode === 'lease'
@@ -459,4 +485,121 @@ export async function runMongoMigrations(
   stopHeartbeat()
   await releaseMigrationLock(collection, stateDocumentId, owner)
   return newlyApplied
+}
+
+export type MongoMigrationHandler = (database: Db) => Promise<void> | void
+
+export interface RegisteredMongoMigration {
+  readonly version: number
+  readonly name: string
+  readonly up: MongoMigrationHandler
+}
+
+export interface MigrationRegistry {
+  readonly migrationList: ReadonlyMap<number, RegisteredMongoMigration>
+  addMigration(version: number, name: string, up: MongoMigrationHandler): void
+  getMigrations(): readonly MongoMigration[]
+  reset(): void
+  run(
+    database: Db,
+    options?: RunMongoMigrationsOptions,
+  ): Promise<readonly number[]>
+  getState(
+    database: Db,
+    options?: GetMongoMigrationStateOptions,
+  ): Promise<MongoMigrationState | null>
+}
+
+/**
+ * Creates a declarative registry for timestamped MongoDB migrations backed by
+ * {@link runMongoMigrations}.
+ */
+export function createMigrationRegistry(
+  defaultOptions?:
+    | RunMongoMigrationsOptions
+    | (() => RunMongoMigrationsOptions),
+): MigrationRegistry {
+  const entries = new Map<number, RegisteredMongoMigration>()
+
+  const resolveDefaults = (): RunMongoMigrationsOptions =>
+    typeof defaultOptions === 'function'
+      ? defaultOptions()
+      : (defaultOptions ?? {})
+
+  return {
+    migrationList: entries,
+
+    addMigration(
+      version: number,
+      name: string,
+      up: MongoMigrationHandler,
+    ): void {
+      if (!Number.isSafeInteger(version) || version <= 0) {
+        throw new Error('Migration version must be a positive safe integer.')
+      }
+
+      const trimmedName = name.trim()
+      if (trimmedName.length === 0) {
+        throw new Error('Migration name must not be empty.')
+      }
+
+      if (typeof up !== 'function') {
+        throw new Error('Migration handler must be a function.')
+      }
+
+      entries.set(version, {
+        version,
+        name: trimmedName,
+        up,
+      })
+    },
+
+    getMigrations(): readonly MongoMigration[] {
+      return Array.from(entries.values())
+        .sort((left, right) => left.version - right.version)
+        .map(entry => ({
+          version: entry.version,
+          name: entry.name,
+          up: async (database: Db) => {
+            await entry.up(database)
+          },
+        }))
+    },
+
+    reset(): void {
+      entries.clear()
+    },
+
+    async run(
+      database: Db,
+      options?: RunMongoMigrationsOptions,
+    ): Promise<readonly number[]> {
+      const mergedOptions: RunMongoMigrationsOptions = {
+        ...resolveDefaults(),
+        ...options,
+      }
+
+      return await runMongoMigrations(
+        database,
+        this.getMigrations(),
+        mergedOptions,
+      )
+    },
+
+    async getState(
+      database: Db,
+      options?: GetMongoMigrationStateOptions,
+    ): Promise<MongoMigrationState | null> {
+      const defaults = resolveDefaults()
+      return await getMongoMigrationState(database, {
+        ...(defaults.collectionName !== undefined
+          ? { collectionName: defaults.collectionName }
+          : {}),
+        ...(defaults.stateDocumentId !== undefined
+          ? { stateDocumentId: defaults.stateDocumentId }
+          : {}),
+        ...options,
+      })
+    },
+  }
 }

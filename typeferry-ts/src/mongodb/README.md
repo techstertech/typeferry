@@ -354,5 +354,13 @@ default, `runMongoMigrations` tracks applied versions in `migration-state`
 (`trackingMode: 'applied-versions'`) and holds an expiring lease
 (`lockMode: 'lease'`) renewed automatically by a heartbeat (`leaseRenewalIntervalMs`).
 Set `trackingMode: 'high-water-mark'` and `lockMode: 'fail-closed'` (with optional
-`recoverLocksBefore` and `recoverLocksWithoutTimestamp` for explicit local recovery)
-when migrating existing single-version schemas safely.
+`recoverLocksBefore`, `recoverStaleLockAfterMs`, and `recoverLocksWithoutTimestamp`
+for explicit local recovery) when migrating existing single-version schemas safely.
+
+Declarative modules can also register ordered migrations onto a shared `MigrationRegistry` (`createMigrationRegistry`), scaffold new files with `typeferry migrate create <name>`, and maintain static barrel imports cleanly.
+
+## Resilient Change Streams, Incremental Sync, and Helpers
+
+- **`createResilientChangeStream` & `watchMongoCollection`**: Wrap native `Collection` or structural ODM `Model` change streams with `resumeAfter` token persistence across reconnects, dot-notation `excludeFields` filtering, `updatedAt`-only noise suppression, soft-delete (`SOFT_DELETE_CHANGE_STREAM_FILTER`) handling, and multi-channel `getChannel` routing.
+- **`synchronizeDocuments`**: Diff client-held document IDs against authoritative IDs and fetch only additions (`_id: { $in: ... }`) plus `updatedAt > lastUpdatedAt` changes (`SyncResult<T>` is also exported type-only from `typeferry/client` for browser callers without pulling MongoDB driver types into client bundles).
+- **`createUpdateQuery` & ObjectId helpers**: Split nullish/empty-string field removals into `$unset` vs `$set` via `createUpdateQuery`, and compare mixed `ObjectId`/string identifiers safely via `isObjectIdEqual` and `isObjectIdInArray`.

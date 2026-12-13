@@ -1,5 +1,6 @@
 export * from './typeferry-async-local-storage'
 export * from './client-node'
+export * from './cluster-presence'
 export * from './default-methods'
 export * from './event'
 export * from './http-middleware'

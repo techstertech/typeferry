@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import {
   assertMongoMigrationList,
+  createMigrationRegistry,
   DEFAULT_MIGRATION_COLLECTION_NAME,
   DEFAULT_MIGRATION_STATE_ID,
   getMongoMigrationState,
@@ -483,5 +484,74 @@ describe('runMongoMigrations', () => {
     await expect(runMongoMigrations(db, [migration(1)])).rejects.toThrow(
       'disconnect during release',
     )
+  })
+
+  it('validates recoverStaleLockAfterMs and rejects simultaneous recoverLocksBefore', async () => {
+    const { db } = createFakeDb()
+
+    await expect(
+      runMongoMigrations(db, [migration(1)], { recoverStaleLockAfterMs: 0 }),
+    ).rejects.toThrow('Migration recoverStaleLockAfterMs must be a positive integer.')
+
+    await expect(
+      runMongoMigrations(db, [migration(1)], {
+        recoverLocksBefore: new Date(),
+        recoverStaleLockAfterMs: 60_000,
+      }),
+    ).rejects.toThrow(
+      'Cannot specify both recoverLocksBefore and recoverStaleLockAfterMs.',
+    )
+
+    const stale = createFakeDb({
+      _id: 'default',
+      version: 0,
+      isLocked: true,
+      lockedAt: new Date(Date.now() - 120_000),
+    })
+
+    expect(
+      await runMongoMigrations(stale.db, [migration(1)], {
+        stateDocumentId: 'default',
+        trackingMode: 'high-water-mark',
+        lockMode: 'fail-closed',
+        recoverStaleLockAfterMs: 60_000,
+      }),
+    ).toEqual([1])
+  })
+
+  it('registers, sorts, overwrites, resets, and executes migrations via createMigrationRegistry', async () => {
+    const order: number[] = []
+    const registry = createMigrationRegistry({
+      collectionName: 'migrations',
+      stateDocumentId: 'default',
+      trackingMode: 'high-water-mark',
+      lockMode: 'fail-closed',
+    })
+
+    registry.addMigration(3000, 'third', () => {
+      order.push(3000)
+    })
+    registry.addMigration(1000, 'first', async () => {
+      order.push(1000)
+    })
+    registry.addMigration(1000, 'first-replaced', async () => {
+      order.push(1001)
+    })
+
+    expect(registry.migrationList.size).toBe(2)
+    expect(registry.getMigrations().map(entry => [entry.version, entry.name])).toEqual([
+      [1000, 'first-replaced'],
+      [3000, 'third'],
+    ])
+
+    const { db } = createFakeDb()
+    await expect(registry.run(db)).resolves.toEqual([1000, 3000])
+    expect(order).toEqual([1001, 3000])
+
+    const state = await registry.getState(db)
+    expect(state).toMatchObject({ _id: 'default', version: 3000, isLocked: false })
+
+    registry.reset()
+    expect(registry.migrationList.size).toBe(0)
   })
 })

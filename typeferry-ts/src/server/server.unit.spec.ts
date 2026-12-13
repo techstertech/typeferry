@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { Methods, NO_CHANNEL, ServerEvents } from '../utils'
-import type { ClientNode } from './client-node'
+import { ClientNode } from './client-node'
 import { Server } from './server'
 
 // ---------------------------------------------------------------------------
@@ -42,6 +42,7 @@ vi.mock('./transports', () => {
       this.close = mockWsClose
     }),
     RedisTransport: vi.fn().mockImplementation(function (this: any) {
+      this.isClusterPresenceEnabled = false
       this.close = vi.fn().mockResolvedValue(undefined)
     }),
     HttpTransportEvents: {
@@ -583,4 +584,77 @@ describe('Server', () => {
     })
   })
 
+  describe('cluster presence', () => {
+    it('falls back to local clients when Redis is not configured', async () => {
+      const s = createServer({
+        clusterPresence: {
+          selectClientMetadata: (node: ClientNode) => ({
+            role: node.context?.role,
+          }),
+        },
+      })
+
+      const client = new ClientNode(s)
+      client.setId('local-client-1')
+      client.setTrackingProperties({
+        headers: { 'user-agent': 'Browser/1.0' },
+        ip: '127.0.0.1',
+      })
+      client.authenticated = true
+      client.setContext({
+        user: { _id: 'user-local-1' },
+        role: 'admin',
+      })
+      s.addClient(client)
+
+      const nodes = await s.listClusterNodes()
+      expect(nodes).toHaveLength(1)
+      expect(nodes[0]).toMatchObject({
+        serverId: s.uuid,
+        clientCount: 1,
+        userIds: ['user-local-1'],
+      })
+
+      const clients = await s.listClusterClients()
+      expect(clients).toEqual([
+        expect.objectContaining({
+          id: 'local-client-1',
+          serverId: s.uuid,
+          userId: 'user-local-1',
+          remoteAddress: '127.0.0.1',
+          userAgent: 'Browser/1.0',
+          metadata: { role: 'admin' },
+        }),
+      ])
+    })
+
+    it('delegates cluster presence queries to RedisTransport when enabled', async () => {
+      const s = createServer({ redis: true })
+      const fakeClients = [
+        {
+          id: 'remote-1',
+          serverId: 'server-2',
+          userId: 'user-99',
+          connectedAt: 1000,
+        },
+      ]
+      const transport = s.redisTransport as unknown as {
+        isClusterPresenceEnabled: boolean
+        listClusterNodes: ReturnType<typeof vi.fn>
+      }
+      transport.isClusterPresenceEnabled = true
+      transport.listClusterNodes = vi.fn().mockResolvedValue([
+        {
+          serverId: 'server-2',
+          updatedAt: 1000,
+          clientCount: 1,
+          userIds: ['user-99'],
+          clients: fakeClients,
+        },
+      ])
+
+      expect(await s.listClusterClients()).toEqual(fakeClients)
+      expect(transport.listClusterNodes).toHaveBeenCalledOnce()
+    })
+  })
 })

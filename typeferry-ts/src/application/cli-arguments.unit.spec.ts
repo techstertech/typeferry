@@ -518,7 +518,40 @@ describe('native release CLI arguments', () => {
     ['smoke'],
     ['smoke', 'server'],
     ['smoke', 'client', '--settle-ms', '-1'],
-  ])('rejects malformed Wave 3 CLI arguments: %j', (...arguments_) => {
+    ['migrate'],
+    ['migrate', 'drop'],
+    ['migrate', 'create'],
+    ['migrate', 'create', 'add-index', '--dir'],
+    ['migrate', 'create', 'add-index', '--unknown'],
+  ])('rejects malformed Wave 3 and Wave 6 CLI arguments: %j', (...arguments_) => {
     expect(() => parseCliArguments(arguments_)).toThrow()
+  })
+
+  it('parses migrate create command and optional flags', () => {
+    expect(parseCliArguments(['migrate', 'create', 'add indexes'])).toEqual({
+      command: 'migrate',
+      action: 'create',
+      name: 'add indexes',
+    })
+    expect(
+      parseCliArguments([
+        'migrate',
+        'create',
+        'add-index',
+        '--dir',
+        'server/migrations',
+        '--import-path',
+        '@/server/migrator',
+        '--symbol',
+        'Migrator',
+      ]),
+    ).toEqual({
+      command: 'migrate',
+      action: 'create',
+      name: 'add-index',
+      dir: 'server/migrations',
+      importPath: '@/server/migrator',
+      symbol: 'Migrator',
+    })
   })
 })

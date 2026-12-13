@@ -16,6 +16,14 @@ import {
   ServerEvents,
   waitForAll,
 } from '../utils'
+import {
+  buildClusterNodePresence,
+  resolveClusterPresenceOptions,
+  type ClusterClientPresence,
+  type ClusterNodePresence,
+  type ClusterPresenceOptions,
+  type ResolvedClusterPresenceOptions,
+} from './cluster-presence'
 import { ClientNode } from './client-node'
 import type { ClientNodeContext } from './client-node'
 import { createMethodProxy } from './create-method-proxy'
@@ -145,6 +153,11 @@ export type ServerOptions = {
   debug?: boolean
   ws?: WebSocketTransportOptions & Record<string, unknown>
   redis?: RedisTransportOptions | boolean
+  /**
+   * Controls Redis-backed cluster node and client presence tracking.
+   * Defaults to enabled whenever `redis` is configured.
+   */
+  clusterPresence?: boolean | ClusterPresenceOptions
   /** Timeout applied to HTTP auth callbacks before failing closed (ms). */
   authTimeoutMs?: number
   /**
@@ -238,6 +251,7 @@ export class Server<
   private shutdownPromise?: Promise<void>
   private listening = false
   private redisConnected = false
+  private readonly clusterPresenceConfig: ResolvedClusterPresenceOptions
   private readonly shutdownHooks: ShutdownHook[] = []
   private cleanupSignalHandlers?: (() => void) | undefined
 
@@ -268,6 +282,7 @@ export class Server<
     allowOriginless = false,
     ws,
     redis,
+    clusterPresence,
     requestListener,
     globalInstance = true,
     allowedContextKeys = [],
@@ -301,6 +316,12 @@ export class Server<
     this.rateLimit = rateLimit
     this.maxRequestBodySize = maxRequestBodySize
     this.allowedContextKeys = allowedContextKeys
+    this.clusterPresenceConfig = resolveClusterPresenceOptions(
+      clusterPresence ??
+        (typeof redis === 'object' && redis !== null
+          ? redis.clusterPresence
+          : undefined),
+    )
 
     if (slowMethodThresholdMs !== undefined) {
       if (!Number.isFinite(slowMethodThresholdMs) || slowMethodThresholdMs < 0) {
@@ -343,7 +364,20 @@ export class Server<
       healthPath,
     )
     this.webSocketTransport = new WebSocketTransport(this, origins, ws)
-    this.redisTransport = redis ? new RedisTransport(this, redis) : null
+    if (redis) {
+      const redisOptions: RedisTransportOptions | boolean =
+        typeof redis === 'object' && redis !== null
+          ? {
+              ...redis,
+              ...(clusterPresence !== undefined ? { clusterPresence } : {}),
+            }
+          : clusterPresence !== undefined
+            ? { clusterPresence }
+            : true
+      this.redisTransport = new RedisTransport(this, redisOptions)
+    } else {
+      this.redisTransport = null
+    }
 
     this.addEvent(TypeFerryEvents.METHOD_REFRESH)
     this.channels.set(NO_CHANNEL, this)
@@ -803,6 +837,40 @@ export class Server<
     const channel = new ServerChannel(name)
     channel.setServer(this)
     return channel
+  }
+
+  /**
+   * Lists per-server presence snapshots across the active Redis cluster, or
+   * falls back to the local server snapshot when Redis is not configured.
+   */
+  async listClusterNodes(): Promise<ClusterNodePresence[]> {
+    if (
+      this.redisTransport &&
+      this.redisTransport.isClusterPresenceEnabled &&
+      typeof this.redisTransport.listClusterNodes === 'function'
+    ) {
+      return await this.redisTransport.listClusterNodes()
+    }
+
+    return [
+      buildClusterNodePresence(this, {
+        ...(this.clusterPresenceConfig.selectClientMetadata
+          ? {
+              selectClientMetadata:
+                this.clusterPresenceConfig.selectClientMetadata,
+            }
+          : {}),
+      }),
+    ]
+  }
+
+  /**
+   * Lists connected client presence records across the active Redis cluster,
+   * or falls back to local clients when Redis is not configured.
+   */
+  async listClusterClients(): Promise<ClusterClientPresence[]> {
+    const nodes = await this.listClusterNodes()
+    return nodes.flatMap((node) => node.clients)
   }
 }
 
