@@ -7,10 +7,17 @@ TypeFerry implementations:
 - `typeferry-py/` (Python server)
 - `typeferry-go/` (Go server)
 
-`PROTOCOL.md` is the wire authority. Specs under `docs/conformance/specs/` are
+[PROTOCOL.md](../../PROTOCOL.md) is the wire authority. [Specs](specs/) are
 schema-validated executable examples of that contract. If a spec and the
 protocol disagree, stop and reconcile the discrepancy before changing an
 implementation. Never special-case a spec `id` or filename.
+
+## Read one example
+
+Open the [HTTP addition scenario](specs/protocol/http/010-happy-path.ir.json).
+The `setup` block registers an `add` method. The first step sends 2 and 3 to
+`POST /__h`. Compare `expectDecoded` with the [HTTP response envelope](../../PROTOCOL.md#212-success-response-envelope).
+The result is 5 and the response carries the same request ID, `call-1`.
 
 ## Layout
 
@@ -47,6 +54,8 @@ docs/conformance/
      ordering, Redis / Valkey URL normalization and envelope encoding/parsing/HMAC
      signing, length-prefixed UTF-8 room names, refresh-token cookies, and
      User-Agent device parsing.
+   - TypeScript-only tables in [unit-ts/](specs/unit-ts/) run through
+     `typeferry-ts/src/test/conformance/ir-tier2-tables.unit.spec.ts`.
 
 2. **`protocol-scenario` (`docs/conformance/specs/protocol/**/*.ir.json`)**
    - Executed over real loopback HTTP and WebSocket sockets by one shared
@@ -67,7 +76,7 @@ docs/conformance/
 - Every `.ir.json` file MUST declare `schemaVersion: 1`, `kind`, globally
   unique dotted `id`, `title`, non-empty `protocolRefs`, and explicit
   `requires` capability tags.
-- Bounded procedural helpers (`$repeat` up to `2,097,152` bytes and `$sequence`
+- Bounded procedural helpers (`$repeat` up to `2,097,152` repetitions and `$sequence`
   up to `2,048` items) keep specs compact without introducing loops or
   arbitrary control flow.
 - Expectation matchers support `$eq`, `$ne`, `$regex`, `$exists`, `$contains`,
@@ -93,7 +102,13 @@ Control-plane entrypoints live strictly outside shipped runtime packages
 
 ## Running conformance checks
 
-From the repository root:
+For a fast schema and unit-table check, run from `typeferry-ts/`:
+
+```sh
+npm run test:unit -- src/test/conformance/ir-schema.unit.spec.ts src/test/conformance/ir-unit-tables.unit.spec.ts src/test/conformance/ir-tier2-tables.unit.spec.ts
+```
+
+For all three implementations, including wire scenarios, run from the repository root:
 
 ```sh
 just verify-shared-fixtures

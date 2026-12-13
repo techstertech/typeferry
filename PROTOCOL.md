@@ -1,14 +1,19 @@
 # TypeFerry Wire Protocol Specification
 
-**Version:** 2 (clean-break TypeFerry rename of the protocol previously
-implemented by the TypeScript package)
+**Version 2 · Normative**
 
-**Status:** Normative. Any alternate implementation
-(`typeferry-py`, `typeferry-go`, …) MUST match this specification
-to be considered protocol-conformant. Feature-parity implementations
-MUST additionally match the authoring surface documented in
-`docs/plans/2026-04-20-python-server-port-and-monorepo.md`.
+Use this specification to implement a compatible server or client. For an
+application, start with the [getting started guide](docs/getting-started.md).
 
+- **Follow one call.** Compare the [HTTP request and response](#21-http-transport)
+  with the [executable addition example](docs/conformance/specs/protocol/http/010-happy-path.ir.json).
+- **Add real-time updates.** Read the [WebSocket lifecycle](#22-websocket-transport),
+  [message envelopes](#5-websocket-message-envelopes), and [events](#10-events-channels-and-rooms).
+- **Check compatibility.** Start with [conformance terms](#1-scope-and-conformance-terms)
+  and run the [shared examples](docs/conformance/README.md). Feature parity
+  also requires the [authoring surface](#11-authoring-surface-feature-parity-only).
+
+Source paths beginning with `src/` are relative to [typeferry-ts/](typeferry-ts/).
 This document defines the wire contract. Source references explain the
 implementation but do not override normative requirements. When an
 implementation disagrees, correct the implementation and its regression tests.
@@ -71,13 +76,10 @@ event propagation).
 | CORS failure status     | `403`                                   |
 | Oversized body status   | `413` (when a configured transport limit is exceeded) |
 
-**Content-Type variance:** The Express transport calls
-`res.send(string)`, which defaults to
-`text/html; charset=utf-8`. The Bun/Hono transport calls `c.text(string)`,
-which emits `text/plain; charset=UTF-8`. Both serve identical EJSON-text
-bodies; the JS client decodes on body content, not Content-Type. An
-alternate implementation MAY choose either header value but MUST serve
-EJSON-text.
+**Content-Type variance:** The Node.js Hono transport uses `c.text(string)`
+for RPC envelopes. The client decodes the response body regardless of the
+header. An alternate implementation MAY use `text/plain; charset=UTF-8` or
+`text/html; charset=utf-8` but MUST serve EJSON-text.
 
 An omitted origin allowlist permits all origins. A configured allowlist uses
 exact matches; an explicitly empty list permits no named origins. Configured
@@ -97,8 +99,7 @@ Oversized requests receive HTTP 413 and retain admitted rate-limit headers.
 Transport body-size defaults may differ; this option does not change the
 TypeScript global or route-specific limits.
 
-Sources: `src/server/transports/http-transport.ts:47-48,68`,
-`src/server/transports/bun-hono-transport.ts:87,90,262,279`.
+Source: `src/server/transports/node-hono-transport.ts`.
 
 #### 2.1.1 Request envelope
 
@@ -106,21 +107,21 @@ The request body, after EJSON decode, MUST be an object of the shape:
 
 ```ts
 {
-  context: unknown,        // opaque context forwarded to the auth function
+  context: unknown,        // filtered by allowedContextKeys before auth (§8.1)
   payload?: {
-    method: string,        // method name; colon-scoped (e.g. "users.list")
+    method: string,        // opaque method name (e.g. "users.list")
     params?: unknown,      // method parameters
-    uuid?: string,         // correlation id; echoed in success/error response
+    uuid?: string,         // correlation id; errors may omit it
     void?: boolean,        // if true, server MUST NOT send an error response
   },
 }
 ```
 
-Source: `src/server/transports/http-transport.ts:32-35,201-217`.
+Source: `src/server/transports/node-hono-transport.ts`.
 
 If `payload` is missing, the server MUST reply with an error envelope
 whose `message` is the string `Invalid Request`
-(`src/server/transports/http-transport.ts:208`, `src/utils/errors.ts:27`).
+(`src/server/transports/node-hono-transport.ts`, `src/utils/errors.ts`).
 
 #### 2.1.2 Success response envelope
 
@@ -133,8 +134,8 @@ whose `message` is the string `Invalid Request`
 }
 ```
 
-Source: `src/server/transports/http-transport.ts:233-240`,
-`src/utils/presentation.ts:5-11`.
+Source: `src/server/transports/node-hono-transport.ts`,
+`src/utils/presentation.ts`.
 
 #### 2.1.3 Error response envelope
 
@@ -144,18 +145,18 @@ Source: `src/server/transports/http-transport.ts:233-240`,
   message: string,         // see section 9 (Error codes)
   uuid?: string,           // echoed from request when available
   errors?: string[],       // present only for SchemaValidationError
-  method?: string,         // present for METHOD_NOT_FOUND errors
+  method?: string,         // e.g. Method Not Found or Method Forbidden
 }
 ```
 
-Sources: `src/server/transports/http-transport.ts:108-111,150-154,215-217`,
-`src/server/method.ts:170-182`, `src/utils/errors.ts:8-16`.
+Sources: `src/server/transports/node-hono-transport.ts`,
+`src/server/method.ts`, `src/utils/errors.ts`.
 
 If the request had `payload.void === true`, the server MUST suppress
-error responses entirely (empty body, status 200 on `bun-hono-transport`
-at line 296; no body on Express transport). **Successful void responses
-DO still carry the result envelope** — full request-silence is a
-WebSocket-only guarantee via `rpc:void` frames (section 5.1.2).
+RPC error envelopes. The Node.js transport returns HTTP 200 with an empty
+body in this case. [Successful void calls](docs/conformance/specs/protocol/http/060-void-success-still-returns-body.ir.json)
+still return the result envelope. Only WebSocket `rpc:void` frames suppress
+both success and error replies (section 5.1.2).
 
 #### 2.1.4 Headers
 
@@ -168,18 +169,17 @@ Request headers the server MUST recognize:
 | `origin`         | CORS validation                                            |
 
 Constants: `CLIENT_ID_HEADER_KEY = 'x-client-id'`,
-`TOKEN_HEADER_KEY = 'x-api-key'` (`src/utils/constants.ts:68-69`).
+`TOKEN_HEADER_KEY = 'x-api-key'` (`src/utils/constants.ts`).
 
 Token extraction strips a leading `Bearer ` prefix
-(`src/server/transports/http-transport.ts:94`,
-`src/server/transports/bun-hono-transport.ts:232`). The literal string
+(`src/server/transports/node-hono-transport.ts`). The literal string
 `"undefined"` is treated as no token.
 
 Response headers:
 
 - `Set-Cookie` — emitted when auth sets a refresh-token cookie. The
   Hono transport queues pending cookies via an append-mode header
-  write (`bun-hono-transport.ts:271-277`).
+  write (`node-hono-transport.ts`).
 
 #### 2.1.5 Rate limiting
 
@@ -194,8 +194,7 @@ authoritative identity. Trusted proxy rewriting and proxy-specific quota policy
 belong to the host. Without host handling, clients behind one proxy share its
 peer quota.
 
-Sources: `src/server/transports/http-transport.ts:50-57`,
-`src/server/transports/bun-hono-transport.ts:82-88`.
+Source: `src/server/transports/node-hono-transport.ts`.
 
 When enabled, the limiter MUST attach `RateLimit-Limit`, `RateLimit-Remaining`,
 and `RateLimit-Reset` to each response after rate admission, including RPC
@@ -213,7 +212,7 @@ Source: `typeferry-ts/src/server/transports/hono-rate-limit.ts`.
 | Property       | Value                                           |
 |----------------|-------------------------------------------------|
 | Path           | `/typeferry-ws`                                   |
-| Constant       | `TYPEFERRY_WS_PATH` in `src/utils/constants.ts:64` |
+| Constant       | `TYPEFERRY_WS_PATH` in `src/utils/constants.ts` |
 | Frame type     | Text (UTF-8)                                    |
 | Frame encoding | EJSON-text via `Presentation.encode/decode`     |
 
@@ -222,10 +221,10 @@ Source: `typeferry-ts/src/server/transports/hono-rate-limit.ts`.
 | Param  | Type   | Required | Constraint                                    |
 |--------|--------|----------|-----------------------------------------------|
 | `uuid` | string | no       | 1–64 ASCII chars from `[a-zA-Z0-9-]`; valid unused values remain unchanged; missing, invalid, or actively colliding values on unauthenticated handshakes receive a fresh random UUID |
-| `token`| string | no       | auth bearer token; omission means unauthenticated (servers MAY opt out via `allowQueryToken: false` / `DisableQueryToken`) |
+| `token`| string | no       | auth bearer token; without a handshake authenticator, omission means unauthenticated (see §2.2.2) |
 | `meta` | string | no       | JSON-encoded object; MUST NOT exceed 10 000 bytes; invalid or oversize values MUST be normalized to `{}` |
 
-Sources: `src/server/transports/ws-shared.ts:17-20,204-240`.
+Source: `src/server/transports/ws-shared.ts`.
 
 Deployments SHOULD configure explicit `origins` in production; when omitted,
 implementations permit all origins and SHOULD emit a startup warning in
@@ -247,10 +246,9 @@ objects remain literal objects.
 
 1. Client opens WebSocket to `/typeferry-ws?uuid=...&token=...&meta=...`.
 2. If the server enforces CORS, the Origin MUST be validated.
-3. Upgrade completes. The server calls `handleOpen`
-   (`src/server/transports/bun-ws-transport.ts:140`).
-4. Server runs `authenticateNode`
-   (`src/server/transports/ws-shared.ts:164-197`):
+3. The server completes the upgrade (`src/server/transports/websocket-transport.ts`).
+4. With default query-token authentication, the server runs `authenticateNode`
+   (`src/server/transports/ws-shared.ts`):
    - If auth is disabled **or** no `token` query param is provided,
      the server MUST emit `{ t: "auth", authenticated: false }`
      immediately and MUST NOT call the auth function.
@@ -262,7 +260,7 @@ objects remain literal objects.
      emit `{ t: "auth", authenticated: false }`.
 5. Server MUST start a ping loop at **25 000 ms** (`PING_INTERVAL_MS`)
    interval. Each tick sends the pre-encoded payload
-   `{ t: "ping" }` (see `PING_PAYLOAD` at `ws-shared.ts:22-23`).
+   `{ t: "ping" }` (see `PING_PAYLOAD` at `ws-shared.ts`).
 6. If a peer fails to respond to ping within the next interval, the
    server SHOULD terminate the socket.
 
@@ -281,9 +279,8 @@ takes precedence for the connection: a rejection, timeout, or error MUST fail
 closed and MUST NOT fall back to query-token authentication. When the extension is
 absent, the token behavior in section 2.2.2 remains unchanged.
 
-Sources: `src/server/transports/ws-shared.ts:17-23,164-197`,
-`src/server/transports/websocket-transport.ts:175-185`,
-`src/server/transports/bun-ws-transport.ts:140`. Across language ports,
+Sources: `src/server/transports/ws-shared.ts`,
+`src/server/transports/websocket-transport.ts`. Across language ports,
 `WebSocketHandshakeAuthenticator` parity is available on TypeScript, Go, and
 Python WebSocket transports.
 
@@ -317,8 +314,8 @@ to fail closed.
 | Subscribe mechanism | `pSubscribe('events', handler)` (pattern subscribe)          |
 | Payload encoding    | EJSON-text via `Presentation.encode`                          |
 
-Source: `src/server/transports/redis-transport.ts:54-62,82-91`,
-`src/utils/constants.ts:58-62`.
+Source: `src/server/transports/redis-transport.ts`,
+`src/utils/constants.ts`.
 
 **Payload shape** (after EJSON decode):
 
@@ -351,7 +348,7 @@ when omitted. Receiving instances configured with `signingSecret` MUST verify
 When `signingSecret` is unset, `"sig"` is omitted and existing unsigned frames
 remain valid.
 
-**Redis keys** (`src/server/transports/redis-transport.ts:96-97,112-118`):
+**Redis keys** (`src/server/transports/redis-transport.ts`):
 
 | Key                                   | Type | Purpose                      |
 |---------------------------------------|------|------------------------------|
@@ -374,7 +371,7 @@ Presentation.encode<T>(payload: T): string          // EJSON.stringify
 Presentation.decode<T>(payload: string | { data: string }): T   // EJSON.parse
 ```
 
-Source: `src/utils/presentation.ts:21-31`.
+Source: `src/utils/presentation.ts`.
 
 ### 3.1 EJSON type extensions
 
@@ -385,13 +382,13 @@ round-trip every form listed below exactly as the TS implementation does
 | Native value       | JSON form                                    | Notes |
 |--------------------|----------------------------------------------|-------|
 | `Date`             | `{"$date": <ms since epoch, integer>}`       | Full JS date interval, inclusive of ±8640000000000000 ms; invalid dates encode their NaN time as JSON null |
-| `RegExp`           | `{"$regexp": <source>, "$flags": <flags>}`   | On decode, flags are filtered to `[gimuy]`, deduplicated, capped at 50 chars (`built-in-converters.ts:32-49`); JS/TS caps `$regexp` pattern length at 1024 characters |
-| `NaN`              | `{"$InfNaN": 0}`                              | (`built-in-converters.ts:58-71`) |
+| `RegExp`           | `{"$regexp": <source>, "$flags": <flags>}`   | On decode, flags are filtered to `[gimuy]`, deduplicated, capped at 50 chars (`built-in-converters.ts`); JS/TS caps `$regexp` pattern length at 1024 characters |
+| `NaN`              | `{"$InfNaN": 0}`                              | (`built-in-converters.ts`) |
 | `Infinity`         | `{"$InfNaN": 1}`                              | |
 | `-Infinity`        | `{"$InfNaN": -1}`                             | |
-| `Uint8Array`       | `{"$binary": <base64>}`                       | Standard Base64, MIME alphabet (`built-in-converters.ts:84-89`) |
-| Custom typed       | `{"$type": <typeName>, "$value": <toJSONValue result>}` | Requires registration via `EJSON.addType(name, factory)` (`built-in-converters.ts:125-149`) |
-| Escape literal     | `{"$escape": <inner>}`                        | Used when a literal object shape matches a tag form, to avoid accidental decode (`built-in-converters.ts:91-122`) |
+| `Uint8Array`       | `{"$binary": <base64>}`                       | Standard Base64, MIME alphabet (`built-in-converters.ts`) |
+| Custom typed       | `{"$type": <typeName>, "$value": <toJSONValue result>}` | Requires registration via `EJSON.addType(name, factory)` (`built-in-converters.ts`) |
+| Escape literal     | `{"$escape": <inner>}`                        | Used when a literal object shape matches a tag form, to avoid accidental decode (`built-in-converters.ts`) |
 
 For tag detection, each converter MUST check **both** that the tag key is
 present **and** that the object's key count matches exactly
@@ -400,14 +397,14 @@ MUST reject decoys whose key counts don't match.
 
 ### 3.2 Base64 alphabet
 
-Encoding alphabet (`src/ejson/base64.ts:3-4`):
+Encoding alphabet (`src/ejson/base64.ts`):
 
 ```
 ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/
 ```
 
 Decoder MUST additionally accept URL-safe input (`-` → 62, `_` → 63)
-(`src/ejson/base64.ts:17-18`). Inputs whose length is not a multiple of 4
+(`src/ejson/base64.ts`). Inputs whose length is not a multiple of 4
 MUST be rejected.
 
 ### 3.3 Canonical stable-stringify
@@ -423,7 +420,7 @@ lexicographically by UTF-16 code units. This applies recursively; array element
 order remains unchanged. The algorithm preserves existing TypeScript bytes,
 including JavaScript's numeric enumeration after sorting object keys.
 
-Source: `src/ejson/stable-stringify.ts:1-34`.
+Source: `src/ejson/stable-stringify.ts`.
 
 This algorithm is normative for canonical byte-identical serialization.
 Anonymous method cache keys use ordinary EJSON rather than canonical mode, as
@@ -446,7 +443,7 @@ They MUST NOT invent a new tag form.
 `PayloadType` is an orthogonal enum used inside HTTP/error envelopes
 (distinct from WebSocket `MessageType`).
 
-Source: `src/utils/presentation.ts:5-11`.
+Source: `src/utils/presentation.ts`.
 
 | Enum member     | String        | Used in                          |
 |-----------------|---------------|----------------------------------|
@@ -467,9 +464,9 @@ documented above.
 
 All WS frames are text frames carrying EJSON-encoded objects. Every frame
 MUST have a `t` discriminator. Source of truth:
-`src/utils/protocol.ts:12-141`.
+`src/utils/protocol.ts`.
 
-### 5.1 `MessageType` enum
+### `MessageType` enum
 
 | Constant        | String value | Direction | Section |
 |-----------------|--------------|-----------|---------|
@@ -516,7 +513,7 @@ not on error, not on rate-limit exceeded. `method` MUST be a non-empty
 string; if `method` is missing, non-string, or empty, the server MUST
 ignore the frame without closing the connection. Errors are logged and
 emitted on the `METHOD_ERROR` server-side event only.
-Source: `src/server/transports/ws-shared.ts:60-98`.
+Source: `src/server/transports/ws-shared.ts`.
 
 #### 5.1.3 `pong` — keep-alive reply
 
@@ -545,7 +542,7 @@ Error:
 }
 ```
 
-Source: `src/server/transports/ws-shared.ts:100-123,125-154`.
+Source: `src/server/transports/ws-shared.ts`.
 
 #### 5.2.2 `event` — push event
 
@@ -559,8 +556,8 @@ Source: `src/server/transports/ws-shared.ts:100-123,125-154`.
 }
 ```
 
-Sources: `src/server/event.ts:88-96`,
-`src/server/client-node.ts:123-135`.
+Sources: `src/server/event.ts`,
+`src/server/client-node.ts`.
 
 #### 5.2.3 `auth` — authentication result
 
@@ -569,8 +566,8 @@ Sources: `src/server/event.ts:88-96`,
 ```
 
 Emitted exactly once per connection, after the auth race completes or
-times out. Source: `src/server/client-node.ts:155-161`,
-`src/server/transports/ws-shared.ts:164-197`.
+times out. Source: `src/server/client-node.ts`,
+`src/server/transports/ws-shared.ts`.
 
 #### 5.2.4 `ping` — keep-alive probe
 
@@ -591,8 +588,8 @@ across ticks — implementations are NOT required to re-encode per tick.
 Method names are opaque strings. The registered map is keyed by the
 literal name passed to `addMethod` / the decorator. The server looks
 them up via `server.getMethod(name)` and `server.methods.get(name)`
-(`src/server/transports/http-transport.ts:213`,
-`src/server/transports/ws-shared.ts:41`).
+(`src/server/transports/node-hono-transport.ts`,
+`src/server/transports/ws-shared.ts`).
 
 TypeFerry uses two naming conventions in the current codebase:
 
@@ -611,11 +608,11 @@ A method may be marked protected via `opts.protected: true`. When the
 caller's `ClientNode.authenticated` is false:
 
 - WS: respond with `rpc:res` error `METHOD_FORBIDDEN`
-  (`ws-shared.ts:47-49`).
+  (`ws-shared.ts`).
 - HTTP: respond with HTTP 200 + error envelope whose `message` is
   `'Method Forbidden'`
-  (`http-transport.ts:225-229`, `bun-hono-transport.ts:144-146`).
-- Void calls are silently dropped (`ws-shared.ts:78-80`).
+  (`node-hono-transport.ts`).
+- Void calls are silently dropped (`ws-shared.ts`).
 
 ### 6.3 Cached methods
 
@@ -631,7 +628,7 @@ for authenticated callers. It preserves wire envelopes and anonymous cache keys.
 For an unauthenticated call, `Method` uses `customMemoize`:
 
 ```ts
-const key = EJSON.stringify(args[0])   // first argument = params
+const key = EJSON.stringify(parameters)   // first argument = params
 ```
 
 If a cached entry exists and `Date.now() - cached.timestamp < maxAge`,
@@ -664,14 +661,13 @@ When `opts.schema` is set (currently a Zod schema in TS), params are
 validated via `schema.safeParse(params ?? {})`. On failure,
 `SchemaValidationError` is thrown with:
 
-- `message`: `` `Invalid Params: ${issue.path.join('.')}: ${issue.message}` ``
-  joined by `, ` across all issues
-- `errors`: `string[]` of the same per-issue strings
+- `errors`: one string per issue, formatted as `` `${issue.path.join('.')}: ${issue.message}` ``
+- `message`: the prefix `Invalid Params: ` followed by `errors.join(', ')`
 
 This propagates to the wire as section 5.2.1 error form with `errors`
 populated.
 
-Source: `src/server/method.ts:165-184`, `src/utils/errors.ts:8-16`.
+Source: `src/server/method.ts`, `src/utils/errors.ts`.
 
 Feature-parity implementations MUST produce identical `errors[]` strings
 given the same validation failure (same path delimiter `.`, same
@@ -688,7 +684,7 @@ for (const step of wrapped) buffer = await step.call(node, buffer)
 return buffer
 ```
 
-Source: `src/server/method.ts:132-147`.
+Source: `src/server/method.ts`.
 
 Middleware runs **after** schema validation and **before** the handler.
 
@@ -701,7 +697,7 @@ with:
 { executionId: <uuid>, context: node.context }
 ```
 
-Source: `src/server/method.ts:186-193`,
+Source: `src/server/method.ts`,
 `src/server/typeferry-async-local-storage.ts`.
 
 Feature-parity implementations MUST expose an equivalent ambient
@@ -719,7 +715,7 @@ server-side event:
 
 where `time` is `performance.now()` delta in milliseconds. Not on the
 wire; observable only to server-side listeners
-(`src/server/method.ts:195-202`).
+(`src/server/method.ts`).
 
 When `MethodOptions.sensitive` is `true`, telemetry (`method:execution` and
 `method:error`) MUST redact `params`, `result`, and `error` to `"[REDACTED]"`,
@@ -739,7 +735,7 @@ Params:
 ```
 
 `channel` defaults to the constant `"NO_CHANNEL"`
-(`src/utils/constants.ts:66`). Empty `events` returns `{}`.
+(`src/utils/constants.ts`). Empty `events` returns `{}`.
 
 For each event name the server:
 
@@ -754,7 +750,7 @@ For each event name the server:
 
 Returns a map `Record<string, boolean>` with per-event success.
 
-Source: `src/server/methods.ts:51-121`.
+Source: `src/server/methods.ts`.
 
 ### 7.2 `rpc:off`
 
@@ -763,7 +759,7 @@ Params: same shape as `rpc:on`.
 For each event, leaves the room `typeferry:${utf8ByteLength(channel)}:${channel}:${eventName}`.
 Missing event → `false`; everything else → `true`.
 
-Source: `src/server/methods.ts:17-48`.
+Source: `src/server/methods.ts`.
 
 ### 7.3 `rpc:logout`
 
@@ -773,22 +769,22 @@ Leaves all subscribed WebSocket rooms on the calling socket, clears
 `node.context`, `node.authenticated`, and `node.userId`, emits
 `ServerEvents.LOGOUT`, and returns `true`.
 
-Marked `protected: true` (`src/server/methods.ts:137`).
+Marked `protected: true` (`src/server/methods.ts`).
 
 ### 7.4 `rpc:login`
 
 Registered conditionally. When the application calls
 `server.setAuth({ auth, logIn })`
-(`src/server/server.ts:256-260`), the `logIn` function is registered
+(`src/server/server.ts`), the `logIn` function is registered
 under the literal name `"rpc:login"` (value of `Methods.RPC_LOGIN`,
-`src/utils/constants.ts:72`).
+`src/utils/constants.ts`).
 
 It is **not** present in `DefaultMethods`
-(`src/server/default-methods.ts:13-19`) — servers without
+(`src/server/default-methods.ts`) — servers without
 `setAuth(...)` have no `rpc:login` endpoint at all.
 
 The JS client calls this method during its login flow
-(`src/client/client.ts:345`), so feature-parity servers MUST register
+(`src/client/client.ts`), so feature-parity servers MUST register
 under exactly this name when the application opts into auth. The body
 of the method is application-defined; the protocol does not constrain
 its params or return shape beyond what the JS client accepts.
@@ -797,7 +793,7 @@ its params or return shape beyond what the JS client accepts.
 
 **Not auto-registered** as of the current implementation. The constant
 `Methods.LIST_METHODS = 'list:methods'` exists in
-`src/utils/constants.ts:76` but has no default implementation.
+`src/utils/constants.ts` but has no default implementation.
 Feature-parity implementations SHOULD register this as a built-in
 returning the set of registered method names; the wire contract is
 not frozen pending that implementation. Treat `list:methods` as
@@ -809,13 +805,13 @@ reserved.
 
 ### 8.1 Auth function
 
-`Server.auth: (context) => unknown | false` is called per request:
+`Server.auth: (context) => unknown | false` receives the following input when invoked:
 
-- HTTP: during `requestHandler` / `dispatchRpc`, with `context` filtered from
+- HTTP: during `dispatchRpc`, with `context` filtered from
   the request's plain-object `context` field according to the server's
   `allowedContextKeys` allowlist (defaulting empty to `{}`), plus a `token`
   field extracted from `x-api-key` (Bearer-prefix stripped).
-- WebSocket: during `authenticateNode`, with
+- WebSocket: during query-token authentication in `authenticateNode`, with
   `{ token: <query-param token> }`.
 
 Truthiness follows JavaScript: null, false, positive/negative zero, NaN, and
@@ -830,9 +826,8 @@ leave the node unauthenticated, clear its principal, and deny protected RPCs.
 
 Source: `typeferry-ts/src/server/client-node.ts`.
 
-Sources: `src/server/transports/http-transport.ts:90-106`,
-`src/server/transports/bun-hono-transport.ts:223-242`,
-`src/server/transports/ws-shared.ts:164-197`.
+Sources: `src/server/transports/node-hono-transport.ts`,
+`src/server/transports/ws-shared.ts`.
 
 ### 8.2 JWT defaults
 
@@ -840,13 +835,13 @@ When the default session manager is used:
 
 | Property                   | Default value         | Source                                 |
 |----------------------------|-----------------------|----------------------------------------|
-| Algorithm                  | `HS256`               | `src/auth/server/jwt-utils.ts:17,34`   |
-| Access token TTL           | 15 minutes            | `src/auth/server/session-manager.ts:200` |
-| Refresh token TTL          | 14 days               | `src/auth/server/session-manager.ts:39`  |
-| Rotation grace period      | 15 seconds            | `src/auth/server/session-manager.ts:139` |
+| Algorithm                  | `HS256`               | `src/auth/server/jwt-utils.ts`   |
+| Access token TTL           | 15 minutes            | `src/auth/server/session-manager.ts` |
+| Refresh token TTL          | 14 days               | `src/auth/server/session-manager.ts`  |
+| Rotation grace period      | 15 seconds            | `src/auth/server/session-manager.ts` |
 
 Access-token claims used: `userId`, `sessionId`, `iat`, `exp`, optional
-`claims` object (`src/auth/types.ts:47-58`).
+`claims` object (`src/auth/types.ts`).
 
 ### 8.3 Cookies
 
@@ -893,14 +888,14 @@ in-memory manager uses independently generated cryptographic UUIDs and retains
 the existing UUID format. Upgrading deployments must discard refresh sessions
 created by its earlier non-secure generator and require a new sign-in.
 
-Source: `src/auth/types.ts:22-41`.
+Source: `src/auth/types.ts`.
 
 ---
 
 ## 9. Error codes
 
 All error messages are plain strings from the `Errors` enum
-(`src/utils/errors.ts:18-36`). They MUST be used verbatim on the wire:
+(`src/utils/errors.ts`). They MUST be used verbatim on the wire:
 
 | Constant                    | String                    |
 |-----------------------------|---------------------------|
@@ -924,8 +919,8 @@ All error messages are plain strings from the `Errors` enum
 
 `PublicError` messages pass through verbatim. All other exceptions are
 reported to the client as `INTERNAL_ERROR` and logged server-side
-(`src/server/transports/ws-shared.ts:125-154`,
-`src/server/transports/http-transport.ts:128-154`).
+(`src/server/transports/ws-shared.ts`,
+`src/server/transports/node-hono-transport.ts`).
 
 `SchemaValidationError` passes its `message` and populates the
 `errors` field as described in section 6.4.
@@ -939,14 +934,14 @@ reported to the client as `INTERNAL_ERROR` and logged server-side
 `typeferry:${utf8ByteLength(channel)}:${channel}:${eventName}` (`src/server/methods.ts`).
 
 - `channel` defaults to the literal string `"NO_CHANNEL"` when the
-  caller omits it (`src/utils/constants.ts:66`).
+  caller omits it (`src/utils/constants.ts`).
 - Prefixing `channel` by its UTF-8 byte length prevents delimiter collisions
   when `channel` or `eventName` contains `:`. Applications should still
   enforce `shouldAllowChannelSubscribe` / `shouldSubscribe` for authorization.
 
 ### 10.2 Event options
 
-Source: `src/server/event.ts:6-36,64-81`.
+Source: `src/server/event.ts`.
 
 | Option              | Effect                                                                 |
 |---------------------|------------------------------------------------------------------------|
@@ -979,7 +974,7 @@ with `Presentation.encode`. If `cluster === true` and Redis is
 available, publishes to Redis (section 2.3); otherwise propagates
 locally via `channel.propagate(event, payload, excludeUuid)`.
 
-Source: `src/server/event.ts:84-108`.
+Source: `src/server/event.ts`.
 
 ### 10.4 Originator exclusion
 
@@ -1027,8 +1022,8 @@ decorators.
 
 ### 11.3 Cache-key canonicalization
 
-The TS `customMemoize` (`src/server/method.ts:67-87`) uses
-`EJSON.stringify(args[0])` as the cache key. This is **not** canonical
+The TS `customMemoize` (`src/server/method.ts`) uses
+`EJSON.stringify(parameters)` as the cache key. This is **not** canonical
 — object key order matches insertion order. Implementations MUST
 reproduce this behavior exactly to hit the same keys given the same
 inputs. Canonical stable-stringify (section 3.3) is used by EJSON when
@@ -1149,49 +1144,52 @@ windows are not part of this extension.
 
 | Name                   | Value                       | Source                         |
 |------------------------|-----------------------------|--------------------------------|
-| HTTP endpoint          | `POST /__h`                 | `http-transport.ts:68`         |
-| WS path                | `/typeferry-ws`               | `constants.ts:64`              |
-| WS UUID max length     | 64                          | `ws-shared.ts:18`              |
-| WS meta max size (B)   | 10 000                      | `ws-shared.ts:19`              |
-| Ping interval (ms)     | 25 000                      | `ws-shared.ts:20`              |
-| Auth timeout (ms)      | 5 000                       | `ws-shared.ts:17`              |
-| Default cache TTL (ms) | 60 000                      | `method.ts:72,116`             |
-| Access token TTL       | 15 min                      | `session-manager.ts:200`       |
-| Refresh token TTL      | 14 days                     | `session-manager.ts:39`        |
-| Rotation grace (s)     | 15                          | `session-manager.ts:139`       |
-| HTTP RL default        | 120 req / 60 s              | `http-transport.ts:53`, `bun-hono-transport.ts:85` |
-| JWT default algorithm  | `HS256`                     | `jwt-utils.ts:17,34`           |
+| HTTP endpoint          | `POST /__h`                 | `node-hono-transport.ts`         |
+| WS path                | `/typeferry-ws`               | `constants.ts`              |
+| WS UUID max length     | 64                          | `ws-shared.ts`              |
+| WS meta max size (B)   | 10 000                      | `ws-shared.ts`              |
+| Ping interval (ms)     | 25 000                      | `ws-shared.ts`              |
+| Auth timeout (ms)      | 5 000                       | `ws-shared.ts`              |
+| Default cache TTL (ms) | 60 000                      | `method.ts`             |
+| Access token TTL       | 15 min                      | `session-manager.ts`       |
+| Refresh token TTL      | 14 days                     | `session-manager.ts`        |
+| Rotation grace (s)     | 15                          | `session-manager.ts`       |
+| HTTP rate limit        | 120 req / 60 s              | `node-hono-transport.ts` |
+| JWT default algorithm  | `HS256`                     | `jwt-utils.ts`           |
 | Cookie SameSite        | `Lax`                       | `cookie-utils.ts`              |
-| No-channel constant    | `"NO_CHANNEL"`              | `constants.ts:66`              |
-| Client-id header       | `x-client-id`               | `constants.ts:68`              |
-| Token header           | `x-api-key`                 | `constants.ts:69`              |
-| Redis channel          | `"events"`                  | `constants.ts:60`, `redis-transport.ts:54,83` |
-| Base64 alphabet        | `A-Z` `a-z` `0-9` `+` `/`   | `base64.ts:3-4`                |
+| No-channel constant    | `"NO_CHANNEL"`              | `constants.ts`              |
+| Client-id header       | `x-client-id`               | `constants.ts`              |
+| Token header           | `x-api-key`                 | `constants.ts`              |
+| Redis channel          | `"events"`                  | `constants.ts`, `redis-transport.ts` |
+| Base64 alphabet        | `A-Z` `a-z` `0-9` `+` `/`   | `base64.ts`                |
 
 ---
 
 ## 13. Conformance testing
 
-Fixtures live in `docs/conformance/fixtures/`. Every fixture is versioned with
-this document. The following MUST be covered:
+The [conformance guide](docs/conformance/README.md) describes the fixture
+format and runners. Fixture schema version 1 and wire revision 2 have
+separate version numbers. Keep fixtures in sync with this document.
+The following MUST be covered:
 
-- `http/*` — happy path, `METHOD_NOT_FOUND`, `METHOD_FORBIDDEN`,
+- [`protocol/http/`](docs/conformance/specs/protocol/http/) — happy path, `METHOD_NOT_FOUND`, `METHOD_FORBIDDEN`,
   `INVALID_REQUEST`, `Invalid Params` with `errors[]`, `x-api-key`
   token handling (with and without `Bearer ` prefix), `x-client-id`
   echo, cookie round-trip, void suppression, rate-limit headers.
-- `ws/*` — connect + auth success, connect + auth timeout, connect
+- [`protocol/ws/`](docs/conformance/specs/protocol/ws/) — connect + auth success, connect + auth timeout, connect
   without token (authenticated=false), `rpc` success/error, `rpc:void`
   silence, `rpc:on` + `rpc:off` round-trip, `event` delivery,
   originator exclusion, ping/pong liveness, close handling.
-- `ejson/*` — round-trip fixtures for every tag form in section 3.1
+- [`unit/ejson/`](docs/conformance/specs/unit/ejson/) — round-trip fixtures for every tag form in section 3.1
   (Date, RegExp, Inf/NaN, Binary, custom, escape); stable-stringify
   output on nested shapes; cache-key fixtures that prove the
   non-canonical form is used.
-- `redis/*` — published payload shape, originator-exclusion
+- [`protocol/redis/`](docs/conformance/specs/protocol/redis/) — published payload shape, originator-exclusion
   propagation, key-lifecycle on server registration and close.
 
-An implementation MUST pass every applicable fixture using the public JS client
-or raw HTTP/WS bytes. Passing fixtures does not waive uncovered requirements;
+An implementation MUST pass every applicable fixture. Run unit tables in
+process. Exercise wire scenarios using the public JS client or raw HTTP/WS
+bytes. Passing fixtures does not waive uncovered requirements;
 protocol conformance also requires every applicable MUST in sections 2–10.
 
 ---
