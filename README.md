@@ -49,7 +49,7 @@ The [React component](template/client/app.tsx) calls a server method when
 you submit the form. This is a remote procedure call (RPC).
 
 ```ts
-await client.m.messages.create({ text: nextText })
+await client.rpc.messages.create({ text: nextText })
 ```
 
 The [server](template/server/methods/messages.ts) defines the method and

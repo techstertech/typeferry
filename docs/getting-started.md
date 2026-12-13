@@ -20,9 +20,8 @@ mise install
 mise exec -- npm ci
 ```
 
-The [template lockfile](../template/package-lock.json) pins the TypeFerry
-`v0.28.0` archive and its integrity digest. Keep this version for the walkthrough.
-For newer features, check the [TypeScript release](../RELEASING.md).
+The [template lockfile](../template/package-lock.json) records the exact
+[TypeFerry release](../RELEASING.md) and integrity digest used by this checkout.
 
 ## 2. Configure development values
 
@@ -56,13 +55,13 @@ the complete command contract and optional configuration.
 
 ## 4. Trace a remote procedure call (RPC)
 
-1. After authentication, [the React client](../template/client/app.tsx) calls `client.m.messages.list()` and subscribes to `messages:changed` with `useRemoteEvent`.
+1. After authentication, [the React client](../template/client/app.tsx) calls `client.rpc.messages.list()` and subscribes to `messages:changed` with `useRemoteEvent`.
 2. [The server](../template/server/methods/messages.ts) registers `MessagesMethods` under the `messages` namespace.
 3. TypeFerry dispatches `messages.list` with an authenticated `ClientNode`.
 4. The method returns EJSON-compatible data to the component.
 5. Mutations emit `messages:changed` on the owner's channel; `useRemoteEvent` refetches authoritative state.
 
-The pinned template uses `client.m`. Use `client.rpc` in new code targeting
+The template uses the typed `client.rpc` interface available in
 TypeFerry 0.38.0.
 
 Read [server and RPC](typescript/server-rpc.md) and [React integration](typescript/react.md) to build the same flow in your application.

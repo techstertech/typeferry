@@ -10,7 +10,8 @@ The TypeScript implementation (`typeferry-ts/`) is marked `"private": true` to p
 | Python | `typeferry-py` | `0.2.0` | Temporary identity; publication disabled |
 | Go | `github.com/leonardoventurini/typeferry/typeferry-go` | Untagged | Approved API; local and remote parity passed; no release tag |
 
-The [template](template/package.json) pins TypeFerry 0.28.0 independently.
+The [template](template/package.json) tracks the latest published archive.
+Run `just verify-template-release` after publication to [check the pin](template/AGENTS.md#typeferry-release-pin).
 For the current package, see the [installation guide](typeferry-ts/README.md).
 For maintainers, see the [verification gate](#release-verification-gate) and
 [publication steps](#publish-a-github-release).
