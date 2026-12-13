@@ -8,6 +8,7 @@ import { resolveApplicationConfig } from './config'
 import {
   buildPwaServiceWorker,
   collectPwaShellWarmUrls,
+  createPwaVitePlugin,
   resolveBuildRevision,
 } from './pwa-build'
 
@@ -123,5 +124,51 @@ globalThis.__SW_TEST__ = { hash: __COMMIT_HASH__, urls: __OFFLINE_SHELL_WARM_URL
     const bundle = await readFile(path.join(root, 'dist/client/sw.js'), 'utf8')
     expect(bundle).toContain('/index.html')
     expect(bundle).toContain('/assets/main-abc.js')
+  })
+
+  it('collects matching subdirectory assetPatterns and bundles via createPwaVitePlugin with deterministic content hash', async () => {
+    const root = await makeTempDir()
+    const outDir = path.join(root, 'dist')
+    await mkdir(path.join(root, 'src'), { recursive: true })
+    await mkdir(path.join(outDir, 'assets'), { recursive: true })
+
+    await writeFile(
+      path.join(root, 'src/sw.ts'),
+      `declare const __COMMIT_HASH__: string
+declare const __OFFLINE_SHELL_WARM_URLS__: readonly string[]
+globalThis.__VITE_PWA__ = { revision: __COMMIT_HASH__, urls: __OFFLINE_SHELL_WARM_URLS__ }
+`,
+    )
+    await writeFile(path.join(outDir, 'index.html'), '<html><body>app</body></html>')
+    await writeFile(path.join(outDir, 'manifest.webmanifest'), '{"name":"app"}')
+    await writeFile(path.join(outDir, 'assets/app-1234abcd.js'), 'console.log(1)')
+    await writeFile(path.join(outDir, 'assets/ignored-1234abcd.js'), 'console.log(2)')
+
+    const collected = await collectPwaShellWarmUrls(outDir, {
+      excludePatterns: [/^\/index\.html$/u],
+      extra: ['/'],
+      assetPatterns: [/^assets\/app-[a-z0-9]+\.js$/u],
+    })
+    expect(collected).toEqual([
+      '/',
+      '/assets/app-1234abcd.js',
+      '/manifest.webmanifest',
+    ])
+
+    const plugin = createPwaVitePlugin({
+      swEntry: 'src/sw.ts',
+      warmUrls: {
+        excludePatterns: [/^\/index\.html$/u],
+        extra: ['/'],
+        assetPatterns: [/^assets\/app-[a-z0-9]+\.js$/u],
+      },
+    })
+    plugin.configResolved({ root, build: { outDir: 'dist' } })
+    await plugin.closeBundle()
+
+    const swBundle = await readFile(path.join(outDir, 'sw.js'), 'utf8')
+    expect(swBundle).toContain('/assets/app-1234abcd.js')
+    expect(swBundle).not.toContain('ignored-1234abcd.js')
+    expect(swBundle).toMatch(/revision:"[0-9a-f]{16}"/u)
   })
 })

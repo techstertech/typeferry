@@ -41,8 +41,8 @@ Agents can read the version-specific application guide in
 | `typeferry/sqlite/server` | `node:sqlite` runtime, transactions, and live SQL publications |
 | `typeferry/sqlite/react` | React `useSqliteLivePublication` hook |
 | `typeferry/offline` | Offline access profiles and store |
-| `typeferry/pwa` | Browser service worker registration and updates |
-| `typeferry/pwa/sw` | Service worker event handlers |
+| `typeferry/pwa` | Browser service worker registration, `createAppUpdateController`, and manual updates |
+| `typeferry/pwa/sw` | Service worker event handlers (`network-first` or `cache-first` shell, SWR fallback, warm caching) |
 | `typeferry/workos/server` | WorkOS authentication and authorization |
 | `typeferry/workos/react` | WorkOS provider and session hooks |
 | `typeferry/workos/testing` | In-process WorkOS test double |
@@ -55,7 +55,7 @@ Agents can read the version-specific application guide in
 | `typeferry/test` | Unstable mirror of the installed Vitest API plus browser test helpers |
 | `typeferry/test/browser` | Browser-safe iframe coordinate and animation-frame input helpers |
 | `typeferry/test/server` | Server method callers, HTTP RPC helpers, and MongoDB integration harness |
-| `typeferry/application/pwa-build` | Build helpers for offline assets |
+| `typeferry/application/pwa-build` | Build helpers (`buildPwaServiceWorker`, `createPwaVitePlugin`) for offline assets |
 | `typeferry/application/audit` | Programmatic Node.js runtime and `npm audit` security checks |
 | `typeferry/application/package-runtime` | Standalone runtime dependency closure extractor |
 

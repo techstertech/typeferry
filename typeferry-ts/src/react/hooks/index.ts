@@ -1,3 +1,4 @@
+export * from './use-app-update'
 export * from './use-auth'
 export * from './use-browser-online'
 export * from './use-channel'

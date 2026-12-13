@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   activateWaitingServiceWorker,
+  createAppUpdateController,
   DEFAULT_SERVICE_WORKER_UPDATE_READY_EVENT,
+  onServiceWorkerRegistration,
   registerServiceWorker,
   reloadForUpdate,
   serializePushSubscription,
@@ -206,5 +208,66 @@ describe('pwa browser lifecycle helpers in Chromium', () => {
 
     await reloadForUpdate({ disabled: false, reload: reloadSpy })
     expect(reloadSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('supports manual update flow with autoActivateOnIdle: false and createAppUpdateController in Chromium', async () => {
+    const waitingWorker = {
+      scriptURL: 'https://example.test/sw-next.js',
+      state: 'installed',
+    } as ServiceWorker
+    const registration = {
+      waiting: waitingWorker,
+      installing: null,
+      update: vi.fn(async () => {}),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    } as unknown as ServiceWorkerRegistration
+
+    const originalServiceWorker = Object.getOwnPropertyDescriptor(
+      navigator,
+      'serviceWorker',
+    )
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { controller: {} },
+    })
+
+    const activate = vi.fn(async () => true)
+    const reload = vi.fn()
+    const controller = createAppUpdateController({
+      checkOnMount: false,
+      checkServiceWorkerRegistration: false,
+      activateAndReload: async () => {
+        await activate()
+        reload()
+      },
+    })
+    const stopController = controller.start()
+
+    const cleanupObserver = onServiceWorkerRegistration(registration, {
+      autoActivateOnIdle: false,
+      idleActivationMs: 10,
+      activate,
+      reload,
+    })
+
+    try {
+      await new Promise(resolve => setTimeout(resolve, 35))
+      expect(controller.getSnapshot().updateAvailable).toBe(true)
+      expect(controller.getSnapshot().visible).toBe(true)
+      expect(activate).not.toHaveBeenCalled()
+      expect(reload).not.toHaveBeenCalled()
+
+      await controller.applyUpdate()
+      expect(activate).toHaveBeenCalledTimes(1)
+      expect(reload).toHaveBeenCalledTimes(1)
+    } finally {
+      cleanupObserver()
+      stopController()
+      controller.dispose()
+      if (originalServiceWorker) {
+        Object.defineProperty(navigator, 'serviceWorker', originalServiceWorker)
+      }
+    }
   })
 })

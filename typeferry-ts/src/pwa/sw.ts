@@ -75,6 +75,8 @@ export interface ServiceWorkerGlobalScopeLike {
   ) => void
 }
 
+export type NavigationStrategy = 'network-first' | 'cache-first'
+
 export interface ServiceWorkerRuntimeOptions {
   readonly revision: string
   readonly cacheName?: string | undefined
@@ -83,7 +85,12 @@ export interface ServiceWorkerRuntimeOptions {
   readonly warmUrls?: readonly string[] | undefined
   readonly warmCacheConcurrency?: number | undefined
   readonly warmPhase?: 'activate' | 'install' | undefined
+  readonly warmFailOnError?: boolean | undefined
+  readonly warmFetchCacheMode?: RequestCache | undefined
   readonly offlineShellPath?: string | undefined
+  readonly navigationStrategy?: NavigationStrategy | undefined
+  readonly staleWhileRevalidateFallback?: boolean | undefined
+  readonly serviceWorkerPath?: string | undefined
   readonly skipCachedPrefixes?: readonly string[] | undefined
   readonly recoveryPath?: string | undefined
   readonly recoveryHtml?: string | undefined
@@ -113,6 +120,8 @@ export interface WarmShellCacheOptions {
   readonly concurrency?: number | undefined
   readonly offlineShellPath?: string | undefined
   readonly skipCachedPrefixes?: readonly string[] | undefined
+  readonly failOnError?: boolean | undefined
+  readonly fetchCacheMode?: RequestCache | undefined
 }
 
 const DEFAULT_NETWORK_BYPASS_PREFIXES = [
@@ -162,6 +171,8 @@ export async function warmShellCache(
   const skipCachedPrefixes = normalizedOptions.skipCachedPrefixes ?? [
     '/assets/',
   ]
+  const failOnError = normalizedOptions.failOnError ?? false
+  const fetchCacheMode = normalizedOptions.fetchCacheMode ?? 'no-store'
 
   const uniqueUrls = Array.from(new Set(urls))
   const workerCount = Math.max(1, Math.min(concurrency, uniqueUrls.length))
@@ -175,13 +186,20 @@ export async function warmShellCache(
       }
     }
 
-    const response = await fetchFn(url, { cache: 'no-store' })
+    const response = await fetchFn(url, { cache: fetchCacheMode })
     if (!response.ok) {
+      if (failOnError) {
+        throw new Error(`Failed to pre-cache ${url}: HTTP ${response.status}`)
+      }
       return
     }
 
     const contentType = response.headers.get('content-type') ?? ''
-    if (url !== offlineShellPath && contentType.includes('text/html')) {
+    const isAllowedHtmlUrl = url === offlineShellPath || url === '/'
+    if (!isAllowedHtmlUrl && contentType.includes('text/html')) {
+      if (failOnError) {
+        throw new Error(`Unexpected HTML response while pre-caching ${url}`)
+      }
       return
     }
 
@@ -198,7 +216,10 @@ export async function warmShellCache(
 
       try {
         await warmSingle(url)
-      } catch {
+      } catch (error) {
+        if (failOnError) {
+          throw error
+        }
         // Individual pre-cache failures must not block service worker lifecycle.
       }
     }
@@ -242,8 +263,14 @@ export function createServiceWorkerHandlers(
     options.cacheName ?? `${shellCachePrefix}${options.revision}`
   const warmPhase = options.warmPhase ?? 'activate'
   const offlineShellPath = options.offlineShellPath ?? '/index.html'
+  const navigationStrategy = options.navigationStrategy ?? 'network-first'
+  const staleWhileRevalidateFallback =
+    options.staleWhileRevalidateFallback ?? false
+  const serviceWorkerPath = options.serviceWorkerPath ?? '/sw.js'
   const warmUrls = options.warmUrls ?? [offlineShellPath]
   const warmConcurrency = options.warmCacheConcurrency ?? 4
+  const warmFailOnError = options.warmFailOnError ?? false
+  const warmFetchCacheMode = options.warmFetchCacheMode ?? 'no-store'
   const skipCachedPrefixes = options.skipCachedPrefixes ?? ['/assets/']
   const networkBypassPrefixes =
     options.networkBypassPrefixes ?? DEFAULT_NETWORK_BYPASS_PREFIXES
@@ -269,6 +296,8 @@ export function createServiceWorkerHandlers(
       concurrency: warmConcurrency,
       offlineShellPath,
       skipCachedPrefixes,
+      failOnError: warmFailOnError,
+      fetchCacheMode: warmFetchCacheMode,
     })
   }
 
@@ -345,22 +374,91 @@ export function createServiceWorkerHandlers(
     return createOfflineShellResponse(options.offlineFallback)
   }
 
-  async function handleNavigationRequest(request: Request): Promise<Response> {
-    try {
-      const response = await scope.fetch(request)
-      if (response.ok) {
-        const cache = await scope.caches.open(activeCacheName)
-        await cache
-          .put(
-            new URL(offlineShellPath, scope.location.origin),
-            response.clone(),
+  function matchesPathPrefix(pathname: string, prefix: string): boolean {
+    if (prefix.endsWith('/')) {
+      return pathname.startsWith(prefix)
+    }
+
+    return pathname === prefix || pathname.startsWith(`${prefix}/`)
+  }
+
+  async function putShellResponse(response: Response): Promise<void> {
+    const cache = await scope.caches.open(activeCacheName)
+    await cache
+      .put(new URL(offlineShellPath, scope.location.origin), response.clone())
+      .catch(() => {})
+  }
+
+  async function refreshNavigationFromNetwork(
+    request: Request,
+  ): Promise<Response> {
+    const response = await scope.fetch(request)
+    if (response.ok) {
+      await putShellResponse(response)
+    }
+    return response
+  }
+
+  async function handleNavigationRequest(
+    request: Request,
+    event: FetchEventLike,
+  ): Promise<Response> {
+    if (navigationStrategy === 'cache-first') {
+      const activeCache = await scope.caches.open(activeCacheName)
+      const cached =
+        (await activeCache.match(
+          new URL(offlineShellPath, scope.location.origin),
+        )) ??
+        (await activeCache.match(offlineShellPath)) ??
+        (await activeCache.match('/')) ??
+        (await activeCache.match(request))
+
+      if (cached) {
+        if (staleWhileRevalidateFallback) {
+          event.waitUntil?.(
+            refreshNavigationFromNetwork(request).catch(() => undefined),
           )
-          .catch(() => {})
+        }
+        return cached
       }
-      return response
+    }
+
+    try {
+      return await refreshNavigationFromNetwork(request)
     } catch {
       return matchCachedShell()
     }
+  }
+
+  async function handleStaleWhileRevalidateRequest(
+    request: Request,
+    event: FetchEventLike,
+  ): Promise<Response> {
+    const runtimeCache = await scope.caches.open(runtimeCacheName)
+    const cached =
+      (await runtimeCache.match(request)) ?? (await scope.caches.match(request))
+
+    const refresh = (async () => {
+      const response = await scope.fetch(request)
+      const contentType = response.headers.get('content-type') ?? ''
+      if (
+        response.ok &&
+        response.status === 200 &&
+        !contentType.includes('text/html')
+      ) {
+        await runtimeCache
+          .put(new URL(request.url), response.clone())
+          .catch(() => {})
+      }
+      return response
+    })()
+
+    if (cached) {
+      event.waitUntil?.(refresh.catch(() => undefined))
+      return cached
+    }
+
+    return refresh
   }
 
   async function handleCacheFirstRequest(request: Request): Promise<Response> {
@@ -392,6 +490,10 @@ export function createServiceWorkerHandlers(
       return
     }
 
+    if (url.pathname === serviceWorkerPath) {
+      return
+    }
+
     if (recoveryPath && url.pathname === recoveryPath) {
       if (!handleRecoveryInWorker) {
         return
@@ -419,19 +521,26 @@ export function createServiceWorkerHandlers(
     }
 
     if (
-      networkBypassPrefixes.some(prefix => url.pathname.startsWith(prefix)) ||
+      networkBypassPrefixes.some(prefix =>
+        matchesPathPrefix(url.pathname, prefix),
+      ) ||
       networkBypassSubstrings.some(fragment => url.pathname.includes(fragment))
     ) {
       return
     }
 
     if (request.mode === 'navigate') {
-      event.respondWith(handleNavigationRequest(request))
+      event.respondWith(handleNavigationRequest(request, event))
       return
     }
 
     if (isCacheFirstAsset(url.pathname)) {
       event.respondWith(handleCacheFirstRequest(request))
+      return
+    }
+
+    if (staleWhileRevalidateFallback) {
+      event.respondWith(handleStaleWhileRevalidateRequest(request, event))
     }
   }
 
@@ -483,7 +592,9 @@ export function createServiceWorkerHandlers(
  */
 export function installServiceWorkerRuntime(
   options: ServiceWorkerRuntimeOptions,
-  scope: ServiceWorkerGlobalScopeLike = globalThis as unknown as ServiceWorkerGlobalScopeLike,
+  scope: ServiceWorkerGlobalScopeLike = (typeof self !== 'undefined'
+    ? self
+    : globalThis) as unknown as ServiceWorkerGlobalScopeLike,
 ) {
   const handlers = createServiceWorkerHandlers(scope, options)
 

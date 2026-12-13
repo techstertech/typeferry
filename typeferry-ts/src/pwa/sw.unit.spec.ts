@@ -271,4 +271,174 @@ describe('pwa service worker runtime & utilities', () => {
     await Promise.all(waitPromises.splice(0))
     expect(skipWaiting).toHaveBeenCalledTimes(1)
   })
+
+  it('supports cache-first navigation, stale-while-revalidate fallback, serviceWorkerPath bypass, segment prefixes, and strict warm failures', async () => {
+    const memory = createMemoryCaches()
+    const cache = await memory.caches.open('app-shell-rev3')
+    await cache.put(
+      '/index.html',
+      new Response('<html>cached shell</html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+      }),
+    )
+
+    const runtimeCache = await memory.caches.open('app-runtime-v1')
+    await runtimeCache.put(
+      '/logo.svg',
+      new Response('<svg>cached</svg>', {
+        status: 200,
+        headers: { 'content-type': 'image/svg+xml' },
+      }),
+    )
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === 'string'
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url
+
+      if (
+        url.endsWith('/index.html') ||
+        url.endsWith('/workspace') ||
+        url === 'https://example.test/'
+      ) {
+        return new Response('<html>revalidated shell</html>', {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        })
+      }
+      if (url.endsWith('/logo.svg')) {
+        return new Response('<svg>fresh</svg>', {
+          status: 200,
+          headers: { 'content-type': 'image/svg+xml' },
+        })
+      }
+      if (url.endsWith('/fail.js')) {
+        return new Response('missing', { status: 404 })
+      }
+      return new Response(`ok:${init?.cache ?? 'default'}`, { status: 200 })
+    })
+
+    const scope: ServiceWorkerGlobalScopeLike = {
+      caches: memory.caches,
+      clients: {
+        claim: vi.fn(async () => {}),
+        matchAll: async () => [],
+        openWindow: async () => null,
+      },
+      location: { origin: 'https://example.test' },
+      registration: {
+        active: null,
+        unregister: vi.fn(async () => true),
+      } as unknown as ServiceWorkerRegistration,
+      skipWaiting: vi.fn(async () => {}),
+      fetch: fetchMock as unknown as typeof fetch,
+      addEventListener: vi.fn(),
+    }
+
+    const handlers = createServiceWorkerHandlers(scope, {
+      revision: 'rev3',
+      shellCachePrefix: 'app-shell-',
+      runtimeCacheName: 'app-runtime-v1',
+      navigationStrategy: 'cache-first',
+      staleWhileRevalidateFallback: true,
+      serviceWorkerPath: '/custom-sw.js',
+      networkBypassPrefixes: ['/api', '/ws/'],
+      warmFailOnError: true,
+      warmFetchCacheMode: 'no-cache',
+      warmUrls: ['/', '/assets/main.js'],
+    })
+
+    // Exact serviceWorkerPath is bypassed cleanly
+    let swHandled = false
+    handlers.handleFetch({
+      request: new Request('https://example.test/custom-sw.js'),
+      respondWith: () => {
+        swHandled = true
+      },
+      waitUntil: () => {},
+    } as unknown as FetchEventLike)
+    expect(swHandled).toBe(false)
+
+    // Segment-safe bypass does NOT skip /api-docs, DOES skip /api/users and /ws/stream
+    let apiUsersHandled = false
+    handlers.handleFetch({
+      request: new Request('https://example.test/api/users'),
+      respondWith: () => {
+        apiUsersHandled = true
+      },
+      waitUntil: () => {},
+    } as unknown as FetchEventLike)
+    expect(apiUsersHandled).toBe(false)
+
+    let apiDocsPromise: Promise<Response> | Response | undefined
+    handlers.handleFetch({
+      request: new Request('https://example.test/api-docs'),
+      respondWith: (res: Promise<Response> | Response) => {
+        apiDocsPromise = res
+      },
+      waitUntil: () => {},
+    } as unknown as FetchEventLike)
+    expect(await (await apiDocsPromise)?.text()).toBe('ok:default')
+
+    // Cache-first navigation returns cached HTML immediately and schedules SWR refresh
+    const swrPromises: Array<Promise<unknown>> = []
+    let navPromise: Promise<Response> | Response | undefined
+    handlers.handleFetch({
+      request: {
+        method: 'GET',
+        mode: 'navigate',
+        url: 'https://example.test/workspace',
+      } as unknown as Request,
+      respondWith: (res: Promise<Response> | Response) => {
+        navPromise = res
+      },
+      waitUntil: (p: Promise<unknown>) => {
+        swrPromises.push(p)
+      },
+    } as unknown as FetchEventLike)
+    expect(await (await navPromise)?.text()).toBe('<html>cached shell</html>')
+    await Promise.all(swrPromises.splice(0))
+    expect(await (await cache.match('/index.html'))?.text()).toBe(
+      '<html>revalidated shell</html>',
+    )
+
+    // Non-asset same-origin GET uses stale-while-revalidate when enabled
+    let logoPromise: Promise<Response> | Response | undefined
+    handlers.handleFetch({
+      request: new Request('https://example.test/logo.svg'),
+      respondWith: (res: Promise<Response> | Response) => {
+        logoPromise = res
+      },
+      waitUntil: (p: Promise<unknown>) => {
+        swrPromises.push(p)
+      },
+    } as unknown as FetchEventLike)
+    expect(await (await logoPromise)?.text()).toBe('<svg>cached</svg>')
+    await Promise.all(swrPromises.splice(0))
+    expect(await (await runtimeCache.match('/logo.svg'))?.text()).toBe(
+      '<svg>fresh</svg>',
+    )
+
+    // warmShellCache respects '/' as valid HTML, fetchCacheMode, and failOnError
+    await expect(
+      warmShellCache(cache, ['/'], fetchMock as unknown as typeof fetch, {
+        failOnError: true,
+        fetchCacheMode: 'no-cache',
+      }),
+    ).resolves.toBeUndefined()
+    expect(fetchMock).toHaveBeenCalledWith('/', { cache: 'no-cache' })
+
+    await expect(
+      warmShellCache(
+        cache,
+        ['/assets/fail.js'],
+        fetchMock as unknown as typeof fetch,
+        { failOnError: true },
+      ),
+    ).rejects.toThrow('Failed to pre-cache /assets/fail.js: HTTP 404')
+  })
 })

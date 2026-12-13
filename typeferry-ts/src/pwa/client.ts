@@ -32,6 +32,7 @@ export interface SerializedPushSubscription {
 
 export interface ServiceWorkerRegistrationObserverOptions {
   readonly updateReadyEventName?: string | undefined
+  readonly autoActivateOnIdle?: boolean | undefined
   readonly idleActivationMs?: number | undefined
   readonly isDocumentHidden?: (() => boolean) | undefined
   readonly reload?: (() => void) | undefined
@@ -453,7 +454,10 @@ export function onServiceWorkerRegistration(
 
     options.onUpdateReady?.(worker)
 
-    if (typeof document === 'undefined') {
+    if (
+      typeof document === 'undefined' ||
+      options.autoActivateOnIdle === false
+    ) {
       return
     }
 

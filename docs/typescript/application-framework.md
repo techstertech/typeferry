@@ -155,10 +155,16 @@ export default defineConfig({
 ```
 
 Inside `client/sw.ts`, call `installServiceWorkerRuntime(...)` from
-`typeferry/pwa/sw`. On the browser client, use `registerServiceWorker`,
-`reloadForUpdate`, and `syncPushSubscription` from `typeferry/pwa`,
-`ConnectivityProvider` / `useConnectivity` / `useServerReachable` from
-`typeferry/react`, and `createOfflineAccessStore` from `typeferry/offline`.
+`typeferry/pwa/sw` (defaulting to `'network-first'` HTML navigation, with
+opt-in `'cache-first'`, `staleWhileRevalidateFallback`, `serviceWorkerPath`,
+`warmFailOnError`, and `warmFetchCacheMode`). On the browser client, use
+`registerServiceWorker` (with optional `autoActivateOnIdle: false`),
+`createAppUpdateController`, `reloadForUpdate`, and `syncPushSubscription` from
+`typeferry/pwa`, `useAppUpdate` and `ConnectivityProvider` /
+`useConnectivity` / `useServerReachable` from `typeferry/react`, and
+`createOfflineAccessStore` from `typeferry/offline`. Applications bundled with
+standalone Vite without `typeferry build` can also use `createPwaVitePlugin` from
+`typeferry/application/pwa-build`.
 
 ### External server packages
 

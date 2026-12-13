@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { access, readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -10,8 +11,44 @@ import type { ApplicationTarget, ResolvedApplicationConfig } from './config'
 export interface CollectPwaWarmUrlsOptions {
   readonly extra?: readonly string[] | undefined
   readonly rootAssetPatterns?: readonly RegExp[] | undefined
+  readonly assetPatterns?: readonly RegExp[] | undefined
   readonly cssAssetExtensions?: readonly string[] | undefined
   readonly excludePatterns?: readonly (string | RegExp)[] | undefined
+}
+
+export interface PwaViteResolvedConfig {
+  readonly root: string
+  readonly build?:
+    | {
+        readonly outDir?: string | undefined
+        readonly sourcemap?: boolean | 'inline' | 'hidden' | undefined
+      }
+    | undefined
+}
+
+export interface PwaVitePluginOptions {
+  readonly swEntry: string
+  readonly swOutFile?: string | undefined
+  readonly revisionDefine?: string | undefined
+  readonly warmUrlsDefine?: string | undefined
+  readonly revision?:
+    | string
+    | ((
+        outDir: string,
+        warmUrls: readonly string[],
+      ) => Promise<string> | string)
+    | undefined
+  readonly warmUrls?: CollectPwaWarmUrlsOptions | undefined
+  readonly extraDefines?: Readonly<Record<string, string>> | undefined
+  readonly target?: string | readonly string[] | undefined
+  readonly sourcemap?: boolean | undefined
+}
+
+export interface PwaVitePlugin {
+  readonly name: 'typeferry-pwa'
+  readonly apply: 'build'
+  readonly configResolved: (config: PwaViteResolvedConfig) => void
+  readonly closeBundle: () => Promise<void>
 }
 
 export interface ResolveBuildRevisionOptions {
@@ -176,6 +213,50 @@ export async function resolveBuildRevision(
   }
 }
 
+async function collectRelativeFiles(
+  rootDir: string,
+  currentDir: string = rootDir,
+): Promise<string[]> {
+  const entries = await readdir(currentDir, { withFileTypes: true })
+  const results: string[] = []
+
+  for (const entry of entries) {
+    const fullPath = path.join(currentDir, entry.name)
+    if (entry.isDirectory()) {
+      results.push(...(await collectRelativeFiles(rootDir, fullPath)))
+    } else if (entry.isFile()) {
+      results.push(
+        path.relative(rootDir, fullPath).split(path.sep).join('/'),
+      )
+    }
+  }
+
+  return results
+}
+
+async function computeContentRevision(
+  outDir: string,
+  warmUrls: readonly string[],
+): Promise<string> {
+  const hash = createHash('sha256')
+
+  for (const url of [...warmUrls].sort()) {
+    const relPath =
+      url === '/' ? 'index.html' : url.replace(/^\/+/u, '')
+    const fullPath = path.join(outDir, relPath)
+    if (!(await fileExists(fullPath))) {
+      continue
+    }
+
+    hash.update(url)
+    hash.update('\0')
+    hash.update(await readFile(fullPath))
+    hash.update('\0')
+  }
+
+  return hash.digest('hex').slice(0, 16)
+}
+
 /**
  * Collect `/index.html`, entrypoint JS/CSS links, contained CSS font dependencies, and matched root PWA assets.
  */
@@ -185,15 +266,18 @@ export async function collectPwaShellWarmUrls(
 ): Promise<readonly string[]> {
   const excludePatterns = options.excludePatterns ?? []
   const rootAssetPatterns = options.rootAssetPatterns ?? []
+  const assetPatterns = options.assetPatterns ?? []
   const cssAssetExtensions =
     options.cssAssetExtensions ?? DEFAULT_CSS_ASSET_EXTENSIONS
-  const urls = new Set<string>(['/index.html'])
+  const urls = new Set<string>()
 
   const maybeAddUrl = (pathname: string): void => {
     if (!isExcludedWarmUrl(pathname, excludePatterns)) {
       urls.add(pathname)
     }
   }
+
+  maybeAddUrl('/index.html')
 
   if (!(await fileExists(clientOutputDir))) {
     return Array.from(urls)
@@ -213,6 +297,19 @@ export async function collectPwaShellWarmUrls(
       })
       if (matched) {
         maybeAddUrl(`/${entry}`)
+      }
+    }
+  }
+
+  if (assetPatterns.length > 0) {
+    const relativeFiles = await collectRelativeFiles(clientOutputDir)
+    for (const relativeFile of relativeFiles) {
+      const matched = assetPatterns.some(pattern => {
+        pattern.lastIndex = 0
+        return pattern.test(relativeFile)
+      })
+      if (matched) {
+        maybeAddUrl(`/${relativeFile}`)
       }
     }
   }
@@ -345,4 +442,69 @@ export async function buildPwaServiceWorker(
       [pwa.warmUrlsDefine]: JSON.stringify(warmUrls),
     },
   })
+}
+
+/**
+ * Create a standalone structural Vite build plugin that discovers built warm assets and bundles a PWA service worker with esbuild.
+ */
+export function createPwaVitePlugin(
+  options: PwaVitePluginOptions,
+): PwaVitePlugin {
+  let rootDir = process.cwd()
+  let outDir = path.resolve(rootDir, 'dist')
+
+  const swOutFile = options.swOutFile ?? 'sw.js'
+  const revisionDefine = options.revisionDefine ?? '__COMMIT_HASH__'
+  const warmUrlsDefine = options.warmUrlsDefine ?? '__OFFLINE_SHELL_WARM_URLS__'
+
+  return {
+    name: 'typeferry-pwa',
+    apply: 'build',
+    configResolved(config: PwaViteResolvedConfig): void {
+      rootDir = config.root
+      const configuredOutDir = config.build?.outDir ?? 'dist'
+      outDir = path.isAbsolute(configuredOutDir)
+        ? configuredOutDir
+        : path.resolve(rootDir, configuredOutDir)
+    },
+    async closeBundle(): Promise<void> {
+      const warmUrls = await collectPwaShellWarmUrls(
+        outDir,
+        options.warmUrls ?? {},
+      )
+
+      const revision =
+        typeof options.revision === 'string'
+          ? options.revision
+          : typeof options.revision === 'function'
+            ? await options.revision(outDir, warmUrls)
+            : await computeContentRevision(outDir, warmUrls)
+
+      const entry = path.isAbsolute(options.swEntry)
+        ? options.swEntry
+        : path.resolve(rootDir, options.swEntry)
+      const outfile = path.join(outDir, swOutFile)
+
+      await build({
+        entryPoints: [entry],
+        outfile,
+        bundle: true,
+        platform: 'browser',
+        format: 'iife',
+        minify: true,
+        sourcemap: options.sourcemap ?? false,
+        target:
+          typeof options.target === 'string'
+            ? options.target
+            : options.target
+              ? [...options.target]
+              : 'es2022',
+        define: {
+          [revisionDefine]: JSON.stringify(revision),
+          [warmUrlsDefine]: JSON.stringify(warmUrls),
+          ...options.extraDefines,
+        },
+      })
+    },
+  }
 }
