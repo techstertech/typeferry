@@ -30,11 +30,11 @@ URL.
 
 ## Call a method
 
-Pass your inferred server API type (from `InferNamespace<...>`) to `Client<Api>` to get typed property access on `client.rpc` as well as compile-time path, parameter, and return-type inference on `client.call(...)` and `client.void(...)`:
+Start with the [server example](server-rpc.md#define-a-public-method). Pass your inferred server API type (from `InferNamespace<...>`) to `Client<Api>` to get typed property access on `client.rpc` as well as compile-time path, parameter, and return-type inference on `client.call(...)` and `client.void(...)`:
 
 ```ts
 import { Client } from 'typeferry/client'
-import type { GreetingApi } from '../server/greeting'
+import type { GreetingApi } from '../server/methods/greeting'
 
 const typedClient = new Client<GreetingApi>()
 
@@ -56,11 +56,7 @@ interface GreetingInput {
   name: string
 }
 
-interface GreetingResult {
-  message: string
-}
-
-const result = await client.call<GreetingInput, GreetingResult>(
+const result = await client.call<GreetingInput, string>(
   'greeting.hello',
   { name: 'Ada' },
 )

@@ -4,19 +4,17 @@ Deploy the TypeScript server as a Node.js application that owns one HTTP listene
 
 ## Build contract
 
-Applications consume TypeFerry's compiled ESM package exports. Do not point bundlers or TypeScript aliases at package source. The framework build is verified from `typeferry-ts/` with:
+Install the [release tarball](application-framework.md#install-and-add-scripts)
+with npm and commit the lockfile. Use compiled package exports. From the
+application root, run the [template](../../template/README.md#commands) scripts
+if your application defines them:
 
 ```sh
 npm ci
 npm run typecheck
 npm test
 npm run build
-npm pack --dry-run
 ```
-
-Applications install TypeFerry from npm. The [template](../../template/README.md)
-builds and tests against the published package rather than the repository source
-tree.
 
 For conventional applications, `typeferry build` owns the client and server
 compilation and produces `dist/client/` plus `dist/server/index.cjs`. See the

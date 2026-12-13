@@ -5,6 +5,13 @@ and test toolchain through the published `typeferry` package. Applications use
 the framework commands without maintaining TypeFerry-specific Vite, Vitest,
 esbuild, proxy, ESLint, Prettier, or process-orchestration files.
 
+For a first run, use [Getting started](../getting-started.md). For an existing
+application, choose a task:
+
+- [Develop](#develop) · [Test](#test) · [Lint and format](#lint-and-format) · [Git hooks](#git-hooks)
+- [Build](#build) · [Deploy](deployment.md) · [Build for iOS](ios-applications.md)
+- [Configure](#optional-configuration) · [Migrate](#migrate-an-existing-application) · [Upgrade](#upgrade) · [Troubleshoot](#troubleshooting)
+
 ## Install and add scripts
 
 ```sh
@@ -23,6 +30,7 @@ Expose the package-owned commands through the application manifest:
     "lint:fix": "typeferry lint --fix",
     "format": "typeferry format",
     "format:check": "typeferry format --check",
+    "typecheck": "typeferry typecheck",
     "test": "typeferry test",
     "test:unit": "typeferry test unit",
     "test:integration": "typeferry test integration",
@@ -531,20 +539,18 @@ applications can use the typed `extensions` callbacks as a deliberate escape
 hatch:
 
 ```ts
+import { defineConfig } from "typeferry/config";
+
 export default defineConfig({
   extensions: {
     vite: (config, { command }) => ({
       ...config,
       define: { __DEVELOPMENT__: JSON.stringify(command === "develop") },
     }),
-    serverBuild: (options) => ({ ...options, external: ["mongodb"] }),
     test: (config) => ({
       ...config,
       test: { ...config.test, reporters: ["default"] },
     }),
-    afterBuild: async () => {
-      await writeApplicationOwnedArtifacts();
-    },
   },
 });
 ```
@@ -552,8 +558,9 @@ export default defineConfig({
 Callbacks receive the complete framework configuration after defaults are
 applied and must return the complete replacement configuration. They may add
 plugins or tune application-specific behavior, but the application then owns
-the compatibility of every overridden field. `afterBuild` runs only after both
-client and server builds succeed. Prefer the high-level fields whenever they
+the compatibility of every overridden field. `afterBuild` runs after the selected
+target succeeds. Check `target` before using server output because the iOS build
+only builds the client. Prefer the high-level fields whenever they
 represent the requirement. The `test` callback receives all three named Vitest
 projects, so it can extend their reporters, timeouts, setup, transforms, and
 dependency optimization. TypeFerry disables file parallelism for every project
@@ -583,14 +590,17 @@ that workflow.
 
 ## Upgrade
 
+Choose a [release](https://github.com/techstertech/typeferry/releases) and review its changes.
+Use the [install command](#install-and-add-scripts) with the chosen version in both the tag and filename.
+Then verify the application from its root.
+
 ```sh
-npm install https://github.com/techstertech/typeferry/releases/download/v<version>/typeferry-<version>.tgz
 npm run typecheck
 npm test
 npm run build
 ```
 
-Review the package changelog before upgrading. TypeFerry updates its internal
+TypeFerry updates its internal
 toolchain through the package, while applications continue to own dependencies
 they import directly.
 
@@ -627,6 +637,8 @@ with a large upload route can set smaller ceilings for sensitive application
 surfaces using `requestBodySizeLimits`:
 
 ```ts
+import { Server } from "typeferry/server";
+
 const server = new Server({
   maxRequestBodySize: 1024 * 1024 * 1024,
   requestBodySizeLimits: [
@@ -693,6 +705,8 @@ cross-origin. Route handlers that set a header explicitly keep their value.
 Extend CSP for external origins through `ServerOptions.securityHeaders`:
 
 ```ts
+import { Server } from "typeferry/server";
+
 const server = new Server({
   securityHeaders: {
     contentSecurityPolicy: {

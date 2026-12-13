@@ -2,27 +2,56 @@
 
 TypeFerry's TypeScript server runs on Node.js and exposes the same registered methods over HTTP and WebSocket. Import only from the package's public server entry points.
 
-## Create a server
+## Define a public method
+
+Install Zod as a direct application dependency. Define the input once and use
+the schema for both network validation and TypeScript inference.
+
+```ts
+// server/methods/greeting.ts
+import type { ClientNode } from 'typeferry/server'
+import {
+  type InferNamespace,
+  Method,
+  Namespace,
+  Schema,
+  registerNamespace,
+} from 'typeferry/server/decorators'
+import { z } from 'zod'
+
+const greetingInput = z.object({ name: z.string().trim().min(1).max(80) })
+
+@Namespace('greeting')
+class GreetingMethods {
+  @Method()
+  @Schema(greetingInput)
+  async hello(_client: ClientNode, input: z.infer<typeof greetingInput>): Promise<string> {
+    return `Hello, ${input.name}`
+  }
+}
+
+export type GreetingApi = InferNamespace<GreetingMethods, 'greeting'>
+
+export function registerGreetingMethods(): void {
+  registerNamespace(GreetingMethods)
+}
+```
+
+`InferNamespace` includes methods that take a `ClientNode` first and return
+a promise. Keep the type prefix identical to the namespace. Import only the
+type in the [client](client.md#call-a-method) or [React component](react.md#fetch-method-state).
+
+## Start the server
+
+Construct the server before registering methods. Use `listen: false` to finish
+registration and any asynchronous setup before accepting requests.
 
 ```ts
 // server/index.ts
 import { Server } from 'typeferry/server'
+import { registerGreetingMethods } from './methods/greeting'
 
-export const server = new Server({
-  host: '127.0.0.1',
-  port: 8002,
-  allowedContextKeys: ['token'],
-})
-
-await server.isReady()
-```
-
-The server owns its Hono application and Node HTTP listener. Its WebSocket transport attaches before the listener accepts traffic. Shut down cleanly with `await server.shutdown()` (or `await server.close()`).
-
-For applications with asynchronous startup (such as loading routes, auth, or method modules before opening traffic), construct with `listen: false`, optionally set `healthPath`, register routes/methods, and then call `await server.start()`:
-
-```ts
-export const server = new Server({
+const server = new Server({
   host: '127.0.0.1',
   port: 8002,
   listen: false,
@@ -30,56 +59,30 @@ export const server = new Server({
   slowMethodThresholdMs: 1000,
 })
 
-server.registerShutdownHook('database', async () => {
-  await disconnectDatabase()
-})
+async function start(): Promise<void> {
+  registerGreetingMethods()
+  await server.start()
+  server.installSignalHandlers({ timeoutMs: 30_000 })
+}
 
-await registerRoutesAndMethods()
-await server.start()
-server.installSignalHandlers({ timeoutMs: 30_000 })
+void start().catch(async (error: unknown) => {
+  console.error(error)
+  process.exitCode = 1
+  await server.close()
+})
 ```
+
+The server owns its Hono application and Node HTTP listener. With automatic
+listening enabled, wait for `server.isReady()`. Register resource cleanup with
+`server.registerShutdownHook('database', disconnectDatabase)` if the application
+owns a database. For manual shutdown, await `server.shutdown()` or `server.close()`.
+
+## Middleware and access control
 
 Mount Hono authentication/context middleware and error mapping via typed helpers:
 
 - `server.httpMiddleware.auth` / `server.httpMiddleware.context` (or `createServerHttpMiddleware(() => server)`)
 - `createErrorHandler({ mapError, onError })`
-
-## Register a namespace
-
-```ts
-// server/methods/greeting.ts
-import type { ClientNode } from 'typeferry/server'
-import {
-  Method,
-  Namespace,
-  NonSensitive,
-  Protected,
-  Sensitive,
-  registerNamespace,
-} from 'typeferry/server/decorators'
-
-interface GreetingInput {
-  name: string
-}
-
-@Namespace('greeting')
-class GreetingMethods {
-  @Method()
-  @Protected()
-  @Sensitive()
-  hello(_client: ClientNode, input: GreetingInput): string {
-    return `Hello, ${input.name}`
-  }
-
-  @Method()
-  @NonSensitive()
-  status(): string {
-    return 'ok'
-  }
-}
-
-registerNamespace(GreetingMethods)
-```
 
 The client calls this method as `greeting.hello`. Decorators also support middleware, schemas, caching, and `@Sensitive()` telemetry redaction (hiding parameters, results, and errors on `METHOD_EXECUTION` and `METHOD_ERROR` events).
 

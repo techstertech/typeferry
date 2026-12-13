@@ -40,14 +40,13 @@ user cancellation.
 
 ## Fetch method state
 
-Pass your server API type and method path to `useMethod<Api, Path>` to infer `params`, `defaultValue`, `parse`, and `result`:
+Use the [server example](server-rpc.md#define-a-public-method) and add this component to the same file as `App`. Pass your server API type and method path to `useMethod<Api, Path>` to infer `params`, `defaultValue`, `parse`, and `result`:
 
 ```tsx
-import { useMethod, useRpc } from 'typeferry/react'
-import type { GreetingApi } from '../server/greeting'
+import { useMethod } from 'typeferry/react'
+import type { GreetingApi } from '../server/methods/greeting'
 
 function Greeting(): React.JSX.Element {
-  const rpc = useRpc<GreetingApi>()
   const greeting = useMethod<GreetingApi, 'greeting.hello'>({
     method: 'greeting.hello',
     params: { name: 'Ada' },
@@ -57,14 +56,7 @@ function Greeting(): React.JSX.Element {
   if (greeting.loading) return <p>Loading…</p>
   if (greeting.error) return <p role="alert">Request failed</p>
 
-  return (
-    <div>
-      <p>{greeting.result}</p>
-      <button onClick={() => void rpc?.greeting.hello({ name: 'Grace' })}>
-        Greet Grace
-      </button>
-    </div>
-  )
+  return <p>{greeting.result}</p>
 }
 ```
 

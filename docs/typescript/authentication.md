@@ -17,8 +17,15 @@ export function configureAuth(server: Server): void {
 
       return { user: { _id: 'local-user' } }
     },
-    async logIn(input) {
-      if (input.token !== DEVELOPMENT_TOKEN) return null
+    async logIn(input: unknown) {
+      if (
+        typeof input !== 'object' ||
+        input === null ||
+        !('token' in input) ||
+        input.token !== DEVELOPMENT_TOKEN
+      ) {
+        return null
+      }
 
       return { token: DEVELOPMENT_TOKEN }
     },

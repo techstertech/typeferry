@@ -4,6 +4,9 @@ TypeFerry can build an existing React client into a bundled Capacitor iOS app.
 Native integration is opt-in; ordinary web builds do not import Capacitor.
 
 ```ts
+// typeferry.config.ts
+import { defineConfig } from 'typeferry/config'
+
 export default defineConfig({
   application: { id: 'com.example.app', name: 'Example' },
   client: { targets: { ios: {

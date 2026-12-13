@@ -27,19 +27,24 @@ import { WorkOS } from '@workos-inc/node'
 import { Server } from 'typeferry/server'
 import { createWorkOSPlugin } from 'typeferry/workos/server'
 
-const workosSdk = new WorkOS(process.env.WORKOS_API_KEY, {
-  clientId: process.env.WORKOS_CLIENT_ID,
-})
+function requiredEnv(name: string): string {
+  const value = process.env[name]
+  if (!value) throw new Error(`Missing ${name}`)
+  return value
+}
+
+const clientId = requiredEnv('WORKOS_CLIENT_ID')
+const workosSdk = new WorkOS(requiredEnv('WORKOS_API_KEY'), { clientId })
 
 const workos = createWorkOSPlugin({
   workos: workosSdk,
-  clientId: process.env.WORKOS_CLIENT_ID!,
+  clientId,
   redirectUri: 'https://app.example.com/oauth/workos/callback',
-  cookiePassword: process.env.WORKOS_COOKIE_PASSWORD!, // >= 32 characters
+  cookiePassword: requiredEnv('WORKOS_COOKIE_PASSWORD'), // >= 32 characters
   allowedOrigins: ['https://app.example.com'],
   orgChannelAuthorization: true,
   webhooks: {
-    secret: process.env.WORKOS_WEBHOOK_SECRET!,
+    secret: requiredEnv('WORKOS_WEBHOOK_SECRET'),
     onRevocation: async event => {
       // Optional: publish to Redis in multi-instance deployments so peer
       // instances call workos.evictSession / workos.evictOrganizationMember.
@@ -208,7 +213,7 @@ export function AppRoot({ children }: { children: React.ReactNode }) {
 
 ### Fast deterministic tests (`typeferry/workos/testing`)
 
-Use `createFakeWorkOS()` to test RBAC, organization switching, single-flight refresh, and signed webhook revocation over real TypeFerry HTTP and WebSocket transports with zero network calls and no `@workos-inc/node` dependency:
+Use `createFakeWorkOS()` to test RBAC, organization switching, single-flight refresh, and signed webhook revocation over real TypeFerry HTTP and WebSocket transports without reaching WorkOS and no `@workos-inc/node` dependency:
 
 ```ts
 import { createWorkOSPlugin } from 'typeferry/workos/server'
@@ -235,6 +240,8 @@ npx @workos/emulate --port 4100 --interactive
 Point your `WorkOS` SDK at the local emulator:
 
 ```ts
+import { WorkOS } from '@workos-inc/node'
+
 const workosSdk = new WorkOS('sk_test_default', {
   apiHostname: '127.0.0.1',
   port: 4100,

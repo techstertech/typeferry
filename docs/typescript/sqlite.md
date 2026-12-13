@@ -67,7 +67,14 @@ import {
   type TaskItem,
 } from '../common/publications'
 
-export const server = new Server({ port: 3000 })
+export const server = new Server({ port: 8002, listen: false })
+
+const taskRows = z.array(z.object({
+  id: z.string().min(1),
+  title: z.string(),
+  priority: z.number().int(),
+  projectName: z.string(),
+}))
 
 const tasksByOwner = defineSqliteLivePublication(TasksByOwner, {
   tables: ['projects', 'tasks'],
@@ -78,7 +85,7 @@ const tasksByOwner = defineSqliteLivePublication(TasksByOwner, {
     }
     return { ownerId: args.ownerId }
   },
-  query: (db, scope) =>
+  query: (db, scope): readonly TaskItem[] => taskRows.parse(
     db
       .prepare(`
         SELECT
@@ -90,7 +97,8 @@ const tasksByOwner = defineSqliteLivePublication(TasksByOwner, {
         JOIN projects p ON p.id = t.project_id
         WHERE p.owner_id = ?
       `)
-      .all(scope.ownerId) as unknown as readonly TaskItem[],
+      .all(scope.ownerId),
+  ),
 })
 
 const topTasksForOwner = defineSqliteLivePublication(TopTasksForOwner, {
@@ -106,7 +114,7 @@ const topTasksForOwner = defineSqliteLivePublication(TopTasksForOwner, {
     }
     return { ownerId: args.ownerId }
   },
-  query: (db, scope, args) =>
+  query: (db, scope, args): readonly TaskItem[] => taskRows.parse(
     db
       .prepare(`
         SELECT
@@ -120,7 +128,8 @@ const topTasksForOwner = defineSqliteLivePublication(TopTasksForOwner, {
         ORDER BY t.priority DESC, t.id ASC
         LIMIT ?
       `)
-      .all(scope.ownerId, args.limit) as unknown as readonly TaskItem[],
+      .all(scope.ownerId, args.limit),
+  ),
 })
 
 export const sqlite = createTypeFerrySqlite({
@@ -150,13 +159,16 @@ export const sqlite = createTypeFerrySqlite({
 })
 ```
 
-For unauthenticated single-user local tools, opt out explicitly per publication
-with `protected: false`. Publications default to `protected: true`.
+Configure [authentication](authentication.md) on this server, then call
+`await server.start()` inside your startup function. Publications require
+authentication by default. For single-user local tools, `protected: false`
+disables that check. Both examples still check `client.userId`, so an anonymous
+tool also needs its own authorization policy.
 
 ## 3. Mutate data with `sqlite.transaction()`
 
 Use `sqlite.db` directly for native prepared statements, and wrap multi-step
-writes in `sqlite.transaction(fn)`:
+writes in `sqlite.transaction(fn)`. Here `userId` comes from the authenticated server context.
 
 ```ts
 sqlite.transaction(db => {
@@ -210,6 +222,8 @@ export function TaskList({ ownerId }: { readonly ownerId: string }) {
 ```
 
 ### Framework-agnostic client (`typeferry/sqlite`)
+
+Reuse the authenticated `client` and the current user’s `userId`.
 
 ```ts
 import { createSqliteLiveView } from 'typeferry/sqlite'
