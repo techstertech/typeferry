@@ -11,9 +11,15 @@ import {
 import os from 'node:os'
 import path from 'node:path'
 
-import type { HookCommand, ResolvedApplicationConfig } from './config'
+import type {
+  HookCommand,
+  ResolvedApplicationConfig,
+  ResolvedPreCommitTypecheckConfig,
+  ResolvedPreCommitTypecheckSetting,
+} from './config'
 import { runFormat } from './format'
 import { runLint } from './lint'
+import { runTypecheck } from './typecheck'
 
 /**
  * Default file extensions formatted during `typeferry pre-commit`.
@@ -601,10 +607,20 @@ async function rollbackPartiallyStagedEntries(
 async function runPreCommitTypecheck(
   config: ResolvedApplicationConfig,
   gitTopLevel: string,
-  typecheckConfig: true | HookCommand,
+  typecheckConfig: Exclude<ResolvedPreCommitTypecheckSetting, false>,
 ): Promise<number> {
-  if (typecheckConfig !== true) {
+  if (typeof typecheckConfig === 'string' || Array.isArray(typecheckConfig)) {
     return runHookCommand(typecheckConfig, config.root, [])
+  }
+
+  if (typecheckConfig !== true) {
+    const typecheckOptions = typecheckConfig as ResolvedPreCommitTypecheckConfig
+    return runTypecheck(config, {
+      ...(typecheckOptions.group !== undefined
+        ? { groups: [typecheckOptions.group] }
+        : {}),
+      tscArguments: [],
+    })
   }
 
   const manifestPath = path.join(config.root, 'package.json')

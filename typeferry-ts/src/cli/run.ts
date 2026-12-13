@@ -49,6 +49,17 @@ export async function runCli(arguments_: readonly string[]): Promise<void> {
 
   if (parsed.command === 'typecheck') {
     const exitCode = await runTypecheck(config, {
+      groups: parsed.groups,
+      files: parsed.files,
+      changed: parsed.changed,
+      staged: parsed.staged,
+      failFast: parsed.failFast,
+      ...(parsed.base !== undefined ? { base: parsed.base } : {}),
+      ...(parsed.concurrency !== undefined
+        ? { concurrency: parsed.concurrency }
+        : {}),
+      ...(parsed.engine !== undefined ? { engine: parsed.engine } : {}),
+      ...(parsed.cache !== undefined ? { cache: parsed.cache } : {}),
       tscArguments: parsed.tscArguments,
     })
     if (exitCode !== 0) process.exitCode = exitCode

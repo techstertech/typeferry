@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   DEFAULT_APPLICATION_CONFIG,
+  DEFAULT_TYPECHECK_CACHE_DIR,
   defineConfig,
   loadApplicationConfig,
   resolveApplicationConfig,
@@ -112,8 +113,109 @@ describe("application configuration", () => {
       typecheck: {
         projects: ["packages/worker/tsconfig.json"],
         maxOldSpaceSizeMb: 4096,
+        groups: {},
+        incremental: true,
+        cacheDir: DEFAULT_TYPECHECK_CACHE_DIR,
+        engine: "tsc",
       },
     });
+  });
+
+  it("validates structured typecheck projects, groups, engine, cacheDir, and concurrency", () => {
+    const configured = resolveApplicationConfig(
+      "/workspace/application",
+      defineConfig({
+        typecheck: {
+          projects: [
+            "tsconfig.json",
+            {
+              path: "./packages/worker/tsconfig.json",
+              name: "worker",
+              groups: ["runtime", "all"],
+              maxOldSpaceSizeMb: 2048,
+              mode: "build",
+              engine: "tsc",
+              incremental: false,
+            },
+            {
+              path: "tsconfig.tests.json",
+              name: "tests",
+              engine: "tsgo",
+            },
+          ],
+          groups: {
+            runtime: ["tsconfig.json", "worker"],
+            all: ["tsconfig.json", "worker", "tests"],
+          },
+          defaultGroup: "runtime",
+          concurrency: 3,
+          incremental: true,
+          cacheDir: ".cache/tsbuildinfo",
+          engine: "tsc",
+          maxOldSpaceSizeMb: 4096,
+        },
+      }),
+    );
+
+    expect(configured.typecheck).toEqual({
+      projects: [
+        "tsconfig.json",
+        {
+          path: "packages/worker/tsconfig.json",
+          name: "worker",
+          groups: ["runtime", "all"],
+          maxOldSpaceSizeMb: 2048,
+          mode: "build",
+          engine: "tsc",
+          incremental: false,
+        },
+        {
+          path: "tsconfig.tests.json",
+          name: "tests",
+          engine: "tsgo",
+        },
+      ],
+      groups: {
+        runtime: ["tsconfig.json", "worker"],
+        all: ["tsconfig.json", "worker", "tests"],
+      },
+      defaultGroup: "runtime",
+      concurrency: 3,
+      incremental: true,
+      cacheDir: ".cache/tsbuildinfo",
+      engine: "tsc",
+      maxOldSpaceSizeMb: 4096,
+    });
+  });
+
+  it.each([
+    { typecheck: { cacheDir: "/tmp/abs-cache" } },
+    { typecheck: { cacheDir: "../escape" } },
+    { typecheck: { cacheDir: "." } },
+    { typecheck: { cacheDir: "a\0b" } },
+    { typecheck: { projects: ["/abs/tsconfig.json"] } },
+    { typecheck: { projects: ["../tsconfig.json"] } },
+    { typecheck: { projects: ["tsconfig.json", "./tsconfig.json"] } },
+    {
+      typecheck: {
+        projects: [
+          { path: "a/tsconfig.json", name: "dup" },
+          { path: "b/tsconfig.json", name: "dup" },
+        ],
+      },
+    },
+    { typecheck: { defaultGroup: "missing" } },
+    { typecheck: { concurrency: 0 } },
+    { typecheck: { concurrency: 1.5 } },
+    { typecheck: { engine: "swc" } },
+    { typecheck: { projects: [{ path: "tsconfig.json", mode: "emit" }] } },
+    { typecheck: { projects: [{ path: "tsconfig.json", name: "bad name" }] } },
+    { typecheck: { groups: { "bad group": ["tsconfig.json"] } } },
+    { typecheck: { extraKey: true } },
+  ])("rejects invalid typecheck configuration: %j", (invalidConfig) => {
+    expect(() =>
+      resolveApplicationConfig("/workspace/application", invalidConfig),
+    ).toThrow();
   });
 
   it("rejects unsupported configuration fields", () => {
@@ -303,6 +405,34 @@ describe("application configuration", () => {
       postCommit: ["git rev-parse HEAD > commit"],
       prePush: [["./scripts/audit.sh"]],
     });
+    const preCommitObjectTypecheck = resolveApplicationConfig(
+      "/workspace/application",
+      defineConfig({
+        hooks: {
+          preCommit: {
+            typecheck: { mode: "staged", group: "runtime" },
+          },
+        },
+      }),
+    );
+    expect(preCommitObjectTypecheck.hooks.preCommit.typecheck).toEqual({
+      mode: "staged",
+      group: "runtime",
+    });
+
+    const preCommitDefaultModeTypecheck = resolveApplicationConfig(
+      "/workspace/application",
+      defineConfig({
+        hooks: {
+          preCommit: {
+            typecheck: {},
+          },
+        },
+      }),
+    );
+    expect(preCommitDefaultModeTypecheck.hooks.preCommit.typecheck).toEqual({
+      mode: "full",
+    });
   });
 
   it.each([
@@ -310,6 +440,9 @@ describe("application configuration", () => {
     { hooks: { postCommit: [""] } },
     { hooks: { prePush: [["echo", "a\0b"]] } },
     { hooks: { preCommit: { formatExtensions: ["yaml"] } } },
+    { hooks: { preCommit: { typecheck: { mode: "incremental" } } } },
+    { hooks: { preCommit: { typecheck: { group: "bad group" } } } },
+    { hooks: { preCommit: { typecheck: { extra: true } } } },
     { hooks: { extraKey: true } },
     { hooks: { preCommit: { extraKey: true } } },
   ])("rejects invalid hooks configuration: %j", (invalidConfig) => {

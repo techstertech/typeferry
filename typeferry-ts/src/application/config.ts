@@ -43,10 +43,32 @@ export type ApplicationTarget = 'web' | 'ios';
 export type ManagedHookName = 'pre-commit' | 'post-commit' | 'pre-push';
 export type HookCommand = string | readonly string[];
 
+export type PreCommitTypecheckMode = 'full' | 'staged';
+
+export interface PreCommitTypecheckConfig {
+  readonly mode?: PreCommitTypecheckMode | undefined;
+  readonly group?: string | undefined;
+}
+
+export interface ResolvedPreCommitTypecheckConfig {
+  readonly mode: PreCommitTypecheckMode;
+  readonly group?: string;
+}
+
+export type PreCommitTypecheckSetting =
+  | boolean
+  | HookCommand
+  | PreCommitTypecheckConfig;
+
+export type ResolvedPreCommitTypecheckSetting =
+  | boolean
+  | HookCommand
+  | ResolvedPreCommitTypecheckConfig;
+
 export interface PreCommitHookConfig {
   readonly format?: boolean | undefined;
   readonly lint?: boolean | undefined;
-  readonly typecheck?: boolean | HookCommand | undefined;
+  readonly typecheck?: PreCommitTypecheckSetting | undefined;
   readonly formatExtensions?: readonly string[] | undefined;
   readonly lintExtensions?: readonly string[] | undefined;
   readonly commands?: readonly HookCommand[] | undefined;
@@ -63,7 +85,7 @@ export interface ResolvedPreCommitHookConfig {
   readonly enabled: boolean;
   readonly format: boolean;
   readonly lint: boolean;
-  readonly typecheck: boolean | HookCommand;
+  readonly typecheck: ResolvedPreCommitTypecheckSetting;
   readonly formatExtensions: readonly string[];
   readonly lintExtensions: readonly string[];
   readonly commands: readonly HookCommand[];
@@ -137,8 +159,30 @@ export interface ClientTargetAlias {
   readonly ios: string;
 }
 
+export const DEFAULT_TYPECHECK_CACHE_DIR = 'node_modules/.cache/typeferry/typecheck';
+export type TypecheckEngine = 'tsc' | 'tsgo';
+export type TypecheckProjectMode = 'noEmit' | 'build';
+
+export interface TypecheckProjectConfig {
+  readonly path: string;
+  readonly name?: string | undefined;
+  readonly groups?: readonly string[] | undefined;
+  readonly maxOldSpaceSizeMb?: number | undefined;
+  readonly mode?: TypecheckProjectMode | undefined;
+  readonly engine?: TypecheckEngine | undefined;
+  readonly incremental?: boolean | undefined;
+}
+
+export type TypecheckProjectEntry = string | TypecheckProjectConfig;
+
 export interface TypecheckConfig {
-  readonly projects?: readonly string[] | undefined;
+  readonly projects?: readonly TypecheckProjectEntry[] | undefined;
+  readonly groups?: Readonly<Record<string, readonly string[]>> | undefined;
+  readonly defaultGroup?: string | undefined;
+  readonly concurrency?: number | undefined;
+  readonly incremental?: boolean | undefined;
+  readonly cacheDir?: string | undefined;
+  readonly engine?: TypecheckEngine | undefined;
   readonly maxOldSpaceSizeMb?: number | undefined;
 }
 
@@ -243,7 +287,13 @@ export interface ResolvedApplicationConfig {
     };
   };
   readonly typecheck: {
-    readonly projects: readonly string[];
+    readonly projects: readonly TypecheckProjectEntry[];
+    readonly groups: Readonly<Record<string, readonly string[]>>;
+    readonly defaultGroup?: string;
+    readonly concurrency?: number;
+    readonly incremental: boolean;
+    readonly cacheDir: string;
+    readonly engine: TypecheckEngine;
     readonly maxOldSpaceSizeMb?: number;
   };
   readonly hooks: ResolvedHooksConfig;
@@ -345,11 +395,54 @@ const hookCommandSchema = z.union([
 const hookExtensionSchema = z
   .string()
   .regex(/^\.[a-z0-9]+$/iu, 'Expected a file extension starting with "."');
+const typecheckIdentifierSchema = z
+  .string()
+  .trim()
+  .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/u, 'Expected an identifier using letters, numbers, ".", "_", or "-"');
+const typecheckEngineSchema = z.enum(['tsc', 'tsgo']);
+const typecheckProjectModeSchema = z.enum(['noEmit', 'build']);
+const relativeContainedPathSchema = nativeOptionStringSchema
+  .refine(
+    (value) => !path.isAbsolute(value) && !/^[a-zA-Z]:[\\/]/u.test(value) && !value.startsWith('\\'),
+    'Expected a relative path contained within the application root',
+  )
+  .transform(normalizeRelativePath)
+  .refine(
+    (value) => value !== '' && value !== '.' && value !== '..' && !value.startsWith('../'),
+    'Expected a relative path contained within the application root',
+  );
+const typecheckProjectObjectSchema = z
+  .object({
+    path: relativeContainedPathSchema,
+    name: typecheckIdentifierSchema.optional(),
+    groups: z.array(typecheckIdentifierSchema).optional(),
+    maxOldSpaceSizeMb: z.number().int().positive().optional(),
+    mode: typecheckProjectModeSchema.optional(),
+    engine: typecheckEngineSchema.optional(),
+    incremental: z.boolean().optional(),
+  })
+  .strict();
+const typecheckProjectEntrySchema = z.union([
+  relativeContainedPathSchema,
+  typecheckProjectObjectSchema,
+]);
+const typecheckGroupMemberSchema = nativeOptionStringSchema.refine(
+  (value) => !path.isAbsolute(value) && !value.startsWith('..'),
+  'Expected a project name or relative tsconfig path',
+);
+const preCommitTypecheckObjectSchema = z
+  .object({
+    mode: z.enum(['full', 'staged']).optional(),
+    group: typecheckIdentifierSchema.optional(),
+  })
+  .strict();
 const preCommitHookSchema = z
   .object({
     format: z.boolean().optional(),
     lint: z.boolean().optional(),
-    typecheck: z.union([z.boolean(), hookCommandSchema]).optional(),
+    typecheck: z
+      .union([z.boolean(), hookCommandSchema, preCommitTypecheckObjectSchema])
+      .optional(),
     formatExtensions: z.array(hookExtensionSchema).optional(),
     lintExtensions: z.array(hookExtensionSchema).optional(),
     commands: z.array(hookCommandSchema).optional(),
@@ -436,10 +529,57 @@ const configSchema = z
       .optional(),
     typecheck: z
       .object({
-        projects: z.array(nativeOptionStringSchema).optional(),
+        projects: z.array(typecheckProjectEntrySchema).optional(),
+        groups: z.record(typecheckIdentifierSchema, z.array(typecheckGroupMemberSchema)).optional(),
+        defaultGroup: typecheckIdentifierSchema.optional(),
+        concurrency: z.number().int().positive().optional(),
+        incremental: z.boolean().optional(),
+        cacheDir: relativeContainedPathSchema.optional(),
+        engine: typecheckEngineSchema.optional(),
         maxOldSpaceSizeMb: z.number().int().positive().optional(),
       })
       .strict()
+      .superRefine((value, context) => {
+        const seenPaths = new Set<string>();
+        const seenNames = new Set<string>();
+        const declaredGroups = new Set(Object.keys(value.groups ?? {}));
+
+        for (const entry of value.projects ?? []) {
+          const entryPath = typeof entry === 'string' ? entry : entry.path;
+          if (seenPaths.has(entryPath)) {
+            context.addIssue({
+              code: 'custom',
+              path: ['projects'],
+              message: `Duplicate typecheck project path: ${entryPath}`,
+            });
+          }
+          seenPaths.add(entryPath);
+
+          if (typeof entry !== 'string') {
+            if (entry.name !== undefined) {
+              if (seenNames.has(entry.name)) {
+                context.addIssue({
+                  code: 'custom',
+                  path: ['projects'],
+                  message: `Duplicate typecheck project name: ${entry.name}`,
+                });
+              }
+              seenNames.add(entry.name);
+            }
+            for (const group of entry.groups ?? []) {
+              declaredGroups.add(group);
+            }
+          }
+        }
+
+        if (value.defaultGroup !== undefined && !declaredGroups.has(value.defaultGroup)) {
+          context.addIssue({
+            code: 'custom',
+            path: ['defaultGroup'],
+            message: `Unknown typecheck defaultGroup: ${value.defaultGroup}`,
+          });
+        }
+      })
       .optional(),
     hooks: hooksSchema.optional(),
   })
@@ -502,7 +642,11 @@ export const DEFAULT_APPLICATION_CONFIG = {
     },
   },
   typecheck: {
-    projects: [] as readonly string[],
+    projects: [] as readonly TypecheckProjectEntry[],
+    groups: {} as Readonly<Record<string, readonly string[]>>,
+    incremental: true,
+    cacheDir: DEFAULT_TYPECHECK_CACHE_DIR,
+    engine: "tsc" as TypecheckEngine,
   },
   hooks: {
     runner: [] as readonly string[],
@@ -616,6 +760,24 @@ export function resolveApplicationConfig(
       projects:
         config.typecheck?.projects ??
         DEFAULT_APPLICATION_CONFIG.typecheck.projects,
+      groups:
+        config.typecheck?.groups ??
+        DEFAULT_APPLICATION_CONFIG.typecheck.groups,
+      ...(config.typecheck?.defaultGroup !== undefined
+        ? { defaultGroup: config.typecheck.defaultGroup }
+        : {}),
+      ...(config.typecheck?.concurrency !== undefined
+        ? { concurrency: config.typecheck.concurrency }
+        : {}),
+      incremental:
+        config.typecheck?.incremental ??
+        DEFAULT_APPLICATION_CONFIG.typecheck.incremental,
+      cacheDir:
+        config.typecheck?.cacheDir ??
+        DEFAULT_APPLICATION_CONFIG.typecheck.cacheDir,
+      engine:
+        config.typecheck?.engine ??
+        DEFAULT_APPLICATION_CONFIG.typecheck.engine,
       ...(config.typecheck?.maxOldSpaceSizeMb !== undefined
         ? { maxOldSpaceSizeMb: config.typecheck.maxOldSpaceSizeMb }
         : {}),
@@ -657,8 +819,7 @@ function resolvePreCommitHookConfig(
     enabled: true,
     format: preCommit.format ?? DEFAULT_APPLICATION_CONFIG.hooks.preCommit.format,
     lint: preCommit.lint ?? DEFAULT_APPLICATION_CONFIG.hooks.preCommit.lint,
-    typecheck:
-      preCommit.typecheck ?? DEFAULT_APPLICATION_CONFIG.hooks.preCommit.typecheck,
+    typecheck: resolvePreCommitTypecheckSetting(preCommit.typecheck),
     formatExtensions: (preCommit.formatExtensions ?? []).map((extension) =>
       extension.toLowerCase(),
     ),
@@ -785,6 +946,27 @@ function packageNameFromSpecifier(specifier: string): string {
  */
 export function parseBrowserName(raw: string): BrowserName {
   return browserNameSchema.parse(raw.trim());
+}
+
+function resolvePreCommitTypecheckSetting(
+  setting: PreCommitHookConfig['typecheck'],
+): ResolvedPreCommitTypecheckSetting {
+  if (setting === undefined) {
+    return DEFAULT_APPLICATION_CONFIG.hooks.preCommit.typecheck;
+  }
+  if (typeof setting === 'boolean' || typeof setting === 'string' || Array.isArray(setting)) {
+    return setting;
+  }
+  const objectSetting = setting as PreCommitTypecheckConfig;
+  return {
+    mode: objectSetting.mode ?? 'full',
+    ...(objectSetting.group !== undefined ? { group: objectSetting.group } : {}),
+  };
+}
+
+function normalizeRelativePath(rawPath: string): string {
+  const posixPath = rawPath.trim().replaceAll('\\', '/');
+  return path.posix.normalize(posixPath).replace(/^\.\//u, '');
 }
 
 function withEnvironmentOverrides(config: TypeFerryConfig): TypeFerryConfig {

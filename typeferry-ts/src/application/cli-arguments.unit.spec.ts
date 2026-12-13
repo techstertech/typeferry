@@ -18,13 +18,86 @@ describe('application CLI arguments', () => {
     })
     expect(parseCliArguments(['typecheck'])).toEqual({
       command: 'typecheck',
+      groups: [],
+      files: [],
+      changed: false,
+      staged: false,
+      failFast: false,
       tscArguments: [],
     })
     expect(
       parseCliArguments(['typecheck', '--', '-p', 'tsconfig.develop.json']),
     ).toEqual({
       command: 'typecheck',
+      groups: [],
+      files: [],
+      changed: false,
+      staged: false,
+      failFast: false,
       tscArguments: ['-p', 'tsconfig.develop.json'],
+    })
+    expect(
+      parseCliArguments([
+        'typecheck',
+        '--group',
+        'runtime',
+        '--group',
+        'unit-tests',
+        '--group',
+        'runtime',
+        '--concurrency',
+        '3',
+        '--engine',
+        'tsgo',
+        '--no-cache',
+        '--fail-fast',
+        '--files',
+        'server/a.ts',
+        'server/b.ts',
+        '--files',
+        'common/c.ts',
+        '--',
+        '--noErrorTruncation',
+      ]),
+    ).toEqual({
+      command: 'typecheck',
+      groups: ['runtime', 'unit-tests'],
+      files: ['server/a.ts', 'server/b.ts', 'common/c.ts'],
+      changed: false,
+      staged: false,
+      failFast: true,
+      concurrency: 3,
+      engine: 'tsgo',
+      cache: false,
+      tscArguments: ['--noErrorTruncation'],
+    })
+    expect(
+      parseCliArguments([
+        'typecheck',
+        '--changed',
+        '--base',
+        'origin/main',
+        '--incremental',
+      ]),
+    ).toEqual({
+      command: 'typecheck',
+      groups: [],
+      files: [],
+      changed: true,
+      staged: false,
+      failFast: false,
+      base: 'origin/main',
+      cache: true,
+      tscArguments: [],
+    })
+    expect(parseCliArguments(['typecheck', '--staged'])).toEqual({
+      command: 'typecheck',
+      groups: [],
+      files: [],
+      changed: false,
+      staged: true,
+      failFast: false,
+      tscArguments: [],
     })
     expect(parseCliArguments(['test', 'browser', '--watch'])).toEqual({
       command: 'test',
@@ -117,6 +190,22 @@ describe('application CLI arguments', () => {
     expect(() => parseCliArguments(['clean', '--unknown'])).toThrow()
     expect(() => parseCliArguments(['clean', '--cache', '--cache'])).toThrow()
     expect(() => parseCliArguments(['typecheck', '-p', 'tsconfig.json'])).toThrow()
+    expect(() => parseCliArguments(['typecheck', '--group'])).toThrow()
+    expect(() => parseCliArguments(['typecheck', '--concurrency', '0'])).toThrow()
+    expect(() => parseCliArguments(['typecheck', '--concurrency', 'abc'])).toThrow()
+    expect(() => parseCliArguments(['typecheck', '--concurrency', '2', '--concurrency', '3'])).toThrow()
+    expect(() => parseCliArguments(['typecheck', '--engine', 'swc'])).toThrow()
+    expect(() => parseCliArguments(['typecheck', '--engine', 'tsc', '--engine', 'tsgo'])).toThrow()
+    expect(() => parseCliArguments(['typecheck', '--files'])).toThrow()
+    expect(() => parseCliArguments(['typecheck', '--files', '--changed'])).toThrow()
+    expect(() => parseCliArguments(['typecheck', '--base', 'origin/main'])).toThrow()
+    expect(() => parseCliArguments(['typecheck', '--changed', '--staged'])).toThrow()
+    expect(() => parseCliArguments(['typecheck', '--staged', '--files', 'a.ts'])).toThrow()
+    expect(() => parseCliArguments(['typecheck', '--no-cache', '--incremental'])).toThrow()
+    expect(() => parseCliArguments(['typecheck', '--changed', '--changed'])).toThrow()
+    expect(() => parseCliArguments(['typecheck', '--staged', '--staged'])).toThrow()
+    expect(() => parseCliArguments(['typecheck', '--fail-fast', '--fail-fast'])).toThrow()
+    expect(() => parseCliArguments(['typecheck', 'a.ts'])).toThrow()
   })
 })
 

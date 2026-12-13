@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 
-import type { ResolvedApplicationConfig } from './config'
+import type { ResolvedApplicationConfig, TypecheckEngine } from './config'
 import {
   hasCliFlag,
   resolvePackageBinaryFromRoot,
@@ -55,7 +55,11 @@ export function resolveTypecheckProjects(
   }
 
   for (const configuredProject of config.typecheck.projects) {
-    addIfMissing(configuredProject)
+    const relativeProject =
+      typeof configuredProject === 'string'
+        ? configuredProject
+        : configuredProject.path
+    addIfMissing(relativeProject)
   }
 
   return projects
@@ -120,13 +124,27 @@ export function buildTypecheckInvocations(
   )
 }
 
+export interface RunTypecheckOptions {
+  readonly groups?: readonly string[] | undefined
+  readonly files?: readonly string[] | undefined
+  readonly changed?: boolean | undefined
+  readonly staged?: boolean | undefined
+  readonly failFast?: boolean | undefined
+  readonly base?: string | undefined
+  readonly concurrency?: number | undefined
+  readonly engine?: TypecheckEngine | undefined
+  readonly cache?: boolean | undefined
+  readonly cwd?: string | undefined
+  readonly tscArguments: readonly string[]
+}
+
 /**
  * Executes strict non-emitting TypeScript verification across application,
  * config, and configured extra `tsconfig` projects.
  */
 export async function runTypecheck(
   config: ResolvedApplicationConfig,
-  options: { readonly tscArguments: readonly string[] },
+  options: RunTypecheckOptions,
 ): Promise<number> {
   const tscBinary = resolvePackageBinaryFromRoot(
     config.root,

@@ -1,4 +1,4 @@
-import type { ManagedHookName } from './config'
+import type { ManagedHookName, TypecheckEngine } from './config'
 
 export type TestProjectName = 'unit' | 'integration' | 'browser'
 
@@ -52,7 +52,19 @@ export type CliArguments =
   | { readonly command: 'help' }
   | { readonly command: 'build'; readonly target?: 'ios' }
   | { readonly command: 'clean'; readonly cacheOnly: boolean }
-  | { readonly command: 'typecheck'; readonly tscArguments: readonly string[] }
+  | {
+      readonly command: 'typecheck'
+      readonly groups: readonly string[]
+      readonly files: readonly string[]
+      readonly changed: boolean
+      readonly staged: boolean
+      readonly failFast: boolean
+      readonly base?: string
+      readonly concurrency?: number
+      readonly engine?: TypecheckEngine
+      readonly cache?: boolean
+      readonly tscArguments: readonly string[]
+    }
   | {
       readonly command: 'audit'
       readonly skipNode: boolean
@@ -134,7 +146,7 @@ const DEFAULT_CLEAN_RELEASES_KEEP = 5
 const POSITIVE_INTEGER_PATTERN = /^[1-9][0-9]*$/u
 
 export const CLI_USAGE =
-  'Usage: typeferry <help|--help|-h|develop [-- server-args...]|build [--target ios]|clean [--cache]|typecheck [-- tsc-args...]|audit [--skip-node] [--skip-packages] [--max-attempts N]|package-runtime [--source dir] --output dir [--roots-file json] [--root pkg]|smoke client [--dir dir] [--settle-ms ms] [--fatal-heading text]|native <add|sync|open|devices|doctor|run|logs|screenshot|verify-bridge|prepare-release|release|upload|clean-releases> ios [options] [-- xcodebuild-args...]|lint [--fix] [--cache] [-- eslint-args...]|format [--check] [-- prettier-args...]|hooks <install [--force]|uninstall|run <pre-commit|post-commit|pre-push>> [-- hook-args...]|pre-commit [--no-format] [--no-lint] [--no-typecheck]|test [unit|integration|browser] [--watch] [-- vitest-args...]>'
+  'Usage: typeferry <help|--help|-h|develop [-- server-args...]|build [--target ios]|clean [--cache]|typecheck [--group name]... [--concurrency N] [--files path...]... [--changed [--base ref]] [--staged] [--engine tsc|tsgo] [--no-cache|--incremental] [--fail-fast] [-- tsc-args...]|audit [--skip-node] [--skip-packages] [--max-attempts N]|package-runtime [--source dir] --output dir [--roots-file json] [--root pkg]|smoke client [--dir dir] [--settle-ms ms] [--fatal-heading text]|native <add|sync|open|devices|doctor|run|logs|screenshot|verify-bridge|prepare-release|release|upload|clean-releases> ios [options] [-- xcodebuild-args...]|lint [--fix] [--cache] [-- eslint-args...]|format [--check] [-- prettier-args...]|hooks <install [--force]|uninstall|run <pre-commit|post-commit|pre-push>> [-- hook-args...]|pre-commit [--no-format] [--no-lint] [--no-typecheck]|test [unit|integration|browser] [--watch] [-- vitest-args...]>'
 
 export function parseCliArguments(arguments_: readonly string[]): CliArguments {
   const [command, ...rest] = arguments_
@@ -194,15 +206,156 @@ function parseCleanArguments(arguments_: readonly string[]): CliArguments {
 }
 
 function parseTypecheckArguments(arguments_: readonly string[]): CliArguments {
-  if (arguments_.length === 0) {
-    return { command: 'typecheck', tscArguments: [] }
+  const { ownArguments, forwardedArguments } =
+    splitForwardedArguments(arguments_)
+  const groups: string[] = []
+  const seenGroups = new Set<string>()
+  const files: string[] = []
+  let changed = false
+  let staged = false
+  let failFast = false
+  let base: string | undefined
+  let concurrency: number | undefined
+  let engine: TypecheckEngine | undefined
+  let cache: boolean | undefined
+
+  for (let index = 0; index < ownArguments.length; index += 1) {
+    const argument = ownArguments[index]
+    if (argument === undefined) continue
+
+    if (argument === '--group') {
+      const group = readOptionValue(argument, ownArguments[index + 1])
+      if (!seenGroups.has(group)) {
+        seenGroups.add(group)
+        groups.push(group)
+      }
+      index += 1
+      continue
+    }
+
+    if (argument === '--concurrency') {
+      if (concurrency !== undefined) {
+        throw new Error(`Duplicate typecheck option: --concurrency. ${CLI_USAGE}`)
+      }
+      const value = readOptionValue(argument, ownArguments[index + 1])
+      if (!POSITIVE_INTEGER_PATTERN.test(value)) {
+        throw new Error(`Expected a positive integer for --concurrency. ${CLI_USAGE}`)
+      }
+      const parsed = Number.parseInt(value, 10)
+      if (!Number.isSafeInteger(parsed) || parsed < 1) {
+        throw new Error(`Expected a safe positive integer for --concurrency. ${CLI_USAGE}`)
+      }
+      concurrency = parsed
+      index += 1
+      continue
+    }
+
+    if (argument === '--files') {
+      const initialCount = files.length
+      while (index + 1 < ownArguments.length) {
+        const nextToken = ownArguments[index + 1]
+        if (nextToken === undefined || nextToken.startsWith('-')) {
+          break
+        }
+        const trimmed = nextToken.trim()
+        if (!trimmed || trimmed.includes('\0')) {
+          throw new Error(`Expected valid file path(s) for --files. ${CLI_USAGE}`)
+        }
+        files.push(trimmed)
+        index += 1
+      }
+      if (files.length === initialCount) {
+        throw new Error(`Expected at least one path for --files. ${CLI_USAGE}`)
+      }
+      continue
+    }
+
+    if (argument === '--changed') {
+      if (changed) {
+        throw new Error(`Duplicate typecheck option: --changed. ${CLI_USAGE}`)
+      }
+      changed = true
+      continue
+    }
+
+    if (argument === '--staged') {
+      if (staged) {
+        throw new Error(`Duplicate typecheck option: --staged. ${CLI_USAGE}`)
+      }
+      staged = true
+      continue
+    }
+
+    if (argument === '--base') {
+      if (base !== undefined) {
+        throw new Error(`Duplicate typecheck option: --base. ${CLI_USAGE}`)
+      }
+      base = readOptionValue(argument, ownArguments[index + 1])
+      index += 1
+      continue
+    }
+
+    if (argument === '--engine') {
+      if (engine !== undefined) {
+        throw new Error(`Duplicate typecheck option: --engine. ${CLI_USAGE}`)
+      }
+      const value = readOptionValue(argument, ownArguments[index + 1])
+      if (value !== 'tsc' && value !== 'tsgo') {
+        throw new Error(`Expected "tsc" or "tsgo" for --engine. ${CLI_USAGE}`)
+      }
+      engine = value
+      index += 1
+      continue
+    }
+
+    if (argument === '--no-cache' || argument === '--incremental') {
+      if (cache !== undefined) {
+        throw new Error(
+          `Conflicting or duplicate cache option: ${argument}. ${CLI_USAGE}`,
+        )
+      }
+      cache = argument === '--incremental'
+      continue
+    }
+
+    if (argument === '--fail-fast') {
+      if (failFast) {
+        throw new Error(`Duplicate typecheck option: --fail-fast. ${CLI_USAGE}`)
+      }
+      failFast = true
+      continue
+    }
+
+    throw new Error(
+      `Unknown typecheck argument: ${argument}. Place TypeScript flags after --. ${CLI_USAGE}`,
+    )
   }
 
-  if (arguments_[0] !== '--') {
-    throw new Error(`TypeScript arguments must follow --. ${CLI_USAGE}`)
+  if (base !== undefined && !changed) {
+    throw new Error(`Option --base requires --changed. ${CLI_USAGE}`)
   }
 
-  return { command: 'typecheck', tscArguments: arguments_.slice(1) }
+  if (staged && changed) {
+    throw new Error(`Cannot combine --staged with --changed. ${CLI_USAGE}`)
+  }
+
+  if (staged && files.length > 0) {
+    throw new Error(`Cannot combine --staged with --files. ${CLI_USAGE}`)
+  }
+
+  return {
+    command: 'typecheck',
+    groups,
+    files,
+    changed,
+    staged,
+    failFast,
+    ...(base !== undefined ? { base } : {}),
+    ...(concurrency !== undefined ? { concurrency } : {}),
+    ...(engine !== undefined ? { engine } : {}),
+    ...(cache !== undefined ? { cache } : {}),
+    tscArguments: forwardedArguments,
+  }
 }
 
 function readOptionValue(option: string, raw: string | undefined): string {
