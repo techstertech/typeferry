@@ -616,6 +616,168 @@ describe("application configuration", () => {
     });
   });
 
+  it("loads configuration when passed a relative root path", async () => {
+    const root = await writeApplication({
+      dependencies: {},
+      devDependencies: {},
+    });
+    await mkdir(path.join(root, "common"));
+    await writeFile(
+      path.join(root, "common", "ports.ts"),
+      "export const CLIENT_PORT = 4701;\n",
+    );
+    await writeFile(
+      path.join(root, "typeferry.config.ts"),
+      [
+        'import { CLIENT_PORT } from "@/common/ports";',
+        "export default {",
+        "  development: {",
+        "    clientPort: CLIENT_PORT,",
+        "  },",
+        "  extensions: {",
+        "    vite: (viteConfig: Record<string, unknown>) => ({",
+        "      ...viteConfig,",
+        "      define: {",
+        "        configDirname: JSON.stringify(import.meta.dirname),",
+        "      },",
+        "    }),",
+        "  },",
+        "};",
+      ].join("\n"),
+    );
+
+    const relativeRoot = path.relative(process.cwd(), root);
+    const resolved = await loadApplicationConfig(relativeRoot);
+    const canonicalRoot = await realpath(root);
+    const viteResult = resolved.extensions.vite?.(
+      {},
+      { command: "build", target: "web" },
+    );
+    const define = viteResult?.define as Record<string, string>;
+
+    expect(resolved.root).toBe(path.resolve(root));
+    expect(resolved.development.clientPort).toBe(4701);
+    expect(JSON.parse(define["configDirname"] ?? "")).toBe(canonicalRoot);
+  });
+
+  it("supports named CJS imports and dynamic ESM imports from hoisted packages on read-only roots", async () => {
+    const workspaceRoot = await mkdtemp(
+      path.join(os.tmpdir(), "typeferry-config-dynamic-"),
+    );
+    temporaryRoots.push(workspaceRoot);
+
+    const esmPkgDir = path.join(workspaceRoot, "node_modules", "hoisted-esm-pkg");
+    const cjsPkgDir = path.join(workspaceRoot, "node_modules", "hoisted-cjs-pkg");
+    const appRoot = path.join(workspaceRoot, "apps", "web");
+
+    await mkdir(esmPkgDir, { recursive: true });
+    await mkdir(cjsPkgDir, { recursive: true });
+    await mkdir(appRoot, { recursive: true });
+
+    await writeFile(
+      path.join(esmPkgDir, "package.json"),
+      JSON.stringify({
+        name: "hoisted-esm-pkg",
+        type: "module",
+        exports: { ".": "./index.js" },
+      }),
+    );
+    await writeFile(
+      path.join(esmPkgDir, "index.js"),
+      "export const CLIENT_PORT = 4801;\n",
+    );
+
+    await writeFile(
+      path.join(cjsPkgDir, "package.json"),
+      JSON.stringify({
+        name: "hoisted-cjs-pkg",
+        main: "./index.cjs",
+      }),
+    );
+    await writeFile(
+      path.join(cjsPkgDir, "index.cjs"),
+      "exports.SERVER_PORT = 4802;\n",
+    );
+
+    await writeFile(
+      path.join(appRoot, "package.json"),
+      JSON.stringify({ name: "web", dependencies: {}, devDependencies: {} }),
+    );
+    await writeFile(
+      path.join(appRoot, "typeferry.config.ts"),
+      [
+        'import { SERVER_PORT } from "hoisted-cjs-pkg";',
+        'const dynamicEsm = await import("hoisted-esm-pkg");',
+        "export default {",
+        "  development: {",
+        "    clientPort: dynamicEsm.CLIENT_PORT,",
+        "    serverPort: SERVER_PORT,",
+        "  },",
+        "};",
+      ].join("\n"),
+    );
+
+    readOnlyDirs.push(appRoot);
+    await chmod(appRoot, 0o555);
+
+    await expect(loadApplicationConfig(appRoot)).resolves.toMatchObject({
+      development: {
+        clientPort: 4801,
+        serverPort: 4802,
+      },
+    });
+  });
+
+  it("handles UTF-8 BOM and shebang lines while preserving import.meta metadata", async () => {
+    const root = await writeApplication({
+      dependencies: {},
+      devDependencies: {},
+    });
+    const configPath = path.join(root, "typeferry.config.ts");
+
+    await writeFile(
+      configPath,
+      [
+        "\uFEFF#!/usr/bin/env node",
+        "export default {",
+        "  extensions: {",
+        "    vite: (viteConfig: Record<string, unknown>) => ({",
+        "      ...viteConfig,",
+        "      define: {",
+        "        configFilename: JSON.stringify(import.meta.filename),",
+        "      },",
+        "    }),",
+        "  },",
+        "};",
+      ].join("\n"),
+    );
+
+    const resolved = await loadApplicationConfig(root);
+    const canonicalConfigPath = await realpath(configPath);
+    const viteResult = resolved.extensions.vite?.(
+      {},
+      { command: "build", target: "web" },
+    );
+    const define = viteResult?.define as Record<string, string>;
+
+    expect(JSON.parse(define["configFilename"] ?? "")).toBe(canonicalConfigPath);
+  });
+
+  it("rejects cleanly when a configuration file imports a missing external package", async () => {
+    const root = await writeApplication({
+      dependencies: {},
+      devDependencies: {},
+    });
+    await writeFile(
+      path.join(root, "typeferry.config.ts"),
+      'import missing from "nonexistent-typeferry-test-pkg-xyz";\nexport default { development: { clientPort: missing } };\n',
+    );
+
+    await expect(loadApplicationConfig(root)).rejects.toThrow(
+      /nonexistent-typeferry-test-pkg-xyz/u,
+    );
+  });
+
   it("resolves default and custom declarative hooks configuration", () => {
     expect(resolveApplicationConfig("/workspace/application").hooks).toEqual({
       runner: [],

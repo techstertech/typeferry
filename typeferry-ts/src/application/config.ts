@@ -973,15 +973,17 @@ const WINDOWS_ABSOLUTE_PATH_PATTERN = /^[a-zA-Z]:[\\/]/u;
 export async function loadApplicationConfig(
   root: string,
 ): Promise<ResolvedApplicationConfig> {
-  const configPath = path.join(root, "typeferry.config.ts");
+  const resolvedRoot = path.resolve(root);
+  const configPath = path.join(resolvedRoot, "typeferry.config.ts");
 
   try {
     await access(configPath);
   } catch {
-    return resolveApplicationConfig(root, withEnvironmentOverrides({}));
+    return resolveApplicationConfig(resolvedRoot, withEnvironmentOverrides({}));
   }
 
   const buildResult = await buildConfig({
+    absWorkingDir: resolvedRoot,
     entryPoints: [configPath],
     bundle: true,
     format: "esm",
@@ -994,7 +996,7 @@ export async function loadApplicationConfig(
       "import.meta.filename": IMPORT_META_FILENAME_VAR,
     },
     plugins: [
-      createRootAliasPlugin(root),
+      createRootAliasPlugin(resolvedRoot),
       createExternalPackagesPlugin(),
       createImportMetaPlugin(),
     ],
@@ -1018,7 +1020,7 @@ export async function loadApplicationConfig(
   const loaded: unknown = loadedModule.default ?? loadedModule;
   const parsed = configSchema.parse(loaded);
   const resolved = resolveApplicationConfig(
-    root,
+    resolvedRoot,
     withEnvironmentOverrides(parsed),
   );
   await validateServerExternalDependencies(resolved);
