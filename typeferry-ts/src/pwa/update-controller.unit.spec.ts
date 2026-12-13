@@ -275,4 +275,165 @@ describe('app update controller', () => {
       }
     }
   })
+
+  it('tracks an already-installing worker and announces updates behind registration.active after hard refresh', () => {
+    const installingListeners = new Set<() => void>()
+    const installingWorker = {
+      scriptURL: 'https://example.test/sw.js',
+      state: 'installing',
+      addEventListener: (type: string, cb: () => void) => {
+        if (type === 'statechange') installingListeners.add(cb)
+      },
+      removeEventListener: (type: string, cb: () => void) => {
+        if (type === 'statechange') installingListeners.delete(cb)
+      },
+    } as unknown as ServiceWorker
+
+    const registration = {
+      waiting: null,
+      installing: installingWorker,
+      active: { state: 'activated' } as ServiceWorker,
+      update: vi.fn(async () => {}),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    } as unknown as ServiceWorkerRegistration
+
+    const onUpdateReady = vi.fn()
+    const originalServiceWorker = Object.getOwnPropertyDescriptor(
+      navigator,
+      'serviceWorker',
+    )
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { controller: null },
+    })
+
+    const cleanup = onServiceWorkerRegistration(registration, {
+      autoActivateOnIdle: false,
+      onUpdateReady,
+    })
+
+    try {
+      expect(onUpdateReady).not.toHaveBeenCalled()
+      ;(installingWorker as { state: string }).state = 'installed'
+      for (const listener of [...installingListeners]) listener()
+      expect(onUpdateReady).toHaveBeenCalledWith(installingWorker)
+    } finally {
+      cleanup()
+      expect(installingListeners.size).toBe(0)
+      if (originalServiceWorker) {
+        Object.defineProperty(navigator, 'serviceWorker', originalServiceWorker)
+      } else {
+        delete (navigator as { serviceWorker?: unknown }).serviceWorker
+      }
+    }
+
+    // True first install (controller === null and active === null) stays silent.
+    const firstInstallingListeners = new Set<() => void>()
+    const firstWorker = {
+      scriptURL: 'https://example.test/sw.js',
+      state: 'installing',
+      addEventListener: (type: string, cb: () => void) => {
+        if (type === 'statechange') firstInstallingListeners.add(cb)
+      },
+      removeEventListener: (type: string, cb: () => void) => {
+        if (type === 'statechange') firstInstallingListeners.delete(cb)
+      },
+    } as unknown as ServiceWorker
+    const firstRegistration = {
+      waiting: null,
+      installing: firstWorker,
+      active: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    } as unknown as ServiceWorkerRegistration
+    const firstReady = vi.fn()
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { controller: null },
+    })
+    const cleanupFirst = onServiceWorkerRegistration(firstRegistration, {
+      autoActivateOnIdle: false,
+      onUpdateReady: firstReady,
+    })
+    try {
+      ;(firstWorker as { state: string }).state = 'installed'
+      for (const listener of [...firstInstallingListeners]) listener()
+      expect(firstReady).not.toHaveBeenCalled()
+    } finally {
+      cleanupFirst()
+      if (originalServiceWorker) {
+        Object.defineProperty(navigator, 'serviceWorker', originalServiceWorker)
+      } else {
+        delete (navigator as { serviceWorker?: unknown }).serviceWorker
+      }
+    }
+  })
+
+  it('surfaces update availability when registration.installing created during update() finishes installing', async () => {
+    const installingListeners = new Set<() => void>()
+    const installingWorker = {
+      scriptURL: 'https://example.test/sw.js',
+      state: 'installing',
+      addEventListener: (type: string, cb: () => void) => {
+        if (type === 'statechange') installingListeners.add(cb)
+      },
+      removeEventListener: (type: string, cb: () => void) => {
+        if (type === 'statechange') installingListeners.delete(cb)
+      },
+    } as unknown as ServiceWorker
+
+    const registration: {
+      waiting: ServiceWorker | null
+      installing: ServiceWorker | null
+      active: ServiceWorker | null
+      update: () => Promise<void>
+    } = {
+      waiting: null,
+      installing: null,
+      active: { state: 'activated' } as ServiceWorker,
+      update: vi.fn(async () => {
+        registration.installing = installingWorker
+      }),
+    }
+
+    const originalServiceWorker = Object.getOwnPropertyDescriptor(
+      navigator,
+      'serviceWorker',
+    )
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        controller: {},
+        getRegistration: vi.fn(async () => registration),
+      },
+    })
+
+    const controller = createAppUpdateController({
+      checkOnMount: false,
+    })
+
+    try {
+      await controller.checkNow(true)
+      expect(controller.getSnapshot().visible).toBe(false)
+
+      registration.installing = null
+      registration.waiting = installingWorker
+      ;(installingWorker as { state: string }).state = 'installed'
+      for (const listener of [...installingListeners]) listener()
+
+      expect(controller.getSnapshot()).toMatchObject({
+        updateAvailable: true,
+        visible: true,
+        reason: 'service-worker',
+      })
+    } finally {
+      controller.dispose()
+      if (originalServiceWorker) {
+        Object.defineProperty(navigator, 'serviceWorker', originalServiceWorker)
+      } else {
+        delete (navigator as { serviceWorker?: unknown }).serviceWorker
+      }
+    }
+  })
 })

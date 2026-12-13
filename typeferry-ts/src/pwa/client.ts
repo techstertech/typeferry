@@ -439,12 +439,15 @@ export function onServiceWorkerRegistration(
   const idleDelayMs =
     options.idleActivationMs ?? DEFAULT_SERVICE_WORKER_IDLE_ACTIVATION_MS
 
-  const announceWaitingUpdate = (worker: ServiceWorker): void => {
-    const hasController =
-      typeof navigator !== 'undefined' &&
-      Boolean(navigator.serviceWorker?.controller)
+  const trackedInstallingListeners = new Map<ServiceWorker, () => void>()
 
-    if (!shouldWaitForReload(worker.state, hasController)) {
+  const announceWaitingUpdate = (worker: ServiceWorker): void => {
+    const hasExistingControl = Boolean(
+      (typeof navigator !== 'undefined' && navigator.serviceWorker?.controller) ||
+        registration.active,
+    )
+
+    if (!shouldWaitForReload(worker.state, hasExistingControl)) {
       return
     }
 
@@ -474,19 +477,44 @@ export function onServiceWorkerRegistration(
     })
   }
 
-  if (registration.waiting) {
-    announceWaitingUpdate(registration.waiting)
+  const untrackInstallingWorker = (worker: ServiceWorker): void => {
+    const listener = trackedInstallingListeners.get(worker)
+    if (!listener) {
+      return
+    }
+    worker.removeEventListener?.(ServiceWorkerEvent.STATE_CHANGE, listener)
+    trackedInstallingListeners.delete(worker)
   }
 
-  const onUpdateFound = (): void => {
-    const installing = registration.installing
-    if (!installing) {
+  const trackInstallingWorker = (
+    worker: ServiceWorker | null | undefined,
+  ): void => {
+    if (!worker || trackedInstallingListeners.has(worker)) {
       return
     }
 
-    installing.addEventListener(ServiceWorkerEvent.STATE_CHANGE, () => {
-      announceWaitingUpdate(installing)
-    })
+    const handleStateChange = (): void => {
+      if (
+        worker.state === ServiceWorkerStateValue.INSTALLED ||
+        worker.state === ServiceWorkerStateValue.REDUNDANT
+      ) {
+        untrackInstallingWorker(worker)
+      }
+      announceWaitingUpdate(worker)
+    }
+
+    trackedInstallingListeners.set(worker, handleStateChange)
+    worker.addEventListener(ServiceWorkerEvent.STATE_CHANGE, handleStateChange)
+    handleStateChange()
+  }
+
+  if (registration.waiting) {
+    announceWaitingUpdate(registration.waiting)
+  }
+  trackInstallingWorker(registration.installing)
+
+  const onUpdateFound = (): void => {
+    trackInstallingWorker(registration.installing)
   }
 
   registration.addEventListener(ServiceWorkerEvent.UPDATE_FOUND, onUpdateFound)
@@ -496,6 +524,10 @@ export function onServiceWorkerRegistration(
       ServiceWorkerEvent.UPDATE_FOUND,
       onUpdateFound,
     )
+    for (const [worker, listener] of trackedInstallingListeners) {
+      worker.removeEventListener?.(ServiceWorkerEvent.STATE_CHANGE, listener)
+    }
+    trackedInstallingListeners.clear()
     stopAutomaticActivation?.()
     stopAutomaticActivation = undefined
   }

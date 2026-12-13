@@ -1,5 +1,9 @@
 import { activateWaitingServiceWorker, reloadForUpdate } from './client'
-import { DEFAULT_SERVICE_WORKER_UPDATE_READY_EVENT } from './constants'
+import {
+  DEFAULT_SERVICE_WORKER_UPDATE_READY_EVENT,
+  ServiceWorkerEvent,
+  ServiceWorkerStateValue,
+} from './constants'
 
 export const DEFAULT_APP_UPDATE_CHECK_INTERVAL_MS = 60_000
 
@@ -114,7 +118,61 @@ export function createAppUpdateController(
   let inFlightCheck: Promise<AppUpdateSnapshot> | null = null
   let inFlightApply: Promise<void> | null = null
   let stopListening: (() => void) | null = null
+  let stopInstallingWatch: (() => void) | null = null
   let disposed = false
+
+  function clearInstallingWatch(): void {
+    stopInstallingWatch?.()
+    stopInstallingWatch = null
+  }
+
+  function watchInstallingWorker(
+    registration: ServiceWorkerRegistration,
+    installing: ServiceWorker | null | undefined,
+  ): void {
+    if (!installing) {
+      clearInstallingWatch()
+      return
+    }
+
+    clearInstallingWatch()
+    const handleStateChange = (): void => {
+      if (disposed) {
+        clearInstallingWatch()
+        return
+      }
+      if (installing.state === ServiceWorkerStateValue.INSTALLED) {
+        clearInstallingWatch()
+        const hasExistingControl = Boolean(
+          (typeof navigator !== 'undefined' && navigator.serviceWorker?.controller) ||
+            registration.active ||
+            registration.waiting,
+        )
+        if (hasExistingControl) {
+          markAvailable(
+            'service-worker',
+            getWaitingWorkerVersionKey(registration.waiting ?? installing),
+          )
+        }
+        return
+      }
+      if (
+        installing.state === ServiceWorkerStateValue.ACTIVATED ||
+        installing.state === ServiceWorkerStateValue.REDUNDANT
+      ) {
+        clearInstallingWatch()
+      }
+    }
+
+    installing.addEventListener(ServiceWorkerEvent.STATE_CHANGE, handleStateChange)
+    stopInstallingWatch = () => {
+      installing.removeEventListener?.(
+        ServiceWorkerEvent.STATE_CHANGE,
+        handleStateChange,
+      )
+    }
+    handleStateChange()
+  }
 
   function emitSnapshot(next: AppUpdateSnapshot): void {
     const unchanged =
@@ -200,10 +258,15 @@ export function createAppUpdateController(
       }
 
       if (registration.waiting) {
+        clearInstallingWatch()
         return {
           checked: true,
           waitingVersionKey: getWaitingWorkerVersionKey(registration.waiting),
         }
+      }
+
+      if (registration.installing) {
+        watchInstallingWorker(registration, registration.installing)
       }
 
       return { checked: true, waitingVersionKey: null }
@@ -453,6 +516,7 @@ export function createAppUpdateController(
 
   function dispose(): void {
     disposed = true
+    clearInstallingWatch()
     stopListening?.()
     listeners.clear()
   }
