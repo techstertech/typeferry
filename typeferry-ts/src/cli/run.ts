@@ -60,6 +60,7 @@ export async function runCli(arguments_: readonly string[]): Promise<void> {
         : {}),
       ...(parsed.engine !== undefined ? { engine: parsed.engine } : {}),
       ...(parsed.cache !== undefined ? { cache: parsed.cache } : {}),
+      cwd: process.cwd(),
       tscArguments: parsed.tscArguments,
     })
     if (exitCode !== 0) process.exitCode = exitCode

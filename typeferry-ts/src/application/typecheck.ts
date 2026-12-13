@@ -2,11 +2,20 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 
 import type { ResolvedApplicationConfig, TypecheckEngine } from './config'
+import { hasCliFlag } from './tool-process'
 import {
-  hasCliFlag,
-  resolvePackageBinaryFromRoot,
-  runNodeScript,
-} from './tool-process'
+  collectChangedFilesForTypecheck,
+  filterProjectsByFiles,
+  resolveTypecheckProjectSpecs,
+} from './typecheck-projects'
+import {
+  buildTypecheckEnvironment,
+  executeTypecheckProjects,
+  resolveTypecheckBinary,
+  runInheritedTypecheckCommand,
+} from './typecheck-runner'
+
+export { buildTypecheckEnvironment }
 
 const TSC_EXPLICIT_PROJECT_FLAGS = [
   '-p',
@@ -31,6 +40,22 @@ const TSC_SKIP_NO_EMIT_FLAGS = [
   '--showConfig',
   '--init',
 ] as const
+
+export interface RunTypecheckOptions {
+  readonly groups?: readonly string[] | undefined
+  readonly files?: readonly string[] | undefined
+  readonly changed?: boolean | undefined
+  readonly staged?: boolean | undefined
+  readonly failFast?: boolean | undefined
+  readonly base?: string | undefined
+  readonly concurrency?: number | undefined
+  readonly engine?: TypecheckEngine | undefined
+  readonly cache?: boolean | undefined
+  readonly cwd?: string | undefined
+  readonly stdout?: NodeJS.WritableStream | undefined
+  readonly stderr?: NodeJS.WritableStream | undefined
+  readonly tscArguments: readonly string[]
+}
 
 /**
  * Resolves the ordered list of TypeScript project config files checked by
@@ -66,34 +91,6 @@ export function resolveTypecheckProjects(
 }
 
 /**
- * Applies `maxOldSpaceSizeMb` through `NODE_OPTIONS` without overwriting an
- * explicit heap limit supplied by the caller.
- */
-export function buildTypecheckEnvironment(
-  baseEnvironment: NodeJS.ProcessEnv,
-  maxOldSpaceSizeMb: number | undefined,
-): NodeJS.ProcessEnv {
-  if (maxOldSpaceSizeMb === undefined) {
-    return baseEnvironment
-  }
-
-  const currentNodeOptions = baseEnvironment['NODE_OPTIONS'] ?? ''
-  if (/--max-old-space-size(?:=|\s)/u.test(currentNodeOptions)) {
-    return baseEnvironment
-  }
-
-  const heapFlag = `--max-old-space-size=${maxOldSpaceSizeMb}`
-  const nextNodeOptions = currentNodeOptions.trim()
-    ? `${currentNodeOptions.trim()} ${heapFlag}`
-    : heapFlag
-
-  return {
-    ...baseEnvironment,
-    NODE_OPTIONS: nextNodeOptions,
-  }
-}
-
-/**
  * Builds the ordered argument lists passed to `tsc` for a typecheck run.
  */
 export function buildTypecheckInvocations(
@@ -124,49 +121,123 @@ export function buildTypecheckInvocations(
   )
 }
 
-export interface RunTypecheckOptions {
-  readonly groups?: readonly string[] | undefined
-  readonly files?: readonly string[] | undefined
-  readonly changed?: boolean | undefined
-  readonly staged?: boolean | undefined
-  readonly failFast?: boolean | undefined
-  readonly base?: string | undefined
-  readonly concurrency?: number | undefined
-  readonly engine?: TypecheckEngine | undefined
-  readonly cache?: boolean | undefined
-  readonly cwd?: string | undefined
-  readonly tscArguments: readonly string[]
-}
-
 /**
- * Executes strict non-emitting TypeScript verification across application,
- * config, and configured extra `tsconfig` projects.
+ * Executes strict TypeScript verification across discovered and configured
+ * `tsconfig` projects with group selection, file ownership routing, managed
+ * incremental caching, `tsc -b`, optional `tsgo`, and timing summaries.
  */
 export async function runTypecheck(
   config: ResolvedApplicationConfig,
   options: RunTypecheckOptions,
 ): Promise<number> {
-  const tscBinary = resolvePackageBinaryFromRoot(
-    config.root,
-    'typescript',
-    'bin/tsc',
-  )
-  const projects = resolveTypecheckProjects(config)
-  const invocations = buildTypecheckInvocations(projects, options.tscArguments)
-  const environment = buildTypecheckEnvironment(
-    process.env,
-    config.typecheck.maxOldSpaceSizeMb,
-  )
+  const stdout = options.stdout ?? process.stdout
+  const stderr = options.stderr ?? process.stderr
 
-  for (const arguments_ of invocations) {
-    const exitCode = await runNodeScript(
-      tscBinary,
-      arguments_,
+  if (hasCliFlag(options.tscArguments, TSC_EXPLICIT_PROJECT_FLAGS)) {
+    if (
+      (options.groups?.length ?? 0) > 0 ||
+      (options.files?.length ?? 0) > 0 ||
+      options.changed ||
+      options.staged
+    ) {
+      throw new Error(
+        'Cannot combine --group, --files, --changed, or --staged with explicit tsc project or info flags (-p, -b, --version, --help, --showConfig, --init).',
+      )
+    }
+
+    const engine = options.engine ?? config.typecheck.engine
+    const binary = resolveTypecheckBinary(config.root, engine)
+    const environment =
+      engine === 'tsgo'
+        ? process.env
+        : buildTypecheckEnvironment(process.env, config.typecheck.maxOldSpaceSizeMb)
+    const [invocation] = buildTypecheckInvocations([], options.tscArguments)
+
+    return runInheritedTypecheckCommand(
+      binary.command,
+      [...binary.prefixArguments, ...(invocation ?? options.tscArguments)],
       config.root,
       environment,
     )
-    if (exitCode !== 0) return exitCode
   }
 
-  return 0
+  const candidateProjects = resolveTypecheckProjectSpecs(config, {
+    groups: options.groups,
+    engine: options.engine,
+    cache: options.cache,
+  })
+
+  const hasFileScope =
+    Boolean(options.changed) ||
+    Boolean(options.staged) ||
+    (options.files?.length ?? 0) > 0
+
+  let selectedProjects = candidateProjects
+
+  if (hasFileScope) {
+    const targetFiles = await collectTargetFilesForTypecheck(config, options)
+    if (targetFiles.length === 0) {
+      stdout.write('Typecheck: no changed files matched (skipped)\n')
+      return 0
+    }
+
+    selectedProjects = filterProjectsByFiles(
+      config.root,
+      candidateProjects,
+      targetFiles,
+    )
+
+    if (selectedProjects.length === 0) {
+      stdout.write(
+        `Typecheck: 0 matching projects for ${targetFiles.length} file(s) (skipped)\n`,
+      )
+      return 0
+    }
+  } else if (selectedProjects.length === 0) {
+    const engine = options.engine ?? config.typecheck.engine
+    const binary = resolveTypecheckBinary(config.root, engine)
+    const environment =
+      engine === 'tsgo'
+        ? process.env
+        : buildTypecheckEnvironment(process.env, config.typecheck.maxOldSpaceSizeMb)
+    const [invocation] = buildTypecheckInvocations([], options.tscArguments)
+
+    return runInheritedTypecheckCommand(
+      binary.command,
+      [...binary.prefixArguments, ...(invocation ?? ['--noEmit'])],
+      config.root,
+      environment,
+    )
+  }
+
+  return executeTypecheckProjects(config, selectedProjects, {
+    tscArguments: options.tscArguments,
+    concurrency: options.concurrency,
+    failFast: options.failFast,
+    explicitNoCache: options.cache === false,
+    stdout,
+    stderr,
+  })
+}
+
+async function collectTargetFilesForTypecheck(
+  config: ResolvedApplicationConfig,
+  options: RunTypecheckOptions,
+): Promise<string[]> {
+  const files: string[] = []
+  const fileBaseDir = options.cwd ?? config.root
+
+  if (options.changed || options.staged) {
+    const changedFiles = await collectChangedFilesForTypecheck(config.root, {
+      staged: Boolean(options.staged),
+      base: options.base,
+    })
+    files.push(...changedFiles)
+  }
+
+  for (const rawFile of options.files ?? []) {
+    files.push(path.resolve(fileBaseDir, rawFile))
+  }
+
+  return files
 }
