@@ -26,8 +26,8 @@ no release tag. Its core EJSON, protocol, and runtime packages stay independent
 of optional transport, Redis, and authentication adapters. Applications own HTTP
 listeners.
 
-The proposed batteries-included TypeScript application workflow is described
-in the [application framework and toolchain proposal](application-framework-toolchain.md).
+Use the [application guide](../typescript/application-framework.md) for current commands.
+The [toolchain design](application-framework-toolchain.md) explains their origins.
 
 ## Authority boundaries
 

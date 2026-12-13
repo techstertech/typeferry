@@ -11,24 +11,23 @@ Normative wire semantics live in [`PROTOCOL.md`](../../PROTOCOL.md). Trust bound
 | Component | Repository Path | Distribution / Lifecycle Status | Primary Authority |
 |---|---|---|---|
 | Wire protocol & shared conformance | `PROTOCOL.md`, `docs/conformance/` | Normative across all runtimes | [`PROTOCOL.md`](../../PROTOCOL.md), [`docs/conformance/README.md`](../conformance/README.md) |
-| TypeScript client, server, CLI & plugins | `typeferry-ts/` | Verified GitHub Release tarballs (`v0.21.0` latest) | [`typeferry-ts/AGENTS.md`](../../typeferry-ts/AGENTS.md), [`RELEASING.md`](../../RELEASING.md) |
+| TypeScript client, server, CLI & plugins | `typeferry-ts/` | Verified GitHub Release tarballs | [`typeferry-ts/AGENTS.md`](../../typeferry-ts/AGENTS.md), [`RELEASING.md`](../../RELEASING.md) |
 | Python server runtime | `typeferry-py/` | `main` branch (`0.2.0`, PyPI publication disabled) | [`typeferry-py/AGENTS.md`](../../typeferry-py/AGENTS.md) |
 | Go server runtime | `typeferry-go/` | `main` branch (approved API, no release tag) | [`typeferry-go/AGENTS.md`](../../typeferry-go/AGENTS.md), [`RELEASING.md`](../../RELEASING.md) |
-| Standalone reference application | `template/` | `main` branch (Docker + React + MongoDB starter) | [`template/AGENTS.md`](../../template/AGENTS.md) |
+| Standalone reference application | `template/` | `main` branch (React and Node.js with in-memory storage) | [`template/AGENTS.md`](../../template/AGENTS.md) |
 
-### Verifying Published TypeScript Artifacts (`v0.21.0`)
+### Verify a published TypeScript package
 
-TypeFerry publishes `typeferry` tarballs exclusively via GitHub Releases on `techstertech/typeferry` (never `registry.npmjs.org`). Auditors reviewing a shipped tarball should verify its SHA-256 digest (`38e57082f47f53b6d503a41a354e49a3d0fd1f16feadb81cbc656a2137fbdb02` for `typeferry-0.21.0.tgz` per [`RELEASING.md`](../../RELEASING.md)) and cryptographic SLSA v1 / SPDX attestations before unpacking:
+Choose the exact [GitHub Release](https://github.com/techstertech/typeferry/releases)
+under review. Download the archive, checksum and attestation bundle into
+an empty directory. Set `archive` to the downloaded tarball's filename.
+Run each check there and stop on failure. Record the tag and results.
 
 ```sh
-sha256sum -c typeferry-0.21.0.tgz.sha256
-gh attestation verify typeferry-0.21.0.tgz --repo techstertech/typeferry
-gh attestation verify typeferry-0.21.0.tgz \
-  --bundle typeferry-0.21.0.tgz.intoto.jsonl \
-  --repo techstertech/typeferry
-gh attestation verify typeferry-0.21.0.tgz \
-  --repo techstertech/typeferry \
-  --predicate-type https://spdx.dev/Document
+shasum -a 256 -c "${archive}.sha256"
+gh attestation verify "$archive" --repo techstertech/typeferry
+gh attestation verify "$archive" --repo techstertech/typeferry --bundle "${archive}.intoto.jsonl"
+gh attestation verify "$archive" --repo techstertech/typeferry --predicate-type https://spdx.dev/Document
 ```
 
 ---

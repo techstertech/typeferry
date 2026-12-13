@@ -9,11 +9,8 @@ TypeFerry repository itself, use the separate
 
 Prefer the [application template](../../template/README.md) when starting a
 React and Node.js application. It is executable reference code, not framework
-source to import. For an existing application, install the verified release tarball:
-
-```sh
-npm install https://github.com/techstertech/typeferry/releases/download/v0.38.0/typeferry-0.38.0.tgz
-```
+source to import. For an existing application, check its installed version first.
+For a new dependency, follow the [package installation guide](../../typeferry-ts/README.md).
 
 Before editing, inspect the application's `package.json`, nearest `AGENTS.md`,
 runtime manager, existing directory layout, environment contract, and tests.
@@ -66,13 +63,11 @@ dist/                 generated build output
 ```
 
 The `@/` alias resolves to the application root. Keep portable contracts in
-`common/`; browser code must not import Node-only `server/` modules. TypeFerry
+`common/`; use `import type` for inferred server contracts. Keep server runtime imports out of browser code. TypeFerry
 provides zero-config `typeferry lint` and `typeferry format` commands alongside
 `typeferry/eslint` and `typeferry/prettier` for optional local override files, as
 well as managed Git hooks (`typeferry hooks install`, `typeferry pre-commit`,
-and `hooks` configuration in `typeferry.config.ts`). TypeFerry does not own
-the application's TypeScript, runtime-manager, environment, Docker, or Compose
-setup.
+and `hooks` configuration in `typeferry.config.ts`). Applications choose their TypeScript settings, runtime manager, environment and container setup.
 
 Use these scripts unless the application already has equivalent wrappers:
 
@@ -107,7 +102,7 @@ declared server externals cleanly into a standalone `runtime/` directory.
 ## Configure only when necessary
 
 Do not create `typeferry.config.ts` for a conventional application. When a
-supported default must change, use only the typed high-level fields below:
+supported default must change, use the installed configuration types. For example,
 
 ```ts
 import { defineConfig } from 'typeferry/config'

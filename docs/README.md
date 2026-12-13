@@ -1,15 +1,17 @@
 # TypeFerry Documentation
 
-Use this page to choose the smallest guide that matches what you are building. [`PROTOCOL.md`](../PROTOCOL.md) is the normative source for wire behavior; these guides explain application development against the current implementations.
+New to TypeFerry? [Run the message app](getting-started.md), then follow a message
+from the [React component](typescript/react.md) to the [server method](typescript/server-rpc.md).
 
-> [!NOTE]
-> TypeScript is the only publicly published implementation, distributed as verified `typeferry-<version>.tgz` tarballs via [GitHub Releases](https://github.com/techstertech/typeferry/releases). Begin with the [quickstart](getting-started.md) and consult [`RELEASING.md`](../RELEASING.md) for publication status and SLSA/SBOM verification.
+Already have an app? [Install the TypeScript package](../typeferry-ts/README.md)
+from [GitHub Releases](https://github.com/techstertech/typeferry/releases).
+Check [release status and verification](../RELEASING.md) before upgrading.
 
-## Start here
+## Choose a starting point
 
-- [Run the full TypeScript application template](getting-started.md)
+- [Explore the example project](../template/README.md)
 - [Build an application with an AI coding agent](agents/application-development.md)
-- [Understand the protocol](../PROTOCOL.md)
+- [Read the wire protocol specification](../PROTOCOL.md)
 - [Compare implementation architecture](architecture/overview.md)
 
 ## TypeScript
@@ -56,6 +58,7 @@ approved and its parity checks passed. It has no release tag.
 
 ## Contributor and maintainer documentation
 
+- [Security reporting](../SECURITY.md) and [audit scope](security/audit-readiness.md)
 - [Agent/contributor task router](agents/README.md)
 - [Architecture overview](architecture/overview.md)
 - [Release verification](runbooks/release-verification.md)

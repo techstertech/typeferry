@@ -2,7 +2,7 @@
 
 > TypeFerry is a type-safe, real-time RPC and full-stack application framework with zero codegen. This index routes AI agents building consumer applications to concise, authoritative Markdown documentation.
 
-Use the TypeScript application guide first for consumer work. The wire protocol
+Choose only the guide for the feature you are changing. The wire protocol
 is normative only for protocol-visible behavior. Repository-maintainer agent
 instructions are separate from application guidance.
 
@@ -10,7 +10,7 @@ instructions are separate from application guidance.
 
 - [Application framework](https://github.com/techstertech/typeferry/blob/main/docs/typescript/application-framework.md): Canonical commands (`develop`, `test`, `build`), conventions, configuration, migration, upgrades, and troubleshooting.
 - [AI agent application guide](https://github.com/techstertech/typeferry/blob/main/docs/agents/application-development.md): Supported structure, public imports, commands, configuration, implementation workflow, safety boundaries, and completion checks.
-- [Getting started](https://github.com/techstertech/typeferry/blob/main/docs/getting-started.md): Run the canonical React and MongoDB template.
+- [Getting started](https://github.com/techstertech/typeferry/blob/main/docs/getting-started.md): Run the React and Node.js template with in-memory storage.
 - [Application template](https://github.com/techstertech/typeferry/blob/main/template/README.md): Executable consumer application and production workflow.
 - [TypeScript package](https://github.com/techstertech/typeferry/blob/main/typeferry-ts/README.md): Published package entry points and API overview.
 
@@ -29,6 +29,11 @@ instructions are separate from application guidance.
 - [iOS applications](https://github.com/techstertech/typeferry/blob/main/docs/typescript/ios-applications.md): Optional Capacitor iOS build, native bridge sync, doctor, and simulator commands.
 - [Native authentication](https://github.com/techstertech/typeferry/blob/main/docs/typescript/native-authentication.md): Native session handoff and storage boundaries on iOS.
 - [Deployment](https://github.com/techstertech/typeferry/blob/main/docs/typescript/deployment.md): Production build and operational checklist.
+
+## Other servers
+
+- [Python](https://github.com/techstertech/typeferry/blob/main/typeferry-py/README.md): Server library and tests.
+- [Go](https://github.com/techstertech/typeferry/blob/main/typeferry-go/README.md): Server packages and adapters.
 
 ## Contracts and release integrity
 

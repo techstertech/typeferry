@@ -1,7 +1,9 @@
 # TypeFerry application framework architecture
 
-Status: implemented in `typeferry@0.8.0` under the
+Status: original design, first implemented in `typeferry@0.8.0` under the
 [package-owned application commands decision](../../decisions/2026-09-03-package-owned-application-commands.md).
+The deferred work and delivery sequence below describe that release.
+Later versions added TypeScript presets and a typecheck command.
 This document is informative and does not supersede package contracts or the
 wire protocol. Application developers should use the
 [public framework guide](../typescript/application-framework.md).
@@ -9,7 +11,7 @@ wire protocol. Application developers should use the
 ## Summary
 
 TypeFerry simplifies application setup by keeping its established
-development, production-build, and test conventions into the distributed
+development, production-build, and test conventions in the distributed
 `typeferry` release package.
 
 A conventional application does not need a TypeFerry configuration file.
@@ -65,7 +67,7 @@ Applications continue to own:
 - Runtime selection through Mise.
 - npm policy and the package lock.
 - Production Docker configuration.
-- The MongoDB Compose service and other application infrastructure.
+- Optional database services and other application infrastructure.
 - Application environment files and secrets.
 - Application-specific test setup.
 
@@ -290,8 +292,8 @@ The application template removes:
 - The development `node_modules` volume.
 
 Local development runs through `typeferry develop` under the Mise-selected
-Node runtime. Compose remains for MongoDB and retains its single-node replica
-set, persistent data volume, health check, and host port.
+Node runtime. The current template uses an in-memory message store.
+Applications that add a database manage its lifecycle.
 
 The production Dockerfile remains application-owned and runs
 `typeferry build` through the package script during its build stage. It then
@@ -372,7 +374,7 @@ when its final public contracts are accepted.
 - Tests import supported runner APIs from `typeferry/test` without a direct
   Vitest dependency.
 - TypeScript, optional local lint/formatting overrides, Mise, npm policy,
-  production Docker, and MongoDB Compose behavior remain application-owned.
+  production Docker, and optional database services remain application-owned.
 - Development shutdown, backend failure, proxy, and watch behavior remain
   observable and tested.
 - Production artifacts remain compatible with the existing startup script and
