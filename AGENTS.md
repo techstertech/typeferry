@@ -38,6 +38,33 @@ TypeFerry is a multi-language monorepo implementing one wire protocol. Start wit
   domains, or product-specific conventions in TypeFerry code, tests, templates,
   specs, documentation, or skills.
 
+## Cross-backend protocol and feature parity
+
+- Treat [`PROTOCOL.md`](PROTOCOL.md) as the single source of truth for wire
+  frames, transports, EJSON tags, default methods, cache keys, authentication,
+  origin/rate-limit admission, error codes, and event/channel semantics.
+- Every new server, transport, auth, security, or wire-protocol feature must be
+  implemented with matching behavior across all three server backends
+  (`typeferry-ts/src/server/`, `typeferry-py/`, and `typeferry-go/`) in the same
+  change, accompanied by normative updates to `PROTOCOL.md` and shared
+  `TFTest IR v1` conformance fixtures under `docs/conformance/specs/`.
+- Verify cross-backend parity with `just verify-shared-fixtures` (and
+  `just verify-differential-fuzz` for auth, channel, security, or lifecycle
+  changes) alongside each affected package's test, lint, typecheck, and
+  security-audit checks.
+- Client-only browser and React modules (`typeferry/client`, `typeferry/react`,
+  `typeferry/pwa`, `typeferry/sync`, `typeferry/offline`) must remain strictly
+  additive over `PROTOCOL.md` and must never depend on undocumented backend-only
+  behavior.
+- Never land a server or protocol feature in only one backend silently. Any
+  intentionally scoped exception (such as an optional database or third-party
+  auth integration not targeted for every language) requires explicit user
+  approval, a durable decision record, and explicit fixture capability gating.
+- Before releasing or concluding repository-wide work, verify all GitHub Actions
+  CI and Security jobs across TypeScript, Python, and Go (including toolchain
+  and dependency vulnerability audits such as `govulncheck` and `npm audit`)
+  are green on `main`.
+
 ## Documentation and template requirements
 
 - When adding, changing, deprecating or removing a feature, update the affected
