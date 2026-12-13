@@ -10,3 +10,12 @@ regexes = [
   '''whsec_integration_secret_01''',
   '''eyJhbGciOiJub25lIn0\.eyJ1c2VySWQiOiJ1MSJ9\.''',
 ]
+
+[[allowlists]]
+description = "Wave 4 verification prose false positive in extraction waves spec"
+condition = "AND"
+paths = ['''^specs/2026-12-10-application-platform-extraction-waves\.md$''']
+regexTarget = "line"
+regexes = [
+  '''WS dual-credential rejection, expiry/revocation disconnect timers''',
+]
