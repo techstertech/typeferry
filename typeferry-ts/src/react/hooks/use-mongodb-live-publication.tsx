@@ -13,7 +13,7 @@ import type {
   MongoLiveDocumentOf,
   MongoLivePublicationDescriptor,
   MongoLiveViewSnapshot,
-} from '../../mongodb/live/types'
+} from '../../mongodb/live/client-types'
 import { EJSON } from '../../ejson'
 import { useClient } from './use-client'
 

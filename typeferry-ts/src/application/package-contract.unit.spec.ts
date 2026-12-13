@@ -10,6 +10,8 @@ const TOOL_IMPORT_PATTERN =
   /from ['"](?:vite|vitest|vitest\/node|esbuild|jiti|tree-kill|eslint|@eslint\/|@eslint-react\/|eslint-|typescript-eslint|prettier|prettier-plugin-|globals|@vitejs\/|@vitest\/|@tailwindcss\/|@rollup\/plugin-babel)/u
 const OPTIONAL_NATIVE_STATIC_IMPORT_PATTERN =
   /^\s*import\s+(?!type\b)[\s\S]*?\sfrom\s+['"](?:@capacitor\/core|@simplewebauthn\/browser)['"]/mu
+const SERVER_OR_MONGODB_TYPE_LEAK_PATTERN =
+  /\bfrom\s+['"](?:mongodb|zod|node:[^'"]+|[^'"]*\/server(?:\/[^'"]*)?|(?:\.\.?\/)+mongodb\/live\/types|\.\.?\/types)['"]/u
 
 describe('application package contract', () => {
   it('publishes the CLI and additive application exports', async () => {
@@ -85,6 +87,49 @@ describe('application package contract', () => {
     }
 
     expect(violations).toEqual([])
+  })
+
+  it('keeps react and browser-safe live modules isolated from mongodb, server, and NodeJS types', async () => {
+    const sourceFiles = await collectSourceFiles(path.join(PACKAGE_ROOT, 'src'))
+    const browserLiveFiles = new Set([
+      'src/mongodb/live/client.ts',
+      'src/mongodb/live/client-types.ts',
+      'src/mongodb/live/canonical-id.ts',
+      'src/mongodb/live/window.ts',
+    ])
+    const browserSafeFiles = sourceFiles.filter(file => {
+      const relative = path.relative(PACKAGE_ROOT, file).split(path.sep).join('/')
+      if (/\.(?:(?:unit|integration|browser)\.spec|test|type-test)\.tsx?$/u.test(relative)) {
+        return false
+      }
+      return relative.startsWith('src/react/') || browserLiveFiles.has(relative)
+    })
+
+    const importViolations: string[] = []
+    for (const file of browserSafeFiles) {
+      const source = await readFile(file, 'utf8')
+      if (SERVER_OR_MONGODB_TYPE_LEAK_PATTERN.test(source)) {
+        importViolations.push(path.relative(PACKAGE_ROOT, file))
+      }
+    }
+
+    const clientFiles = sourceFiles.filter(file => {
+      const relative = path.relative(PACKAGE_ROOT, file).split(path.sep).join('/')
+      return (
+        relative.startsWith('src/client/') &&
+        !/\.(?:(?:unit|integration|browser)\.spec|test|type-test)\.tsx?$/u.test(relative)
+      )
+    })
+    const nodeGlobalViolations: string[] = []
+    for (const file of clientFiles) {
+      const source = await readFile(file, 'utf8')
+      if (/\bNodeJS\b/u.test(source)) {
+        nodeGlobalViolations.push(path.relative(PACKAGE_ROOT, file))
+      }
+    }
+
+    expect(importViolations).toEqual([])
+    expect(nodeGlobalViolations).toEqual([])
   })
 })
 

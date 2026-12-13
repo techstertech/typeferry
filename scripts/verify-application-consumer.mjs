@@ -48,6 +48,7 @@ async function main() {
     await verifyNativeIosReleaseCli(applicationRoot)
     await verifyWave1Ergonomics(applicationRoot)
     await verifyTypecheckOrchestration(applicationRoot)
+    await verifyBrowserDeclarationIsolation(applicationRoot)
 
     for (const scriptName of ['build', 'test']) {
       const result = runWithEnv('npm', ['run', scriptName], applicationRoot, cleanNoticeEnv, true)
@@ -755,6 +756,77 @@ async function verifyTypecheckOrchestration(applicationRoot) {
     } else {
       await writeFile(tsconfigPath, originalTsconfig)
     }
+  }
+}
+
+async function verifyBrowserDeclarationIsolation(applicationRoot) {
+  const strictTsconfigPath = path.join(applicationRoot, 'tsconfig.client-strict.json')
+  const strictClientEntryPath = path.join(applicationRoot, 'client/strict-types-check.tsx')
+  const strictReactAmbientPath = path.join(applicationRoot, 'client/react-ambient.d.ts')
+
+  try {
+    await writeFile(
+      strictReactAmbientPath,
+      [
+        'declare namespace React {',
+        '  export type ReactNode = unknown',
+        '  export type PropsWithChildren<P = unknown> = P & { children?: ReactNode }',
+        '  export type SetStateAction<S> = S | ((prevState: S) => S)',
+        '  export type Dispatch<A> = (value: A) => void',
+        '  export interface Context<T> { Provider: unknown; Consumer: unknown; displayName?: string; readonly _value?: T }',
+        '  export namespace JSX { export interface Element {} }',
+        '}',
+        "declare module 'react' {",
+        '  export = React',
+        '}',
+        '',
+      ].join('\n'),
+    )
+
+    await writeFile(
+      strictClientEntryPath,
+      [
+        "import { Client } from 'typeferry/client'",
+        "import { ClientProvider, useAuth, useClient, useMongoLivePublication } from 'typeferry/react'",
+        '',
+        'export const checks = [Client, ClientProvider, useAuth, useClient, useMongoLivePublication]',
+        '',
+      ].join('\n'),
+    )
+
+    await writeFile(
+      strictTsconfigPath,
+      JSON.stringify(
+        {
+          compilerOptions: {
+            target: 'ES2022',
+            module: 'ESNext',
+            moduleResolution: 'bundler',
+            esModuleInterop: true,
+            strict: true,
+            noEmit: true,
+            jsx: 'react-jsx',
+            lib: ['ES2022', 'DOM', 'DOM.Iterable'],
+            types: [],
+            skipLibCheck: false,
+          },
+          include: ['client/react-ambient.d.ts', 'client/strict-types-check.tsx'],
+        },
+        null,
+        2,
+      ),
+    )
+
+    run(
+      'npx',
+      ['typeferry', 'typecheck', '--', '-p', 'tsconfig.client-strict.json'],
+      applicationRoot,
+      false,
+    )
+  } finally {
+    await rm(strictTsconfigPath, { force: true })
+    await rm(strictClientEntryPath, { force: true })
+    await rm(strictReactAmbientPath, { force: true })
   }
 }
 

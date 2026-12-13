@@ -4,7 +4,7 @@ import {
   type MongoLiveRuntimeWindow,
   type MongoLiveWindowInput,
   type MongoLiveWindowSpliceOperation,
-} from './types'
+} from './client-types'
 
 /** Validates and normalizes one server-owned ordered window. */
 export function normalizeMongoLiveWindow(

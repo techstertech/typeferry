@@ -16,7 +16,7 @@ import {
   type MongoLivePublicationDescriptor,
   type MongoLiveSnapshot,
   type MongoLiveViewSnapshot,
-} from './types'
+} from './client-types'
 import { applyMongoLiveWindowSplice } from './window'
 
 const MONGO_LIVE_MAX_EARLY_DELTAS = 1_000

@@ -25,7 +25,7 @@ export class ClientChannel extends EventEmitter2 {
     this.client = client
   }
   private pendingSubscriptions: Set<string> = new Set()
-  private subscribeDebounceTimeout?: NodeJS.Timeout
+  private subscribeDebounceTimeout?: ReturnType<typeof setTimeout>
 
   /**
    * Commits batched subscription requests via RPC.
@@ -92,7 +92,7 @@ export class ClientChannel extends EventEmitter2 {
   }
 
   private pendingUnsubscriptions: Set<string> = new Set()
-  private unsubscribeDebounceTimeout?: NodeJS.Timeout
+  private unsubscribeDebounceTimeout?: ReturnType<typeof setTimeout>
 
   async commitPendingUnsubscriptions() {
     const client = this.requireClient()
