@@ -28,6 +28,8 @@ commands, optional configuration, safety boundaries, and completion checks.
 | `typeferry/client` | Core client and connection APIs |
 | `typeferry/react` | React provider and hooks |
 | `typeferry/auth` | Shared auth, token, session, and cookie helpers |
+| `typeferry/auth/client` | Browser/native session admission, coalesced recovery, and token refresh helpers |
+| `typeferry/auth/server` | Server WebSocket authenticator, native PKCE routes, JWT, session, and cookie helpers |
 | `typeferry/auth/server/oauth` | Server OAuth providers |
 | `typeferry/auth/client/oauth` | Client OAuth helpers |
 | `typeferry/ejson` | Extended JSON namespace |

@@ -19,6 +19,8 @@ describe('application package contract', () => {
     }
 
     expect(manifest.bin?.['typeferry']).toBe('dist/cli/index.js')
+    expect(manifest.exports).toHaveProperty('./auth/client')
+    expect(manifest.exports).toHaveProperty('./auth/server')
     expect(manifest.exports).toHaveProperty('./config')
     expect(manifest.exports).toHaveProperty('./eslint')
     expect(manifest.exports).toHaveProperty('./prettier')

@@ -123,6 +123,10 @@
       "types": "./dist/auth/client/index.d.ts",
       "import": "./dist/auth/client/index.js"
     },
+    "./auth/server": {
+      "types": "./dist/auth/server/index.d.ts",
+      "import": "./dist/auth/server/index.js"
+    },
     "./workos/server": {
       "types": "./dist/workos/server/index.d.ts",
       "import": "./dist/workos/server/index.js"

@@ -34,7 +34,7 @@ Add `token` to `allowedContextKeys` on the server and provide it through the cli
 
 Use `@Protected()` to reject anonymous calls. Inside each protected method, verify tenant, role, and resource ownership using the authenticated `ClientNode`; being logged in does not imply access to every object.
 
-The `typeferry/auth` entry point provides JWT, session, cookie, device, and shared auth primitives. OAuth integrations are split into `typeferry/auth/server/oauth` and `typeferry/auth/client/oauth`. Treat OAuth state, redirect allowlists, PKCE, cookie flags, and provider secrets as part of the application's security boundary.
+The `typeferry/auth`, `typeferry/auth/client`, and `typeferry/auth/server` entry points provide JWT, session, cookie, device, native PKCE handoff (`registerNativeAuthRoutes`, `createNativeAuthRoutes`), WebSocket authentication/revocation (`createWebSocketAuthenticator`), RPC session admission (`createSessionDispatchGate`, `publishVerifiedSession`), coalesced socket recovery (`createCoalescingExecutor`, `reauthenticateSession`), and cookie restore eligibility (`createSessionRestoreHint`, `attemptSessionRestore`) primitives. OAuth integrations are split into `typeferry/auth/server/oauth` and `typeferry/auth/client/oauth`. Treat OAuth state, redirect allowlists, PKCE, cookie flags, and provider secrets as part of the application's security boundary.
 
 For enterprise B2B authentication, organization-scoped RBAC, and webhook-driven WebSocket revocation backed by WorkOS AuthKit sealed cookies, use the optional WorkOS plugin documented in [WorkOS authentication and RBAC](workos.md).
 

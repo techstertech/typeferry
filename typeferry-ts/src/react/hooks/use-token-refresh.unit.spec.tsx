@@ -1,19 +1,14 @@
 // @vitest-environment jsdom
 import { renderHook } from '@testing-library/react'
-import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { ClientEvents } from '../../utils'
 import { useTokenRefresh } from './use-token-refresh'
 
 const mockClientRef: { current: any } = { current: null }
 
 vi.mock('./use-client', () => ({
   useClient: () => mockClientRef.current,
-}))
-
-let mockAuthenticated = false
-
-vi.mock('./use-auth', () => ({
-  useAuth: () => ({ authenticated: mockAuthenticated }),
 }))
 
 const mockSetupTokenRefreshOnExpiry = vi.fn()
@@ -31,29 +26,34 @@ vi.mock('../../client/context-manager', () => ({
   isTokenExpired: (...args: any[]) => mockIsTokenExpired(...args),
 }))
 
-function createMockClient(overrides = {}) {
+function createMockClient(overrides: Record<string, unknown> = {}) {
+  const listeners = new Map<string, Set<() => void>>()
+
   return {
+    _emit: (event: string) => {
+      for (const listener of listeners.get(event) ?? []) {
+        listener()
+      }
+    },
     authenticated: false,
-    isOffline: true,
-    isOnline: false,
-    isConnecting: false,
-    context: {},
-    channel: vi.fn().mockReturnValue({
-      on: vi.fn(),
-      off: vi.fn(),
-      subscribe: vi.fn().mockResolvedValue({}),
-      unsubscribe: vi.fn().mockResolvedValue(undefined),
-      _events: {},
-    }),
+    initialized: false,
+    context: {} as Record<string, unknown>,
     call: vi.fn(),
-    on: vi.fn(),
-    off: vi.fn(),
+    on: vi.fn((event: string, listener: () => void) => {
+      const set = listeners.get(event) ?? new Set<() => void>()
+      set.add(listener)
+      listeners.set(event, set)
+    }),
+    off: vi.fn((event: string, listener: () => void) => {
+      listeners.get(event)?.delete(listener)
+    }),
     emit: vi.fn(),
-    close: vi.fn(),
-    visibilityManager: { onBeforeReconnect: null },
+    reconnect: vi.fn(),
+    setContextAndReInit: vi.fn().mockResolvedValue(undefined),
+    visibilityManager: { onBeforeReconnect: null as (() => Promise<void>) | null },
     updateContext: vi.fn(),
     clearContext: vi.fn(),
-    logger: { debug: vi.fn() },
+    logger: { auth: vi.fn(), debug: vi.fn() },
     ...overrides,
   }
 }
@@ -63,134 +63,131 @@ describe('useTokenRefresh', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    mockAuthenticated = false
     mockCleanupExpiry = vi.fn()
     mockSetupTokenRefreshOnExpiry.mockReturnValue(mockCleanupExpiry)
     mockRefreshAccessToken.mockResolvedValue(undefined)
+    mockIsTokenExpired.mockReturnValue(false)
   })
 
-  it('does nothing when not authenticated', () => {
-    mockAuthenticated = false
-    mockClientRef.current = createMockClient()
+  it('stays inactive when disabled or no client is available', () => {
+    const client = createMockClient()
+    mockClientRef.current = client
 
-    renderHook(() => useTokenRefresh())
+    renderHook(() => useTokenRefresh({ enabled: false }))
 
     expect(mockSetupTokenRefreshOnExpiry).not.toHaveBeenCalled()
-    expect(mockClientRef.current.visibilityManager.onBeforeReconnect).toBeNull()
+    expect(client.visibilityManager.onBeforeReconnect).toBeNull()
   })
 
-  it('calls setupTokenRefreshOnExpiry when authenticated', () => {
-    mockAuthenticated = true
-    const client = createMockClient()
+  it('attaches refresh and wake handlers even when unauthenticated so expired tokens recover', () => {
+    const client = createMockClient({ authenticated: false })
     mockClientRef.current = client
 
     renderHook(() => useTokenRefresh())
 
-    expect(mockSetupTokenRefreshOnExpiry).toHaveBeenCalledWith(
-      client,
-      undefined,
-    )
-  })
-
-  it('calls setupTokenRefreshOnExpiry with config when provided', () => {
-    mockAuthenticated = true
-    const client = createMockClient()
-    mockClientRef.current = client
-    const config = { refreshMethod: 'custom.refresh', refreshBeforeExpirySec: 30 }
-
-    renderHook(() => useTokenRefresh(config))
-
-    expect(mockSetupTokenRefreshOnExpiry).toHaveBeenCalledWith(
-      client,
-      config,
-    )
-  })
-
-  it('sets onBeforeReconnect handler when authenticated', () => {
-    mockAuthenticated = true
-    const client = createMockClient()
-    mockClientRef.current = client
-
-    renderHook(() => useTokenRefresh())
-
+    expect(mockSetupTokenRefreshOnExpiry).toHaveBeenCalledWith(client, undefined)
     expect(client.visibilityManager.onBeforeReconnect).toBeInstanceOf(Function)
   })
 
-  it('cleanup calls cleanupExpiry and resets onBeforeReconnect', () => {
-    mockAuthenticated = true
-    const client = createMockClient()
+  it('accepts explicit client override and forwards only TokenRefreshConfig fields', () => {
+    mockClientRef.current = createMockClient()
+    const explicitClient = createMockClient()
+
+    renderHook(() =>
+      useTokenRefresh({
+        client: explicitClient as any,
+        refreshMethod: 'custom.refresh',
+        refreshBeforeExpirySec: 30,
+      }),
+    )
+
+    expect(mockSetupTokenRefreshOnExpiry).toHaveBeenCalledWith(explicitClient, {
+      refreshMethod: 'custom.refresh',
+      refreshBeforeExpirySec: 30,
+    })
+  })
+
+  it('keeps wake refresh active across authenticated transitions and restores previous handler on unmount', () => {
+    const previousHandler = vi.fn(async () => {})
+    const client = createMockClient({
+      authenticated: true,
+      visibilityManager: { onBeforeReconnect: previousHandler },
+    })
     mockClientRef.current = client
 
-    const { unmount } = renderHook(() => useTokenRefresh())
+    const { rerender, unmount } = renderHook(() => useTokenRefresh())
+    const installedHandler = client.visibilityManager.onBeforeReconnect
+    expect(installedHandler).toBeInstanceOf(Function)
+    expect(installedHandler).not.toBe(previousHandler)
 
-    expect(client.visibilityManager.onBeforeReconnect).toBeInstanceOf(Function)
+    client.authenticated = false
+    rerender()
+
+    expect(client.visibilityManager.onBeforeReconnect).toBe(installedHandler)
     expect(mockCleanupExpiry).not.toHaveBeenCalled()
 
     unmount()
 
-    expect(mockCleanupExpiry).toHaveBeenCalled()
-    expect(client.visibilityManager.onBeforeReconnect).toBeNull()
+    expect(mockCleanupExpiry).toHaveBeenCalledTimes(1)
+    expect(client.visibilityManager.onBeforeReconnect).toBe(previousHandler)
   })
 
-  it('onBeforeReconnect calls refreshAccessToken when token is expired', async () => {
-    mockAuthenticated = true
+  it('onBeforeReconnect refreshes only when expired', async () => {
     const client = createMockClient({ context: { token: 'abc', exp: 100 } })
     mockClientRef.current = client
-    mockIsTokenExpired.mockReturnValue(true)
+    mockIsTokenExpired.mockReturnValueOnce(true).mockReturnValueOnce(false)
 
     renderHook(() => useTokenRefresh())
 
-    const onBeforeReconnect: unknown = Reflect.get(
-      client.visibilityManager,
-      'onBeforeReconnect',
-    )
-    expect(onBeforeReconnect).toBeInstanceOf(Function)
-    if (typeof onBeforeReconnect !== 'function') {
-      throw new Error('Expected reconnect callback')
-    }
+    await client.visibilityManager.onBeforeReconnect?.()
+    expect(mockRefreshAccessToken).toHaveBeenCalledTimes(1)
 
-    await onBeforeReconnect()
-
-    expect(mockIsTokenExpired).toHaveBeenCalledWith(client.context)
-    expect(mockRefreshAccessToken).toHaveBeenCalledWith(client, undefined)
+    await client.visibilityManager.onBeforeReconnect?.()
+    expect(mockRefreshAccessToken).toHaveBeenCalledTimes(1)
   })
 
-  it('onBeforeReconnect skips refresh when token is not expired', async () => {
-    mockAuthenticated = true
-    const client = createMockClient({ context: { token: 'abc', exp: 999999 } })
+  it('reauthenticates socket on fresh token arrival after a failed socket initialization', async () => {
+    const client = createMockClient({
+      initialized: true,
+      authenticated: false,
+      context: { token: 'stale-token' },
+    })
+    client.setContextAndReInit.mockImplementation(async () => {
+      client.authenticated = true
+    })
     mockClientRef.current = client
-    mockIsTokenExpired.mockReturnValue(false)
 
     renderHook(() => useTokenRefresh())
 
-    const onBeforeReconnect: unknown = Reflect.get(
-      client.visibilityManager,
-      'onBeforeReconnect',
-    )
-    if (typeof onBeforeReconnect !== 'function') {
-      throw new Error('Expected reconnect callback')
-    }
+    client.context = { token: 'fresh-token' }
+    client._emit(ClientEvents.CONTEXT_CHANGED)
+    await Promise.resolve()
 
-    await onBeforeReconnect()
-
-    expect(mockIsTokenExpired).toHaveBeenCalledWith(client.context)
-    expect(mockRefreshAccessToken).not.toHaveBeenCalled()
+    expect(client.setContextAndReInit).toHaveBeenCalledWith({
+      token: 'fresh-token',
+    })
+    expect(client.reconnect).not.toHaveBeenCalled()
   })
 
-  it('does not set onBeforeReconnect when transitioning from authenticated to unauthenticated', () => {
-    mockAuthenticated = true
-    const client = createMockClient()
+  it('logs warning and falls back to reconnect when fresh-token reauthentication throws', async () => {
+    const client = createMockClient({
+      initialized: false,
+      authenticated: false,
+      context: { token: 'stale-token' },
+    })
+    client.setContextAndReInit.mockRejectedValue(new Error('socket reset failed'))
     mockClientRef.current = client
 
-    const { rerender } = renderHook(() => useTokenRefresh())
+    renderHook(() => useTokenRefresh())
 
-    expect(client.visibilityManager.onBeforeReconnect).toBeInstanceOf(Function)
+    client.initialized = true
+    client._emit(ClientEvents.INITIALIZED)
+    client.context = { token: 'fresh-token' }
+    client._emit(ClientEvents.CONTEXT_CHANGED)
 
-    // Simulate logout
-    mockAuthenticated = false
-    rerender()
+    await new Promise((resolve) => setTimeout(resolve, 0))
 
-    // Cleanup from the previous effect should have reset it
-    expect(client.visibilityManager.onBeforeReconnect).toBeNull()
+    expect(client.logger.auth).toHaveBeenCalled()
+    expect(client.reconnect).toHaveBeenCalledTimes(1)
   })
 })

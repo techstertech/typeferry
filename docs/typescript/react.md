@@ -23,7 +23,14 @@ built-in dev proxy and in production single-origin deployments such as Render).
 Pass `clientOptions={{ backend: 'https://api.example.com' }}` when the backend
 is hosted on a different origin. You can pass `clientInstance` instead when the
 application owns client construction. Do not create a new instance on every
-render.
+render. `ClientProvider` defers socket teardown via microtask across synchronous
+React `<StrictMode>` remounts so StrictMode trees keep a single active client
+and close cleanly on real unmounts.
+
+Use `useTokenRefresh()` inside `<ClientProvider>` to keep token-expiry refresh,
+visibility wake refresh, and fresh-token socket reauthentication active across
+transient unauthenticated reconnect windows (pass `{ client, enabled: false }`
+when explicit gating is needed).
 
 ## Fetch method state
 

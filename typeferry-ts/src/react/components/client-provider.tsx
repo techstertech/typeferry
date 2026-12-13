@@ -1,5 +1,5 @@
 import type { PropsWithChildren } from 'react'
-import React, { useEffect } from 'react'
+import React, { useEffect, useRef } from 'react'
 
 import type { ClientOptions } from '../../client'
 import { Client } from '../../client'
@@ -8,6 +8,10 @@ import { useCreation } from '../hooks/use-creation'
 export const ClientContext = React.createContext<Client | undefined>(undefined)
 
 ClientContext.displayName = 'TypeFerryClientContext'
+
+interface PendingClientClose {
+  cancel: () => void
+}
 
 export const ClientProvider = ({
   clientInstance,
@@ -21,14 +25,35 @@ export const ClientProvider = ({
     return clientInstance ?? new Client(clientOptions)
   }, [])
 
+  const pendingCloseRef = useRef<PendingClientClose | null>(null)
+
   /**
-   * Close the client on unmount to prevent ghost WebSocket connections
-   * during HMR. Without this, each hot reload of App or ClientProvider
-   * orphans the old Client's socket, leaking server-side connections.
+   * Defer client shutdown across synchronous React StrictMode unmount/remount
+   * replays while still closing orphaned sockets on real unmounts and HMR.
    */
   useEffect(() => {
+    pendingCloseRef.current?.cancel()
+    pendingCloseRef.current = null
+
     return () => {
-      client?.close()
+      if (!client) return
+
+      let cancelled = false
+      const pending: PendingClientClose = {
+        cancel: () => {
+          cancelled = true
+        },
+      }
+      pendingCloseRef.current = pending
+
+      queueMicrotask(() => {
+        if (pendingCloseRef.current === pending) {
+          pendingCloseRef.current = null
+        }
+        if (!cancelled) {
+          void client.close()
+        }
+      })
     }
   }, [client])
 
