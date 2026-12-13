@@ -9,6 +9,7 @@ import { resolveApplicationConfig } from './config'
 import type { ResolvedTypecheckProject } from './typecheck-projects'
 import {
   buildManagedBuildInfoPath,
+  buildProjectEnvironment,
   buildProjectInvocationArguments,
   executeTypecheckProjects,
   formatTypecheckSummary,
@@ -246,12 +247,15 @@ describe('parallel execution, buffering, heap isolation, and timing summary', ()
 
     const stdout = createCaptureStream()
     const stderr = createCaptureStream()
+    const cleanEnv = { ...process.env }
+    delete cleanEnv['NODE_OPTIONS']
 
     const exitCode = await executeTypecheckProjects(config, projects, {
       tscArguments: [],
       concurrency: 2,
       failFast: false,
       explicitNoCache: false,
+      baseEnvironment: cleanEnv,
       isTTY: false,
       stdout: stdout.stream,
       stderr: stderr.stream,
@@ -285,6 +289,20 @@ describe('parallel execution, buffering, heap isolation, and timing summary', ()
     expect(outText).toContain('Total: 4 projects, 2 passed, 2 failed')
     expect(errText).toContain('error-in:tsconfig.fail-1.json')
     expect(errText).toContain('error-in:tsconfig.fail-2.json')
+
+    // Caller-supplied NODE_OPTIONS heap limit is preserved for tsc and untouched for tsgo.
+    expect(
+      buildProjectEnvironment(
+        { NODE_OPTIONS: '--max-old-space-size=4096' },
+        projects[0]!,
+      ),
+    ).toEqual({ NODE_OPTIONS: '--max-old-space-size=4096' })
+    expect(
+      buildProjectEnvironment(
+        { NODE_OPTIONS: '--max-old-space-size=4096' },
+        projects[3]!,
+      ),
+    ).toEqual({ NODE_OPTIONS: '--max-old-space-size=4096' })
   })
 
   it('stops queued work under --fail-fast', async () => {

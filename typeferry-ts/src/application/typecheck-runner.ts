@@ -33,6 +33,7 @@ export interface ExecuteTypecheckProjectsOptions {
   readonly concurrency?: number | undefined
   readonly failFast?: boolean | undefined
   readonly explicitNoCache?: boolean | undefined
+  readonly baseEnvironment?: NodeJS.ProcessEnv | undefined
   readonly stdout?: NodeJS.WritableStream | undefined
   readonly stderr?: NodeJS.WritableStream | undefined
   readonly isTTY?: boolean | undefined
@@ -283,6 +284,7 @@ export async function executeTypecheckProjects(
     await mkdir(resolveTypecheckCacheDirectory(config), { recursive: true })
   }
 
+  const baseEnv = options.baseEnvironment ?? process.env
   const binaries = new Map<TypecheckEngine, ResolvedTypecheckBinary>()
   for (const project of projects) {
     if (!binaries.has(project.engine)) {
@@ -320,7 +322,7 @@ export async function executeTypecheckProjects(
       explicitNoCache,
       isTTY,
     })
-    const env = buildProjectEnvironment(process.env, entry.project)
+    const env = buildProjectEnvironment(baseEnv, entry.project)
     const outcome = await runBufferedCommand(
       binary.command,
       [...binary.prefixArguments, ...projectArgs],
