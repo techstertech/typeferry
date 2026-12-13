@@ -616,6 +616,7 @@ async function runPreCommitTypecheck(
   if (typecheckConfig !== true) {
     const typecheckOptions = typecheckConfig as ResolvedPreCommitTypecheckConfig
     return runTypecheck(config, {
+      staged: typecheckOptions.mode === 'staged',
       ...(typecheckOptions.group !== undefined
         ? { groups: [typecheckOptions.group] }
         : {}),

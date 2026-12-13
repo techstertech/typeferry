@@ -473,4 +473,83 @@ describe('typeferry pre-commit runner', () => {
     )
     expect(existsSync(path.join(alphaRoot, '.alpha-typecheck'))).toBe(true)
   })
+
+  it('supports staged and group-scoped typecheck configuration in pre-commit', async () => {
+    const { root } = await createPreCommitRepo()
+    await mkdir(path.join(root, 'a'), { recursive: true })
+    await mkdir(path.join(root, 'b'), { recursive: true })
+
+    await writeFile(
+      path.join(root, 'tsconfig.a.json'),
+      JSON.stringify({
+        compilerOptions: { strict: true, module: 'ESNext', moduleResolution: 'bundler' },
+        include: ['a/**/*.ts'],
+      }),
+    )
+    await writeFile(
+      path.join(root, 'tsconfig.b.json'),
+      JSON.stringify({
+        compilerOptions: { strict: true, module: 'ESNext', moduleResolution: 'bundler' },
+        include: ['b/**/*.ts'],
+      }),
+    )
+    await writeFile(path.join(root, 'a/good.ts'), 'export const ok: number = 1\n')
+    await writeFile(path.join(root, 'b/broken.ts'), 'export const bad: number = "oops"\n')
+    await writeFile(path.join(root, 'README.md'), '# initial\n')
+    await runGit(['add', '-A'], root)
+    await runGit(['commit', '-m', 'init'], root)
+
+    const stagedConfig = resolveApplicationConfig(root, {
+      typecheck: {
+        projects: [
+          { path: 'tsconfig.a.json', name: 'a', groups: ['runtime'] },
+          { path: 'tsconfig.b.json', name: 'b', groups: ['extra'] },
+        ],
+      },
+      hooks: {
+        preCommit: {
+          format: false,
+          lint: false,
+          typecheck: { mode: 'staged' },
+        },
+      },
+    })
+
+    // Staging valid a/good.ts ignores unrelated error in b/broken.ts.
+    await writeFile(path.join(root, 'a/good.ts'), 'export const ok: number = 2\n')
+    await runGit(['add', 'a/good.ts'], root)
+    expect(await runPreCommit(stagedConfig)).toBe(0)
+
+    // Staging only README.md matches zero projects and exits 0.
+    await runGit(['reset', '-q', 'HEAD', '--', 'a/good.ts'], root)
+    await writeFile(path.join(root, 'README.md'), '# updated\n')
+    await runGit(['add', 'README.md'], root)
+    expect(await runPreCommit(stagedConfig)).toBe(0)
+
+    // Staging a type error inside project a fails pre-commit.
+    await writeFile(path.join(root, 'a/fail.ts'), 'export const nope: number = "bad"\n')
+    await runGit(['add', 'a/fail.ts'], root)
+    expect(await runPreCommit(stagedConfig)).not.toBe(0)
+
+    // Group-scoped staged typecheck restricts checking to the configured group.
+    await runGit(['reset', '-q', 'HEAD', '--', 'a/fail.ts'], root)
+    await writeFile(path.join(root, 'b/broken.ts'), 'export const stillBad: number = "oops"\n')
+    await runGit(['add', 'b/broken.ts'], root)
+    const runtimeGroupConfig = resolveApplicationConfig(root, {
+      typecheck: {
+        projects: [
+          { path: 'tsconfig.a.json', name: 'a', groups: ['runtime'] },
+          { path: 'tsconfig.b.json', name: 'b', groups: ['extra'] },
+        ],
+      },
+      hooks: {
+        preCommit: {
+          format: false,
+          lint: false,
+          typecheck: { mode: 'staged', group: 'runtime' },
+        },
+      },
+    })
+    expect(await runPreCommit(runtimeGroupConfig)).toBe(0)
+  }, 30_000)
 })
