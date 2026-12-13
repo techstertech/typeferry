@@ -436,4 +436,73 @@ describe('app update controller', () => {
       }
     }
   })
+
+  it('stays silent on first install even when installing moves to waiting before active exists', async () => {
+    const installingListeners = new Set<() => void>()
+    const firstWorker = {
+      scriptURL: 'https://example.test/sw.js',
+      state: 'installing',
+      addEventListener: (type: string, cb: () => void) => {
+        if (type === 'statechange') installingListeners.add(cb)
+      },
+      removeEventListener: (type: string, cb: () => void) => {
+        if (type === 'statechange') installingListeners.delete(cb)
+      },
+    } as unknown as ServiceWorker
+
+    const registration: {
+      waiting: ServiceWorker | null
+      installing: ServiceWorker | null
+      active: ServiceWorker | null
+      update: () => Promise<void>
+    } = {
+      waiting: null,
+      installing: firstWorker,
+      active: null,
+      update: vi.fn(async () => {}),
+    }
+
+    const originalServiceWorker = Object.getOwnPropertyDescriptor(
+      navigator,
+      'serviceWorker',
+    )
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        controller: null,
+        getRegistration: vi.fn(async () => registration),
+      },
+    })
+
+    const controller = createAppUpdateController({
+      checkOnMount: false,
+    })
+
+    try {
+      await controller.checkNow(true)
+      expect(controller.getSnapshot().updateAvailable).toBe(false)
+      expect(controller.getSnapshot().visible).toBe(false)
+
+      // Move worker to waiting before firing installed, with no active/controller yet.
+      registration.installing = null
+      registration.waiting = firstWorker
+      ;(firstWorker as { state: string }).state = 'installed'
+      for (const listener of [...installingListeners]) listener()
+
+      expect(controller.getSnapshot().updateAvailable).toBe(false)
+      expect(controller.getSnapshot().visible).toBe(false)
+
+      // Subsequent checkNow while firstWorker sits in waiting stays silent without active/controller.
+      await controller.checkNow(true)
+      expect(controller.getSnapshot().updateAvailable).toBe(false)
+      expect(controller.getSnapshot().visible).toBe(false)
+    } finally {
+      controller.dispose()
+      if (originalServiceWorker) {
+        Object.defineProperty(navigator, 'serviceWorker', originalServiceWorker)
+      } else {
+        delete (navigator as { serviceWorker?: unknown }).serviceWorker
+      }
+    }
+  })
 })

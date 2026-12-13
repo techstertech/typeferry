@@ -24,6 +24,15 @@ function getWaitingWorkerVersionKey(worker: ServiceWorker): string {
   return worker.scriptURL ? `${worker.scriptURL}#${id}` : `waiting:${id}`
 }
 
+function hasExistingServiceWorkerControl(
+  registration: ServiceWorkerRegistration,
+): boolean {
+  return Boolean(
+    (typeof navigator !== 'undefined' && navigator.serviceWorker?.controller) ||
+      registration.active,
+  )
+}
+
 export type AppUpdateReason = 'service-worker' | 'server-check' | 'event'
 
 export interface AppUpdateCheckResult {
@@ -143,12 +152,7 @@ export function createAppUpdateController(
       }
       if (installing.state === ServiceWorkerStateValue.INSTALLED) {
         clearInstallingWatch()
-        const hasExistingControl = Boolean(
-          (typeof navigator !== 'undefined' && navigator.serviceWorker?.controller) ||
-            registration.active ||
-            registration.waiting,
-        )
-        if (hasExistingControl) {
+        if (hasExistingServiceWorkerControl(registration)) {
           markAvailable(
             'service-worker',
             getWaitingWorkerVersionKey(registration.waiting ?? installing),
@@ -259,6 +263,9 @@ export function createAppUpdateController(
 
       if (registration.waiting) {
         clearInstallingWatch()
+        if (!hasExistingServiceWorkerControl(registration)) {
+          return { checked: true, waitingVersionKey: null }
+        }
         return {
           checked: true,
           waitingVersionKey: getWaitingWorkerVersionKey(registration.waiting),
