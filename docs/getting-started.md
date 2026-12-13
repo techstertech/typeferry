@@ -1,7 +1,8 @@
 # Getting Started
 
-This quickstart runs the TypeScript application template against TypeFerry's
-current application framework.
+Run the React and Node.js [template](../template/README.md) and send a message
+between two tabs. The server stores messages in memory. You do not need a
+database or a Docker container.
 
 ## Prerequisites
 
@@ -19,8 +20,9 @@ mise install
 mise exec -- npm ci
 ```
 
-The template installs the verified `typeferry` release tarball from GitHub Releases. Its lockfile
-pins the `v0.28.0` release archive (`typeferry-0.28.0.tgz`) and its integrity digest.
+The [template lockfile](../template/package-lock.json) pins the TypeFerry
+`v0.28.0` archive and its integrity digest. Keep this version for the walkthrough.
+For newer features, check the [TypeScript release](../RELEASING.md).
 
 ## 2. Configure development values
 
@@ -28,7 +30,8 @@ pins the `v0.28.0` release archive (`typeferry-0.28.0.tgz`) and its integrity di
 cp .env.server.example .env.server
 ```
 
-The included sample bearer token and in-memory `MessageStore` are development seams only. Replace them with a real identity system and database before deploying.
+All tabs use the same sample identity. Restarting the server clears all messages.
+Replace the sample token and in-memory store before deployment.
 
 ## 3. Run the application
 
@@ -36,7 +39,11 @@ The included sample bearer token and in-memory `MessageStore` are development se
 mise exec -- npm run develop
 ```
 
-The development process starts the Node.js server and client development server. The server exposes:
+Open <http://localhost:8000> in two tabs. Wait for **Connected** in each tab.
+Enter a message in the first tab and select **Send**. Look for the message
+in the second tab without reloading.
+
+The Node.js server listens on port 8002 by default. It exposes
 
 - TypeFerry HTTP RPC at `/__h`.
 - TypeFerry WebSocket transport at `/typeferry-ws`.
@@ -47,29 +54,33 @@ owned by the installed TypeFerry package.
 See the [application framework guide](typescript/application-framework.md) for
 the complete command contract and optional configuration.
 
-## 4. Trace one RPC call
+## 4. Trace a remote procedure call (RPC)
 
-The example flow is:
-
-1. `client/app.tsx` calls `client.m.messages.list()` on mount and subscribes to `messages:changed` with `useRemoteEvent`.
-2. `server/methods/messages.ts` registers `MessagesMethods` under the `messages` namespace.
+1. After authentication, [the React client](../template/client/app.tsx) calls `client.m.messages.list()` and subscribes to `messages:changed` with `useRemoteEvent`.
+2. [The server](../template/server/methods/messages.ts) registers `MessagesMethods` under the `messages` namespace.
 3. TypeFerry dispatches `messages.list` with an authenticated `ClientNode`.
 4. The method returns EJSON-compatible data to the component.
 5. Mutations emit `messages:changed` on the owner's channel; `useRemoteEvent` refetches authoritative state.
+
+The pinned template uses `client.m`. Use `client.rpc` in new code targeting
+TypeFerry 0.38.0.
 
 Read [server and RPC](typescript/server-rpc.md) and [React integration](typescript/react.md) to build the same flow in your application.
 
 ## 5. Verify the template
 
+Stop the development process with Ctrl+C. Install Chromium for the browser tests.
+
 ```sh
 mise exec -- npm run format:check
 mise exec -- npm run lint
 mise exec -- npm run typecheck
+mise exec -- npx playwright install chromium
 mise exec -- npm test
 mise exec -- npm run build
 ```
 
-Browser tests require Playwright's Chromium dependencies.
+On Linux, Playwright may also require system libraries for Chromium.
 
 ## Next steps
 

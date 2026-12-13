@@ -1,22 +1,21 @@
 # typeferry
 
-> **Reference application & AI agent guide:** Start from the official application template at [`template/` (`v0.38.0`)](https://github.com/techstertech/typeferry/tree/v0.38.0/template) when creating or modifying a consumer app. After installing, read the bundled offline guide at `node_modules/typeferry/dist/AGENTS.md` or run `npx typeferry --help`.
+Define a method on a Node.js server and call it from a browser or Node.js
+client. TypeScript infers the method name, input, and result from the server
+contract. React, MongoDB, and SQLite integrations are optional.
 
-The TypeScript implementation of TypeFerry provides the reference Node.js server, browser/Node client, React hooks, authentication helpers, EJSON, and an optional MongoDB extension.
+## Get started
 
-Install the verified TypeScript release tarball from GitHub Releases with `npm install https://github.com/techstertech/typeferry/releases/download/v0.38.0/typeferry-0.38.0.tgz`. Repository contributors can use the local [`template/`](../template/) workflow described in the [quickstart](../docs/getting-started.md).
+- For a working application, follow the [template quickstart](https://github.com/techstertech/typeferry/blob/main/docs/getting-started.md). The template has its own dependency lockfile.
+- For a new integration, install the release archive from GitHub. This package requires Node.js `>=24.19.0 <27` and npm `11.17.0`.
 
-AI coding agents building consumer applications should begin with the
-[agent application guide](https://github.com/techstertech/typeferry/blob/main/docs/agents/application-development.md).
-It defines the supported project structure, public imports, package-owned
-commands, optional configuration, safety boundaries, and completion checks.
+```sh
+npm install https://github.com/techstertech/typeferry/releases/download/v0.38.0/typeferry-0.38.0.tgz
+```
 
-## Runtime requirements
-
-- Node.js `24.19.0`
-- npm `11.17.0`
-- Node.js for the server runtime
-- A browser or WebSocket-capable JavaScript runtime for clients
+See [a typed method](#define-and-serve-a-typed-method) or run `npx typeferry --help`.
+Agents can read the version-specific application guide in
+`node_modules/typeferry/dist/AGENTS.md`.
 
 ## Public entry points
 
@@ -41,12 +40,22 @@ commands, optional configuration, safety boundaries, and completion checks.
 | `typeferry/sqlite` | Browser-safe SQLite live publication descriptors and client view |
 | `typeferry/sqlite/server` | `node:sqlite` runtime, transactions, and live SQL publications |
 | `typeferry/sqlite/react` | React `useSqliteLivePublication` hook |
+| `typeferry/offline` | Offline access profiles and store |
+| `typeferry/pwa` | Browser service worker registration and updates |
+| `typeferry/pwa/sw` | Service worker event handlers |
+| `typeferry/workos/server` | WorkOS authentication and authorization |
+| `typeferry/workos/react` | WorkOS provider and session hooks |
+| `typeferry/workos/testing` | In-process WorkOS test double |
+| `typeferry/utils` | Shared protocol types, errors, and helpers |
+| `typeferry/tsconfig/base.json` | TypeScript base configuration |
+| `typeferry/tsconfig/config.json` | TypeScript configuration for tooling |
 | `typeferry/config` | Optional typed application configuration |
 | `typeferry/eslint` | Default ESLint flat config and `defineEslintConfig` helper |
 | `typeferry/prettier` | Default Prettier config and `definePrettierConfig` helper |
 | `typeferry/test` | Unstable mirror of the installed Vitest API plus browser test helpers |
 | `typeferry/test/browser` | Browser-safe iframe coordinate and animation-frame input helpers |
 | `typeferry/test/server` | Server method callers, HTTP RPC helpers, and MongoDB integration harness |
+| `typeferry/application/pwa-build` | Build helpers for offline assets |
 | `typeferry/application/audit` | Programmatic Node.js runtime and `npm audit` security checks |
 | `typeferry/application/package-runtime` | Standalone runtime dependency closure extractor |
 
@@ -63,6 +72,7 @@ Applications using the conventional root-level `client/`, `common/`,
     "prepare": "typeferry hooks install",
     "develop": "typeferry develop",
     "build": "typeferry build",
+    "typecheck": "typeferry typecheck",
     "lint": "typeferry lint",
     "format": "typeferry format",
     "format:check": "typeferry format --check",
@@ -122,6 +132,9 @@ ownership boundaries, upgrades, and troubleshooting.
 
 ## Define and serve a typed method
 
+Use this example in a TypeScript server entry point with Zod installed and
+decorators enabled.
+
 ```ts
 import { Server } from 'typeferry/server'
 import type { ClientNode } from 'typeferry/server'
@@ -172,6 +185,8 @@ Trusted non-browser integrations can explicitly admit missing headers for each
 transport independently:
 
 ```ts
+import { Server } from 'typeferry/server'
+
 const server = new Server({
   origins: ['https://app.example'],
   allowOriginless: true, // HTTP RPC only
@@ -205,7 +220,7 @@ at the trusted proxy when that deployment needs them.
 
 ## Development
 
-Run commands from `typeferry-ts/`:
+For package development, use Node.js `24.19.0` and npm `11.17.0` in `typeferry-ts/`.
 
 The package and all of its tests share the strict compiler contract in
 `tsconfig.json`; `tsconfig.build.json` only selects production inputs and emit
@@ -222,4 +237,4 @@ npm pack --dry-run
 
 ## Guides
 
-Start at the [documentation home](../docs/README.md) or jump to the [application framework](../docs/typescript/application-framework.md), [server and RPC](../docs/typescript/server-rpc.md), [client](../docs/typescript/client.md), [React](../docs/typescript/react.md), [authentication](../docs/typescript/authentication.md), [events and channels](../docs/typescript/events-and-channels.md), [MongoDB](../docs/typescript/mongodb.md), [EJSON](../docs/typescript/ejson.md), or [deployment](../docs/typescript/deployment.md).
+Start at the [documentation home](https://github.com/techstertech/typeferry/blob/main/docs/README.md) or jump to the [application framework](https://github.com/techstertech/typeferry/blob/main/docs/typescript/application-framework.md), [server and RPC](https://github.com/techstertech/typeferry/blob/main/docs/typescript/server-rpc.md), [client](https://github.com/techstertech/typeferry/blob/main/docs/typescript/client.md), [React](https://github.com/techstertech/typeferry/blob/main/docs/typescript/react.md), [authentication](https://github.com/techstertech/typeferry/blob/main/docs/typescript/authentication.md), [events and channels](https://github.com/techstertech/typeferry/blob/main/docs/typescript/events-and-channels.md), [MongoDB](https://github.com/techstertech/typeferry/blob/main/docs/typescript/mongodb.md), [EJSON](https://github.com/techstertech/typeferry/blob/main/docs/typescript/ejson.md), or [deployment](https://github.com/techstertech/typeferry/blob/main/docs/typescript/deployment.md).

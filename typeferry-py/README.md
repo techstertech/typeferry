@@ -15,7 +15,10 @@ python3.12 -m venv .venv
 python -m pip install -e './typeferry-py[all]'
 ```
 
-Use only the extras an application needs: `http`, `ws`, `redis`, `auth`, or `schema`. The `all` extra is convenient for evaluating the complete server surface.
+For a smaller installation, select extras from [pyproject.toml](pyproject.toml).
+Use `http` for HTTP **or WebSocket** support. It installs Starlette and Uvicorn.
+The `ws` extra alone installs no dependencies. Add `redis`, `auth`, or `schema`
+as needed.
 
 ## Register methods
 
@@ -61,7 +64,28 @@ follows JavaScript index-key order; canonical non-index keys use UTF-16 order.
 
 ## Attach transports
 
-Unlike the TypeScript server, the Python `Server` does not open a listener. An application attaches the HTTP and/or WebSocket adapters from `typeferry.server.transports` to its ASGI host. Redis or Valkey (`redis://`, `rediss://`, `valkey://`, `valkeys://`) is optional and propagates events among instances. Review the transport tests and [`scripts/conformance_server.py`](scripts/conformance_server.py) for executable assembly against the current APIs.
+The Python server needs an ASGI (Asynchronous Server Gateway Interface) host.
+Append this example to `app.py` to mount both transports on Starlette.
+
+```python
+from starlette.applications import Starlette
+from typeferry.server.transports.http import HttpTransport
+from typeferry.server.transports.websocket import WebSocketTransport
+
+origins = ["http://localhost:8000"]
+http = HttpTransport(server, origins=origins)
+ws = WebSocketTransport(server, origins=origins)
+app = Starlette(routes=[*http.app.routes, *ws.routes()])
+```
+
+Run `python -m uvicorn app:app --host 127.0.0.1 --port 8002` from the directory
+containing `app.py`. The browser origin must match the configured origin.
+Set up authentication before calling `greeting.profile`.
+
+Redis or Valkey is optional for events across instances. See
+[the conformance server](scripts/conformance_server.py) for additional examples.
+
+### Origin and rate limits
 
 Both transports accept `origins=None` for unrestricted admission. An explicit
 empty list rejects all named origins. A configured allowlist rejects missing
@@ -118,8 +142,8 @@ logs and URLs. Perform resource authorization inside protected methods.
 ```sh
 cd typeferry-py
 python -m pip install -e '.[dev,all]'
-ruff check .
-mypy
+python -m ruff check .
+python -m mypy
 python -m pytest
 ```
 

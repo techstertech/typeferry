@@ -6,9 +6,14 @@ The TypeScript implementation (`typeferry-ts/`) is marked `"private": true` to p
 
 | Implementation | Distribution identity | Version | Status |
 |---|---|---|---|
-| TypeScript | [`techstertech/typeferry` GitHub Releases](https://github.com/techstertech/typeferry/releases) (`typeferry-<version>.tgz`) | `0.28.0` | Published at [`v0.28.0`](https://github.com/techstertech/typeferry/releases/tag/v0.28.0); npm publication retired |
+| TypeScript | [`techstertech/typeferry` GitHub Releases](https://github.com/techstertech/typeferry/releases) (`typeferry-<version>.tgz`) | `0.38.0` | Published at [`v0.38.0`](https://github.com/techstertech/typeferry/releases/tag/v0.38.0); npm publication retired |
 | Python | `typeferry-py` | `0.2.0` | Temporary identity; publication disabled |
 | Go | `github.com/leonardoventurini/typeferry/typeferry-go` | Untagged | Approved API; local and remote parity passed; no release tag |
+
+The [template](template/package.json) pins TypeFerry 0.28.0 independently.
+For the current package, see the [installation guide](typeferry-ts/README.md).
+For maintainers, see the [verification gate](#release-verification-gate) and
+[publication steps](#publish-a-github-release).
 
 ## Go candidate review
 
@@ -40,6 +45,10 @@ adapter dependencies. MongoDB live views, a Go client and extra OAuth providers
 are outside the accepted shared server scope.
 
 ## TypeScript release
+
+See [GitHub Releases](https://github.com/techstertech/typeferry/releases) for
+the complete release history and downloadable assets. The entries below
+preserve selected earlier verification records.
 
 ### `v0.28.0` GitHub Release
 
@@ -410,13 +419,13 @@ records its full identity. Downstream registry adoption is now unblocked.
 
 ## Release Verification Gate
 
-Run from the repository root with Mise installed:
+Run from the repository root with Mise and just installed:
 
 ```sh
 just verify-release
 ```
 
-The recipe automatically installs and selects the exact Node.js `24.19.0` and npm `11.17.0` toolchain pinned in [`.mise.toml`](.mise.toml). It then installs the locked graph, lints, typechecks, runs all split test suites, builds the package, verifies the packed application consumer, executes `npm pack --dry-run --json`, and validates every manifest field and tarball path with `scripts/verify-release-package.mjs`. The artifact may contain only `README.md`, `package.json`, compiled JavaScript, declarations, and source maps beneath `dist/`, plus the allowlisted documentation assets (`dist/AGENTS.md`, `dist/minimongo/README.md`, `dist/minimongo/NOTICE.md`). Every explicit export target must exist; `private: true` must be set, `publishConfig` must be absent, and tests, source, configuration, credentials, and retired Lit output are rejected.
+The recipe automatically installs and selects the exact Node.js `24.19.0` and npm `11.17.0` toolchain pinned in [`.mise.toml`](.mise.toml). It then installs the locked graph, lints, typechecks, runs all split test suites, builds the package, verifies the packed application consumer, executes `npm pack --dry-run --json`, and validates every manifest field and tarball path with `scripts/verify-release-package.mjs`. The artifact may contain only `README.md`, `package.json`, compiled JavaScript, declarations, and source maps beneath `dist/`, plus the allowlisted documentation assets (`dist/AGENTS.md`, `dist/minimongo/README.md`, `dist/minimongo/NOTICE.md`) and TypeScript presets (`dist/tsconfig/base.json`, `dist/tsconfig/config.json`). Every explicit export target must exist; `private: true` must be set, `publishConfig` must be absent, and tests, source, configuration, credentials, and retired Lit output are rejected.
 
 The integration suite requires Redis and MongoDB. The release recipe uses `REDIS_URL` and `TYPEFERRY_MONGODB_TEST_URI` unchanged when set. Otherwise, it starts temporary Docker containers on dynamically assigned loopback ports, waits for readiness, and removes them after the tests. Keep Docker running for the automatic fallback, or provide reachable external services.
 

@@ -1,10 +1,8 @@
 # TypeFerry React template
 
-A production-minded, database-agnostic starter for a typed TypeFerry
-application. It includes a React and Tailwind client, package-managed
-development server, Node/TypeFerry backend, protected RPC methods, owner-scoped
-real-time invalidation events, a replaceable `MessageStore` persistence seam,
-structured logs, and split Vitest coverage.
+Run a React client and a Node.js server from this directory. Send a message
+in one browser tab and see it appear in another. The template pins TypeFerry
+0.28.0 and uses an in-memory store. No database setup is required.
 
 ## Requirements
 
@@ -23,7 +21,10 @@ cp .env.server.example .env.server
 npm run develop
 ```
 
-Open <http://localhost:8000>. TypeFerry serves the React client and proxies both
+Open <http://localhost:8000> in two tabs. Wait for **Connected** and send a
+message in one tab. Both tabs should show the message.
+
+TypeFerry serves the React client and proxies both
 TypeFerry HTTP routes and `/typeferry-ws` WebSocket upgrades to the backend on
 port 8002 during development, so the client uses `window.location.origin`
 without manual host, port, or protocol configuration.
@@ -83,7 +84,7 @@ npm run build
 npm audit --audit-level=low
 ```
 
-Browser tests run in a real headless Chromium environment, not jsdom.
+Run `npx playwright install chromium` before the first browser test.
 
 TypeFerry owns the Vite, Vitest, ESLint, and Prettier presets behind these
 commands. Add `typeferry.config.ts`, `eslint.config.ts`, or `prettier.config.mjs`
@@ -100,22 +101,27 @@ Server configuration is validated at startup:
 - `PORT`: TypeFerry HTTP/WebSocket port.
 - `SAMPLE_AUTH_TOKEN`: development authentication token, at least 16 characters.
 
-The client uses `VITE_SAMPLE_AUTH_TOKEN` when provided; its development default
-matches `.env.server.example`.
+The browser bundle includes `VITE_SAMPLE_AUTH_TOKEN` or the default sample
+token from `.env.server.example`. Treat this value as public.
 
 ## Production build
 
 `npm run build` writes the Vite client to `dist/client` and bundles the Node
 entry and its runtime dependencies to `dist/server/index.cjs`. Bundling keeps
 CommonJS-only transitive packages interoperable with the Node server while the
-application source remains ESM. Run the server with:
+application source remains ESM.
+
+To preview the build locally, stop the development server. Load the sample
+environment and set production mode so the server serves the built client.
 
 ```sh
-npm start
+NODE_ENV=production CLIENT_ORIGIN=http://localhost:8002 \
+  node --env-file=.env.server dist/server/index.cjs
 ```
 
-`npm start` serves `dist/client` and TypeFerry from the same Node process. Keep
-`.env.server` and all real credentials out of version control.
+Open <http://localhost:8002>. If the host supplies all environment variables,
+including `NODE_ENV=production`, use `npm start` instead. Keep `.env.server`
+and all real credentials out of version control.
 
 ## Production container
 
@@ -127,8 +133,9 @@ the Vite assets, SPA routes, `/healthz`, RPC, and WebSocket traffic on one port.
 docker build -t typeferry-template .
 docker run --rm \
   --env-file .env.server \
+  --env NODE_ENV=production \
   --env CLIENT_ORIGIN=http://localhost:8002 \
-  --publish 8002:8002 \
+  --publish 127.0.0.1:8002:8002 \
   typeferry-template
 ```
 
