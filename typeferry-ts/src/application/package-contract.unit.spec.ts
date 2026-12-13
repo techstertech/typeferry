@@ -33,8 +33,12 @@ describe('application package contract', () => {
     expect(manifest.exports).toHaveProperty('./test')
     expect(manifest.exports).toHaveProperty('./test/browser')
     expect(manifest.exports).toHaveProperty('./test/server')
+    expect(manifest.exports).toHaveProperty('./offline')
+    expect(manifest.exports).toHaveProperty('./pwa')
+    expect(manifest.exports).toHaveProperty('./pwa/sw')
     expect(manifest.exports).toHaveProperty('./application/audit')
     expect(manifest.exports).toHaveProperty('./application/package-runtime')
+    expect(manifest.exports).toHaveProperty('./application/pwa-build')
     expect(manifest.exports).toHaveProperty('./minimongo')
     expect(manifest.exports).toHaveProperty('./sqlite')
     expect(manifest.exports).toHaveProperty('./sqlite/server')
@@ -102,7 +106,12 @@ describe('application package contract', () => {
       if (/\.(?:(?:unit|integration|browser)\.spec|test|type-test)\.tsx?$/u.test(relative)) {
         return false
       }
-      return relative.startsWith('src/react/') || browserLiveFiles.has(relative)
+      return (
+        relative.startsWith('src/react/') ||
+        relative.startsWith('src/offline/') ||
+        relative.startsWith('src/pwa/') ||
+        browserLiveFiles.has(relative)
+      )
     })
 
     const importViolations: string[] = []

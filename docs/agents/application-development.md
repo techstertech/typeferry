@@ -29,6 +29,8 @@ exports. Use only paths declared by the installed package:
 | RPC decorators             | `typeferry/server/decorators` |
 | Transport adapters         | `typeferry/server/transports` |
 | React integration          | `typeferry/react`             |
+| Offline access store       | `typeferry/offline`           |
+| PWA & service worker       | `typeferry/pwa`, `typeferry/pwa/sw` |
 | Authentication             | `typeferry/auth`, `typeferry/auth/server/webauthn` |
 | Native iOS & passkeys      | `typeferry/native`            |
 | EJSON                      | `typeferry/ejson`             |

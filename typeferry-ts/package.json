@@ -101,6 +101,18 @@
       "types": "./dist/testing/server.d.ts",
       "import": "./dist/testing/server.js"
     },
+    "./offline": {
+      "types": "./dist/offline/index.d.ts",
+      "import": "./dist/offline/index.js"
+    },
+    "./pwa": {
+      "types": "./dist/pwa/index.d.ts",
+      "import": "./dist/pwa/index.js"
+    },
+    "./pwa/sw": {
+      "types": "./dist/pwa/sw.d.ts",
+      "import": "./dist/pwa/sw.js"
+    },
     "./application/audit": {
       "types": "./dist/application/audit.d.ts",
       "import": "./dist/application/audit.js"
@@ -108,6 +120,10 @@
     "./application/package-runtime": {
       "types": "./dist/application/package-runtime.d.ts",
       "import": "./dist/application/package-runtime.js"
+    },
+    "./application/pwa-build": {
+      "types": "./dist/application/pwa-build.d.ts",
+      "import": "./dist/application/pwa-build.js"
     },
     "./tsconfig/base.json": "./dist/tsconfig/base.json",
     "./tsconfig/config.json": "./dist/tsconfig/config.json",

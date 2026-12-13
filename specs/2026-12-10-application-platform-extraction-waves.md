@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: implemented
 project: typeferry
 project-root: /Users/leonardo/Repositories/typeferry
 created: 2026-12-10
-updated: 2026-12-10
+updated: 2026-12-13
 owner: typeferry-ts
 decision:
 supersedes:
@@ -227,7 +227,7 @@ Every wave maps one-to-one with a single signed `typeferry-ts` minor release (`v
 - [x] **Wave 4 (`v0.34.0`)**: `<StrictMode>`-safe `ClientProvider`, always-on `useTokenRefresh`, `SessionAdmission`, `SessionRecovery`, `SessionRestoreHint`, WS header/revocation authenticator, `createNativeAuthRoutes`.
 - [x] **Wave 5 (`v0.35.0`)**: Swift `TypeFerryPasskeyPlugin` + `TypeFerryPasskeyPolicy`, lazy `typeferry/native` & download helpers, unified passkey client hooks, AASA route & store-injected WebAuthn handlers.
 - [x] **Wave 6 (`v0.37.0`)**: Redis-backed cluster presence on `Server`, `typeferry migrate create` + `MigrationRegistry` + stale-lock option, resilient `startMongoWatch` parity, `synchronizeDocuments` / `createUpdateQuery` / `isObjectIdEqual`.
-- [ ] **Wave 7 (`v0.38.0`)**: `ConnectivityProvider` / `useConnectivity`, opt-in `typeferry/pwa` collector + SW runtime + idle updater, `OfflineAccessProfile` + `OfflineCleanupTombstone` coordinator.
+- [x] **Wave 7 (`v0.38.0`)**: `ConnectivityProvider` / `useConnectivity`, opt-in `typeferry/pwa` collector + SW runtime + idle updater, `OfflineAccessProfile` + `OfflineCleanupTombstone` coordinator.
 
 ## Verification results
 
@@ -249,4 +249,6 @@ Every wave maps one-to-one with a single signed `typeferry-ts` minor release (`v
 - **Wave 6 (`v0.37.0`)**:
   - `just audit-npm-dependencies`: passed with `0` vulnerabilities in both `typeferry-ts` and `template`.
   - `just verify-release`: passed `npm run lint` (`eslint src/`), `npm run typecheck` (`tsc --noEmit`), `212` unit files (`2,403` tests), `20` integration files (`133` tests, including live Redis multi-server cluster presence and MongoDB replica-set resilient change streams, `MigrationRegistry` stale-lock recovery, and incremental sync), `7` Chromium browser files (`29` tests), `npm run build`, `npm run verify:consumer`, and `verify-release-package.mjs` (`862` allowed package files, `642,819` bytes packed).
-- **Wave 7**: Pending.
+- **Wave 7 (`v0.38.0`)**:
+  - `just audit-npm-dependencies`: passed with `0` vulnerabilities in both `typeferry-ts` and `template`.
+  - `just verify-release`: passed `npm run lint` (`eslint src/`), `npm run typecheck` (`tsc --noEmit`), `216` unit files (`2,417` tests), `20` integration files (`133` tests), `10` Chromium browser files (`36` tests, including StrictMode `ConnectivityProvider`, `useOfflineAccessProfile`, and PWA registration/activation lifecycle), `npm run build`, `npm run verify:consumer`, and `verify-release-package.mjs` (`892` allowed package files, `668,405` bytes packed).

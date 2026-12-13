@@ -120,6 +120,38 @@ The framework does not own the production environment, process supervisor,
 Dockerfile, Compose services, TLS proxy, database, or secret injection. See
 [deployment](deployment.md) for operational requirements.
 
+### Opt-in PWA offline shell
+
+Applications that want an offline web shell can enable `build.pwa` in
+`typeferry.config.ts`. After building the client and server, TypeFerry collects
+the shell entrypoint HTML, module scripts, stylesheets, CSS font dependencies,
+and matched root assets into `__OFFLINE_SHELL_WARM_URLS__`, resolves the Git
+revision into `__COMMIT_HASH__`, and bundles `client/sw.ts` into
+`dist/client/sw.js` for the web target (`ios` targets skip service worker emit
+unless configured explicitly in `build.pwa.targets`):
+
+```ts
+import { defineConfig } from "typeferry/config";
+
+export default defineConfig({
+  build: {
+    pwa: {
+      enabled: true,
+      warmUrls: {
+        rootAssetPatterns: [/^pwa-icon-[^/]+\.png$/],
+        excludePatterns: [/-(?:cyrillic|greek|vietnamese).*\.woff2$/i],
+      },
+    },
+  },
+});
+```
+
+Inside `client/sw.ts`, call `installServiceWorkerRuntime(...)` from
+`typeferry/pwa/sw`. On the browser client, use `registerServiceWorker`,
+`reloadForUpdate`, and `syncPushSubscription` from `typeferry/pwa`,
+`ConnectivityProvider` / `useConnectivity` / `useServerReachable` from
+`typeferry/react`, and `createOfflineAccessStore` from `typeferry/offline`.
+
 ### External server packages
 
 The server bundle includes runtime dependencies by default. Keep a package

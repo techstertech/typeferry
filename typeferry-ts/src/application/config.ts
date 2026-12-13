@@ -207,6 +207,21 @@ export interface MigrationsConfig {
   readonly symbol?: string | undefined;
 }
 
+export interface PwaBuildConfig {
+  readonly enabled?: boolean | undefined;
+  readonly entry?: string | undefined;
+  readonly outfile?: string | undefined;
+  readonly targets?: readonly ApplicationTarget[] | undefined;
+  readonly revisionDefine?: string | undefined;
+  readonly warmUrlsDefine?: string | undefined;
+  readonly warmUrls?: {
+    readonly extra?: readonly string[] | undefined;
+    readonly rootAssetPatterns?: readonly RegExp[] | undefined;
+    readonly cssAssetExtensions?: readonly string[] | undefined;
+    readonly excludePatterns?: readonly (string | RegExp)[] | undefined;
+  } | undefined;
+}
+
 export interface TypeFerryConfig {
   readonly application?: ApplicationIdentity | undefined;
   readonly client?: {
@@ -227,6 +242,7 @@ export interface TypeFerryConfig {
     readonly server?: {
       readonly external?: readonly string[] | undefined;
     } | undefined;
+    readonly pwa?: PwaBuildConfig | undefined;
   } | undefined;
   readonly test?: {
     readonly teardownTimeout?: number | undefined;
@@ -274,6 +290,20 @@ export interface ResolvedApplicationConfig {
     readonly sourceMaps: boolean;
     readonly server: {
       readonly external: readonly string[];
+    };
+    readonly pwa?: {
+      readonly enabled: boolean;
+      readonly entry: string;
+      readonly outfile: string;
+      readonly targets: readonly ApplicationTarget[];
+      readonly revisionDefine: string;
+      readonly warmUrlsDefine: string;
+      readonly warmUrls: {
+        readonly extra?: readonly string[];
+        readonly rootAssetPatterns?: readonly RegExp[];
+        readonly cssAssetExtensions?: readonly string[];
+        readonly excludePatterns?: readonly (string | RegExp)[];
+      };
     };
   };
   readonly test: {
@@ -507,6 +537,28 @@ const configSchema = z
         sourceMaps: z.boolean().optional(),
         server: z
           .object({ external: serverExternalSchema.optional() })
+          .strict()
+          .optional(),
+        pwa: z
+          .object({
+            enabled: z.boolean().optional(),
+            entry: z.string().min(1).optional(),
+            outfile: z.string().min(1).optional(),
+            targets: z.array(z.enum(["web", "ios"])).optional(),
+            revisionDefine: z.string().min(1).optional(),
+            warmUrlsDefine: z.string().min(1).optional(),
+              warmUrls: z
+              .object({
+                extra: z.array(z.string().min(1)).optional(),
+                rootAssetPatterns: z.array(z.instanceof(RegExp)).optional(),
+                cssAssetExtensions: z.array(z.string().min(1)).optional(),
+                excludePatterns: z
+                  .array(z.union([z.string().min(1), z.instanceof(RegExp)]))
+                  .optional(),
+              })
+              .strict()
+              .optional(),
+          })
           .strict()
           .optional(),
       })
@@ -752,6 +804,39 @@ export function resolveApplicationConfig(
           config.build?.server?.external ??
           DEFAULT_APPLICATION_CONFIG.build.server.external,
       },
+      ...(config.build?.pwa
+        ? {
+            pwa: {
+              enabled: config.build.pwa.enabled ?? true,
+              entry: config.build.pwa.entry ?? "client/sw.ts",
+              outfile: config.build.pwa.outfile ?? "sw.js",
+              targets: config.build.pwa.targets ?? ["web"],
+              revisionDefine: config.build.pwa.revisionDefine ?? "__COMMIT_HASH__",
+              warmUrlsDefine:
+                config.build.pwa.warmUrlsDefine ?? "__OFFLINE_SHELL_WARM_URLS__",
+              warmUrls: {
+                ...(config.build.pwa.warmUrls?.extra
+                  ? { extra: config.build.pwa.warmUrls.extra }
+                  : {}),
+                ...(config.build.pwa.warmUrls?.rootAssetPatterns
+                  ? {
+                      rootAssetPatterns:
+                        config.build.pwa.warmUrls.rootAssetPatterns,
+                    }
+                  : {}),
+                ...(config.build.pwa.warmUrls?.cssAssetExtensions
+                  ? {
+                      cssAssetExtensions:
+                        config.build.pwa.warmUrls.cssAssetExtensions,
+                    }
+                  : {}),
+                ...(config.build.pwa.warmUrls?.excludePatterns
+                  ? { excludePatterns: config.build.pwa.warmUrls.excludePatterns }
+                  : {}),
+              },
+            },
+          }
+        : {}),
     },
     test: {
       teardownTimeout:
