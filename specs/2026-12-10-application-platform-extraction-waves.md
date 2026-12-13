@@ -225,7 +225,7 @@ Every wave maps one-to-one with a single signed `typeferry-ts` minor release (`v
 - [x] **Wave 2 (`v0.32.0`)**: Deferred `Server.start()`, `healthPath`, `WorkDrainRegistry` shutdown hooks, typed Hono middlewares, `@Sensitive()` + redaction, `server.invoke`, `ClientNode<TContext>`, `rateLimit.shouldBypass`, predicate `disconnectClients`, `ConnectionLostError`.
 - [x] **Wave 3 (`v0.33.0`)**: `typeferry/test` server/HTTP/MongoDB/CDP helpers, `typeferry audit`, `build.server.external` + `node --check` + `package-runtime` + `smoke client`.
 - [x] **Wave 4 (`v0.34.0`)**: `<StrictMode>`-safe `ClientProvider`, always-on `useTokenRefresh`, `SessionAdmission`, `SessionRecovery`, `SessionRestoreHint`, WS header/revocation authenticator, `createNativeAuthRoutes`.
-- [ ] **Wave 5 (`v0.35.0`)**: Swift `TypeFerryPasskeyPlugin` + `TypeFerryPasskeyPolicy`, lazy `typeferry/native` & download helpers, unified passkey client hooks, AASA route & store-injected WebAuthn handlers.
+- [x] **Wave 5 (`v0.35.0`)**: Swift `TypeFerryPasskeyPlugin` + `TypeFerryPasskeyPolicy`, lazy `typeferry/native` & download helpers, unified passkey client hooks, AASA route & store-injected WebAuthn handlers.
 - [ ] **Wave 6 (`v0.36.0`)**: Redis-backed cluster presence on `Server`, `typeferry migrate create` + `MigrationRegistry` + stale-lock option, resilient `startMongoWatch` parity, `synchronizeDocuments` / `createUpdateQuery` / `isObjectIdEqual`.
 - [ ] **Wave 7 (`v0.37.0`)**: `ConnectivityProvider` / `useConnectivity`, opt-in `typeferry/pwa` collector + SW runtime + idle updater, `OfflineAccessProfile` + `OfflineCleanupTombstone` coordinator.
 
@@ -243,4 +243,7 @@ Every wave maps one-to-one with a single signed `typeferry-ts` minor release (`v
 - **Wave 4 (`v0.34.0`, implementation commit `2cda8d6`)**:
   - `just audit-npm-dependencies`: passed with `0` vulnerabilities in both `typeferry-ts` and `template`.
   - `just verify-release`: passed `npm run lint` (`eslint src/`), `npm run typecheck` (`tsc --noEmit`), `199` unit files (`2,314` tests), `19` integration files (`128` tests), `7` Chromium browser files (`29` tests), `npm run build`, `npm run verify:consumer`, and `verify-release-package.mjs` (`805` allowed package files, `582,973` bytes packed).
-- **Waves 5–7**: Pending.
+- **Wave 5 (`v0.35.0`, implementation commit `a14e51b`)**:
+  - `just audit-npm-dependencies`: passed with `0` vulnerabilities in both `typeferry-ts` and `template`.
+  - `just verify-release`: passed `npm run lint` (`eslint src/`), `npm run typecheck` (`tsc --noEmit`), `205` unit files (`2,332` tests, including macOS Swift `TypeFerryPasskeyPolicy` / `TypeFerryPasskeyRequests`, lazy `typeferry/native`, `usePasskey*` React hooks, AASA route, and `typeferry/auth/server/webauthn`), `19` integration files (`128` tests), `7` Chromium browser files (`29` tests), `npm run build`, `npm run verify:consumer`, and `verify-release-package.mjs` (`832` allowed package files, `603,279` bytes packed).
+- **Waves 6–7**: Pending.
