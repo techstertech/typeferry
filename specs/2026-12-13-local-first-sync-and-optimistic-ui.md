@@ -164,15 +164,17 @@ Server Push Event ----------> baseData (v2)
 - [x] Export `./sync` in `typeferry-ts/package.json` and update `package-contract.unit.spec.ts`.
 - [x] Add unit and Playwright real-browser (real IndexedDB + EJSON + `BroadcastChannel` + `purgeOwner`) specs under `typeferry-ts/src/sync/` and `typeferry-ts/src/react/hooks/`.
 - [x] Update `typeferry-ts/README.md`, `docs/README.md`, `docs/typescript/client.md`, `docs/typescript/react.md`, `llms.txt`, and `skills/typeferry/` documentation.
-- [ ] Run `just verify-release` cleanly inside `/Users/leonardo/Repositories/typeferry` and verify local `.tgz` package smoke test before tagging release `v0.40.0` (runs alongside downstream local package verification).
+- [x] Run `just verify-release` cleanly inside `/Users/leonardo/Repositories/typeferry` before tagging release `v0.40.0`.
 
 ## Verification results
 
-Observed after final Step 1 edits (pinned Node `24.19.0`, npm `11.17.0`):
+Observed after final Step 1 + `SyncedResource` hardening edits and `v0.40.0` version bump (`just verify-release`, pinned Node `24.19.0`, npm `11.17.0`):
 
+- `npm ci --no-audit --no-fund`: passed (`426` packages).
 - `npm run lint` (`eslint src/`): passed (exit `0`).
 - `npm run typecheck` (`tsc --noEmit`): passed (exit `0`).
-- `npm run test:unit`: `222 passed (222)` test files, `2444 passed (2444)` tests (`132.82s`), including `src/sync/storage.unit.spec.ts` (`3` tests), `src/sync/resource.unit.spec.ts` (`3` tests), `src/sync/outbox.unit.spec.ts` (`4` tests), `src/react/hooks/use-synced-resource.unit.spec.tsx` (`1` test), and `src/application/package-contract.unit.spec.ts` (`5` tests).
-- `npm run test:browser` (Playwright Chromium): `11 passed (11)` test files, `38 passed (38)` tests (`3.99s`), including `src/sync/sync.browser.spec.ts` (`1` test).
-- `npm run build && npm pack --dry-run`: passed (`typeferry-0.39.0.tgz`, `925` files, `708.2 kB`).
+- `npm run test:unit`: `222 passed (222)` test files, `2445 passed (2445)` tests (`131.33s`), including `src/sync/storage.unit.spec.ts` (`3` tests), `src/sync/resource.unit.spec.ts` (`4` tests), `src/sync/outbox.unit.spec.ts` (`4` tests), `src/react/hooks/use-synced-resource.unit.spec.tsx` (`1` test), and `src/application/package-contract.unit.spec.ts` (`5` tests).
+- `npm run test:integration` (Docker-backed MongoDB + Redis): `20 passed (20)` test files, `133 passed (133)` tests (`22.27s`).
+- `npm run test:browser` (Playwright Chromium): `11 passed (11)` test files, `38 passed (38)` tests (`3.82s`), including `src/sync/sync.browser.spec.ts` (`1` test).
+- `npm run build`, `npm run verify:consumer`, and `verify-release-package.mjs`: passed (`Verified typeferry@0.40.0: 925 allowed package files (708413 bytes packed)`).
 - Isolation & type-safety scans: zero `any` matches in `src/sync` and new React hooks; zero downstream consumer references.
