@@ -237,4 +237,89 @@ describe('createSyncedResource', () => {
       }
     }
   })
+
+  it('fences obsolete completions on invalidate, lets queueRefresh publish first, and coalesces re-entrant subscriber refresh', async () => {
+    const first = deferred<number>()
+    const second = deferred<number>()
+    let invalidatedCalls = 0
+    const invalidated = createSyncedResource<number>({
+      key: 'invalidated',
+      schemaVersion: 1,
+      loader: () => (++invalidatedCalls === 1 ? first.promise : second.promise),
+    })
+
+    const initialRead = invalidated.refresh()
+    void invalidated.invalidate()
+    void invalidated.invalidate()
+    first.resolve(1)
+    await Promise.resolve()
+    expect(invalidated.getSnapshot().data).toBeNull()
+    await vi.waitFor(() => expect(invalidatedCalls).toBe(2))
+    second.resolve(2)
+    await initialRead
+    expect(invalidated.getSnapshot()).toMatchObject({
+      data: 2,
+      loading: false,
+      refreshing: false,
+      source: 'server',
+    })
+
+    const qFirst = deferred<number>()
+    const qSecond = deferred<number>()
+    let queuedCalls = 0
+    const queued = createSyncedResource<number>({
+      key: 'queued',
+      schemaVersion: 1,
+      loader: () => (++queuedCalls === 1 ? qFirst.promise : qSecond.promise),
+    })
+
+    const queuedRead = queued.refresh()
+    void queued.queueRefresh()
+    qFirst.resolve(1)
+    await vi.waitFor(() => expect(queuedCalls).toBe(2))
+    expect(queued.getSnapshot()).toMatchObject({
+      data: 1,
+      loading: false,
+      refreshing: true,
+    })
+    qSecond.resolve(2)
+    await queuedRead
+    expect(queued.getSnapshot()).toMatchObject({
+      data: 2,
+      loading: false,
+      refreshing: false,
+    })
+
+    const reentrantPending = deferred<number>()
+    const reentrantLoader = vi.fn(() => reentrantPending.promise)
+    const reentrant = createSyncedResource<number>({
+      key: 'reentrant',
+      schemaVersion: 1,
+      loader: reentrantLoader,
+    })
+    let observedInitialLoading = false
+    let observedLoadingState: { loading: boolean; refreshing: boolean } | null = null
+    reentrant.subscribe(() => {
+      const snap = reentrant.getSnapshot()
+      if (!snap.loading || observedInitialLoading) return
+      observedInitialLoading = true
+      observedLoadingState = { loading: snap.loading, refreshing: snap.refreshing }
+      void reentrant.refresh()
+    })
+
+    const joinedRead = reentrant.refresh()
+    expect(reentrantLoader).toHaveBeenCalledTimes(1)
+    expect(observedLoadingState).toEqual({ loading: true, refreshing: false })
+    reentrantPending.resolve(9)
+    await joinedRead
+    expect(reentrant.getSnapshot()).toMatchObject({
+      data: 9,
+      loading: false,
+      refreshing: false,
+    })
+
+    invalidated.dispose()
+    queued.dispose()
+    reentrant.dispose()
+  })
 })

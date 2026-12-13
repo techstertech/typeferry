@@ -162,6 +162,7 @@ export interface SyncedResource<T> {
   ensure: () => Promise<void>
   refresh: (force?: boolean) => Promise<void>
   invalidate: (force?: boolean) => Promise<void>
+  queueRefresh: (force?: boolean) => Promise<void>
   setBaseData: (
     data: T,
     options?: {

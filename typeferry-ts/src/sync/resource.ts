@@ -172,14 +172,16 @@ export function createSyncedResource<T>(
     try {
       const value = await options.loader(forced)
       if (disposed || readLifetime !== lifetime) return
-      if (!forced && readServerGeneration !== serverGeneration) return
+      if (readServerGeneration !== serverGeneration) return
+      if (!pendingRefresh) refreshing = false
       commitBase(value, 'server', now(), true)
     } catch (caught: unknown) {
       if (disposed || readLifetime !== lifetime) return
-      if (!forced && readServerGeneration !== serverGeneration) return
+      if (readServerGeneration !== serverGeneration) return
       options.onError?.(caught)
       error = errorMessage(caught)
       loading = false
+      if (!pendingRefresh) refreshing = false
       publish()
     }
   }
@@ -364,8 +366,9 @@ export function createSyncedResource<T>(
           initialForce = false
           pendingRefresh = false
           pendingForce = false
-          refreshing = true
-          loading = baseData === null && overlays.length === 0
+          const empty = baseData === null && overlays.length === 0
+          loading = empty
+          refreshing = !empty
           publish()
           await executeRead(runForce, activeLifetime, readServerGeneration)
         } while (
@@ -375,36 +378,45 @@ export function createSyncedResource<T>(
           isVisible()
         )
         if (activeLifetime === lifetime) {
-          refreshing = false
           inFlight = null
-          publish()
+          if (refreshing) {
+            refreshing = false
+            publish()
+          }
         }
       }
 
-      const completion = run().catch(() => {
-        if (activeLifetime === lifetime) {
-          refreshing = false
-          inFlight = null
-          publish()
-        }
+      let resolve!: () => void
+      let reject!: (reason?: unknown) => void
+      const completion = new Promise<void>((accept, fail) => {
+        resolve = accept
+        reject = fail
       })
       inFlight = completion
+      void run().then(resolve, (caught: unknown) => {
+        if (activeLifetime === lifetime) {
+          inFlight = null
+          if (refreshing) {
+            refreshing = false
+            publish()
+          }
+        }
+        reject(caught)
+      })
       return completion
+    },
+
+    queueRefresh(force = false): Promise<void> {
+      if (disposed) return Promise.resolve()
+      pendingRefresh = true
+      pendingForce = pendingForce || force
+      return inFlight ?? resource.refresh(force)
     },
 
     invalidate(force = false): Promise<void> {
       if (disposed) return Promise.resolve()
-      if (!isVisible()) {
-        pendingRefresh = true
-        pendingForce = pendingForce || force
-        return inFlight ?? Promise.resolve()
-      }
-      if (inFlight !== null) {
-        pendingRefresh = true
-        pendingForce = pendingForce || force
-        return inFlight
-      }
-      return resource.refresh(force)
+      serverGeneration += 1
+      return resource.queueRefresh(force)
     },
 
     setBaseData(data: T, commitOptions = {}): void {

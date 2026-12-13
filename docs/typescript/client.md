@@ -106,7 +106,7 @@ Create one client per browser application unless isolation is intentional. Obser
 Import `typeferry/sync` for browser-safe local-first read caching and optimistic mutations:
 
 - `createIndexedDbSyncStorage()` (with automatic fallback to `createMemorySyncStorage()`) persists owner-partitioned snapshots and durable outbox entries via `typeferry/ejson`, evicts stale or schema-mismatched records, emits optional cross-tab `BroadcastChannel` updates, and integrates with `OfflineAccessStore.flushPendingCleanups` through `purgeOwner(ownerKey)`.
-- `createSyncedResource()` separates authoritative `baseData` from stacked optimistic patches (`optimisticPatch`), rebases pending patches when fresh server snapshots arrive, and fences slow cache hydration against newer server reads.
+- `createSyncedResource()` separates authoritative `baseData` from stacked optimistic patches (`optimisticPatch`), rebases pending patches when fresh server snapshots arrive, distinguishes fencing `invalidate()` from trailing `queueRefresh()`, and fences slow cache hydration against newer server reads.
 - `createMutationOutbox()` enforces explicit per-mutation `offlinePolicy` (`'queue-durable'`, `'retry-in-memory'`, or `'online-only'`), generates CSPRNG `idempotencyKey` values, drains per-`queueKey` lanes FIFO, and rolls back overlays automatically on terminal failure.
 
 For live updates, see [events and channels](events-and-channels.md). For identity context and reconnection behavior, see [authentication](authentication.md).
