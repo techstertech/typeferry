@@ -14,7 +14,8 @@ application workflows and this file for template-specific constraints.
   `.nvmrc`, `.node-version`, Volta, or asdf files.
 - Keep `.npmrc` tracked and credential-free. It owns repository-local npm
   behavior, not runtime installation or registry credentials.
-- Use `mise exec -- npm ...` for reproducible local and agent commands.
+- From this directory, run `export PATH="$(dirname "$(mise which node)"):$PATH"`
+  before npm commands. Check `node -v` and `npm -v` against `package.json`.
 - Install dependencies with npm so `package.json` and `package-lock.json` stay
   synchronized. Run `npm audit --audit-level=low` after dependency changes.
 - The `justfile` is a convenience interface over npm and Docker. Keep its core
@@ -29,7 +30,7 @@ resolution, and checks that an integrity digest exists. It cannot establish
 provenance or compatibility. If GitHub is unavailable, report the failure.
 
 When the pin is stale, verify the released archive and its attestations.
-From `template/`, run `mise exec -- npm install "<verified-archive-url>"`
+From `template/`, run `npm install "<verified-archive-url>"`
 with the exact GitHub Release asset URL. Use the current public APIs in the
 example and tests. Run the checks below and repeat the root check. Commit
 the manifest, lockfile and affected examples together.

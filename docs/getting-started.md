@@ -17,7 +17,8 @@ The template pins its runtime in `template/.mise.toml` and uses its own npm proj
 git clone https://github.com/techstertech/typeferry.git
 cd typeferry/template
 mise install
-mise exec -- npm ci
+export PATH="$(dirname "$(mise which node)"):$PATH"
+npm ci
 ```
 
 The [template lockfile](../template/package-lock.json) records the exact
@@ -35,7 +36,7 @@ Replace the sample token and in-memory store before deployment.
 ## 3. Run the application
 
 ```sh
-mise exec -- npm run develop
+npm run develop
 ```
 
 Open <http://localhost:8000> in two tabs. Wait for **Connected** in each tab.
@@ -71,12 +72,12 @@ Read [server and RPC](typescript/server-rpc.md) and [React integration](typescri
 Stop the development process with Ctrl+C. Install Chromium for the browser tests.
 
 ```sh
-mise exec -- npm run format:check
-mise exec -- npm run lint
-mise exec -- npm run typecheck
-mise exec -- npx playwright install chromium
-mise exec -- npm test
-mise exec -- npm run build
+npm run format:check
+npm run lint
+npm run typecheck
+npx playwright install chromium
+npm test
+npm run build
 ```
 
 On Linux, Playwright may also require system libraries for Chromium.

@@ -9,13 +9,13 @@ release. The sample stores messages in memory. No database setup is required.
 - [Mise](https://mise.jdx.dev/)
 
 The project pins Node 26.5.1 through `.mise.toml` and uses its bundled npm
-11.17.0. The commands below assume Mise's shell activation is enabled; in
-non-interactive automation, prefix them with `mise exec --`.
+11.17.0. Run the commands in the same shell so npm uses the pinned Node.
 
 ## Start the template
 
 ```sh
 mise install
+export PATH="$(dirname "$(mise which node)"):$PATH"
 npm ci
 cp .env.server.example .env.server
 npm run develop

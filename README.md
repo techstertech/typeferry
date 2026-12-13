@@ -27,12 +27,13 @@ can try it without setting up a database.
 git clone https://github.com/techstertech/typeferry.git
 cd typeferry/template
 mise install
-mise exec -- npm ci
+export PATH="$(dirname "$(mise which node)"):$PATH"
+npm ci
 cp .env.server.example .env.server
-mise exec -- npm run develop
+npm run develop
 ```
 
-Open the client URL printed in the terminal in two tabs. Enter a message in
+Open the client URL in two tabs. Wait for **Connected**. Enter a message in
 the first tab and select **Send**. The message should appear in both tabs
 without a page reload.
 
