@@ -86,6 +86,14 @@ packed TypeFerry artifact from their own release workflow.
 - Publication guards remain unchanged unless a separately approved release-enablement decision modifies them.
 - The release commit and artifact checksums are recorded before any authorized publication.
 
+## After a TypeScript release
+
+Once GitHub publishes the archive, run `just verify-template-release` at the
+repository root. Follow the [template update instructions](../../template/AGENTS.md#typeferry-release-pin)
+to resolve drift and rerun the check. Finish the release follow-up only when
+the template matches and its application checks pass. Keep the pre-publication
+gate independent of the new archive.
+
 ## Recovery
 
 Do not publish a partially verified artifact. Fix the release surface in a normal commit and repeat verification from a clean checkout. If an artifact was published incorrectly, follow the registry's supported deprecation or yanking process rather than silently replacing immutable content.

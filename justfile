@@ -54,3 +54,24 @@ verify-release: install-npm-toolchain
     "$node_path" "$npm_path" run build
     "$node_path" "$npm_path" run verify:consumer
     "$node_path" ../scripts/verify-release-package.mjs
+
+# Check the standalone template against the latest published GitHub Release.
+verify-template-release:
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    curl --fail --silent --show-error --location --max-time 20 \
+      https://api.github.com/repos/techstertech/typeferry/releases/latest |
+      jq -er --slurpfile app template/package.json --slurpfile lock template/package-lock.json '
+        (.tag_name | ltrimstr("v")) as $version |
+        (.assets | map(select(.name == "typeferry-\($version).tgz")) | first.browser_download_url) as $url |
+        $lock[0].packages as $packages |
+        $packages["node_modules/typeferry"] as $installed |
+        if ($url | not) then error("Missing release archive for \(.tag_name)")
+        elif $app[0].dependencies.typeferry != $url or
+             $packages[""].dependencies.typeferry != $url or
+             $installed.resolved != $url or $installed.version != $version or
+             (($installed.integrity // "") | length == 0)
+        then error("Check template/package.json and package-lock.json against \($url)")
+        else "Template matches \(.tag_name)" end
+      '

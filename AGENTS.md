@@ -38,6 +38,23 @@ TypeFerry is a multi-language monorepo implementing one wire protocol. Start wit
   domains, or product-specific conventions in TypeFerry code, tests, templates,
   specs, documentation, or skills.
 
+## Documentation and template requirements
+
+- When adding, changing, deprecating or removing a feature, update the affected
+  documentation and examples in the same change. Check the package README,
+  relevant guides, quickstart and template against the implementation and tests.
+  If no public behavior changes, explain why no documentation update is needed.
+- Keep the main README at 80–120 lines. Link detailed guidance from
+  [the documentation index](docs/README.md) and [llms.txt](llms.txt).
+  Update the [application skill](skills/typeferry/SKILL.md) and affected
+  references when agent guidance changes. Keep optional features in separate
+  references. Verify changed links, commands and examples before committing.
+- Keep the template on the latest published stable TypeFerry GitHub Release.
+  Check it after publication and before completing template changes with
+  `just verify-template-release` from the root. Never pin an unpublished
+  version, floating URL or local source. Follow [template/AGENTS.md](template/AGENTS.md)
+  to resolve drift. Report a failed or unavailable check explicitly.
+
 ## Change routing
 
 - Protocol or cross-language behavior: follow `docs/runbooks/protocol-changes.md`.

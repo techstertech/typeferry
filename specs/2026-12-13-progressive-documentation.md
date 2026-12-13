@@ -18,5 +18,9 @@ for wire behavior. Preserve runtime behavior, packaging and public interfaces.
    and installed features. Validate the skill and review representative routes
    without relying on the repository checkout after installation.
 
-Historical records and private maintenance procedures are outside this review.
+4. Agent instructions require documentation updates alongside feature changes.
+   The template tracks the latest published stable archive. Verify that a stale
+   pin fails the release check and a synchronized install passes application checks.
+
+Historical records are outside this review.
 Revert the documentation commits to roll back. No data migration is necessary.

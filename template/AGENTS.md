@@ -3,7 +3,7 @@
 This directory is a standalone TypeScript application template. Run commands
 from `template/`; it is not an npm workspace member of the parent repository.
 Use the canonical
-[consumer-agent guide](https://github.com/leonardoventurini/typeferry/blob/main/docs/agents/application-development.md)
+[consumer-agent guide](https://github.com/techstertech/typeferry/blob/main/docs/agents/application-development.md)
 for TypeFerry
 application workflows and this file for template-specific constraints.
 
@@ -19,6 +19,20 @@ application workflows and this file for template-specific constraints.
   synchronized. Run `npm audit --audit-level=low` after dependency changes.
 - The `justfile` is a convenience interface over npm and Docker. Keep its core
   recipes aligned with package scripts and the documented container command.
+
+## TypeFerry release pin
+
+In the TypeFerry repository, run `just verify-template-release` from the
+repository root. This read-only check needs curl, jq and GitHub API access.
+It compares the latest release asset URL, manifest, lockfile version and
+resolution, and checks that an integrity digest exists. It cannot establish
+provenance or compatibility. If GitHub is unavailable, report the failure.
+
+When the pin is stale, verify the released archive and its attestations.
+From `template/`, run `mise exec -- npm install "<verified-archive-url>"`
+with the exact GitHub Release asset URL. Use the current public APIs in the
+example and tests. Run the checks below and repeat the root check. Commit
+the manifest, lockfile and affected examples together.
 
 ## Architecture
 
