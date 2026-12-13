@@ -181,15 +181,7 @@ not import the Node configuration module into browser code. Configure
 [native authentication](native-authentication.md). Explicit native origins do
 not grant authorization: application endpoints must still authenticate requests.
 
-`typeferry/native` is the optional bridge entry point. It exposes native
-lifecycle, private cookie HTTP, browser auth, file sharing, and
-`acquireNativeWakeLock()`. Release each wake lease when reading ends; native
-leases keep the screen awake only while the app is foregrounded and are cleaned
-up on navigation or bridge destruction. Media capture is
-permitted only from the bundled main frame and after the OS authorization. No
-permission is requested merely by configuring it. External content must not
-navigate inside the privileged webview. Native logging is disabled to avoid
-logging RPC/auth bridge payloads.
+`typeferry/native` is the lazy-loaded iOS bridge entry point (dynamically importing `@capacitor/core` and `@simplewebauthn/browser` only when needed so web chunks avoid static native dependencies). It exposes `isNativeIos`, `isNativeIosTarget()`, `nativeHttpFetch`, `onNativeBackground()`, `keepNativeScreenAwake()`, `downloadFile()`, `shareNativeFile()`, `acquireNativeWakeLock()`, `TypeFerryNative`, `TypeFerryPasskey`, and unified passkey helpers (`isPasskeySupported()`, `isNativePasskeyAvailable()`, `authenticatePasskey()`, `registerPasskey()`). Syncing `TypeFerryNative.swift` installs `TypeFerryBridgeViewController`, `TypeFerryNativePlugin`, `TypeFerryPasskeyPolicy`, and `TypeFerryPasskeyPlugin`, enforcing HTTPS `backendOrigin` RP ID pinning and stale-callback fences. Release each wake lease when reading ends; native leases keep the screen awake only while the app is foregrounded and are cleaned up on navigation or bridge destruction. Media capture is permitted only from the bundled main frame and after the OS authorization. No permission is requested merely by configuring it. External content must not navigate inside the privileged webview. Native logging is disabled to avoid logging RPC/auth bridge payloads.
 
 The application must disable its PWA service worker/update reload logic for the
 iOS target and react to native background events. A native bundle is released

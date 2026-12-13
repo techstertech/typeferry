@@ -11,6 +11,7 @@ class TypeFerryBridgeViewController: CAPBridgeViewController {
 
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(TypeFerryNativePlugin())
+        bridge?.registerPluginInstance(TypeFerryPasskeyPlugin())
         guard let webView = webView, let bridge = bridge else { return }
         let delegate = TypeFerryMediaDelegate(original: webView.uiDelegate, localURL: bridge.config.localURL)
         mediaDelegate = delegate

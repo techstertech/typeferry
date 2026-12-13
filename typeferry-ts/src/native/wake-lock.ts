@@ -1,4 +1,4 @@
-import { TypeFerryNative } from './index'
+import { TypeFerryNative } from './bridge'
 
 export interface NativeWakeLock {
   release(): Promise<void>

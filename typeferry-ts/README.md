@@ -29,9 +29,11 @@ commands, optional configuration, safety boundaries, and completion checks.
 | `typeferry/react` | React provider and hooks |
 | `typeferry/auth` | Shared auth, token, session, and cookie helpers |
 | `typeferry/auth/client` | Browser/native session admission, coalesced recovery, and token refresh helpers |
-| `typeferry/auth/server` | Server WebSocket authenticator, native PKCE routes, JWT, session, and cookie helpers |
+| `typeferry/auth/server` | Server WebSocket authenticator, native PKCE & AASA routes, JWT, session, and cookie helpers |
+| `typeferry/auth/server/webauthn` | Server WebAuthn RP config, credential schemas, and store-injected ceremony handlers |
 | `typeferry/auth/server/oauth` | Server OAuth providers |
 | `typeferry/auth/client/oauth` | Client OAuth helpers |
+| `typeferry/native` | Lazy iOS Capacitor bridge, platform helpers, and unified Web + iOS passkey API |
 | `typeferry/ejson` | Extended JSON namespace |
 | `typeferry/minimongo` | Immutable, event-driven local document collections |
 | `typeferry/mongodb` | Native-driver MongoDB extension |

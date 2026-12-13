@@ -32,6 +32,12 @@ visibility wake refresh, and fresh-token socket reauthentication active across
 transient unauthenticated reconnect windows (pass `{ client, enabled: false }`
 when explicit gating is needed).
 
+For WebAuthn and native iOS passkeys, `typeferry/react` also exports
+`usePasskeySupport()`, `usePasskeyAuthentication()`, and
+`usePasskeyRegistration()`, which delegate ceremonies to `typeferry/native`
+(lazily loading web or Capacitor bridges per target) and reset state cleanly on
+user cancellation.
+
 ## Fetch method state
 
 Pass your server API type and method path to `useMethod<Api, Path>` to infer `params`, `defaultValue`, `parse`, and `result`:

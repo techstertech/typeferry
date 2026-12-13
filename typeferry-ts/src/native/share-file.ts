@@ -1,4 +1,4 @@
-import { TypeFerryNative } from './index'
+import { TypeFerryNative } from './bridge'
 
 export const NATIVE_FILE_MAX_BYTES = 128 * 1024 * 1024
 export const NATIVE_FILE_CHUNK_BYTES = 48 * 1024

@@ -127,6 +127,10 @@
       "types": "./dist/auth/server/index.d.ts",
       "import": "./dist/auth/server/index.js"
     },
+    "./auth/server/webauthn": {
+      "types": "./dist/auth/server/webauthn/index.d.ts",
+      "import": "./dist/auth/server/webauthn/index.js"
+    },
     "./workos/server": {
       "types": "./dist/workos/server/index.d.ts",
       "import": "./dist/workos/server/index.js"
@@ -187,6 +191,8 @@
   "peerDependencies": {
     "@capacitor/core": ">=8 <9",
     "@react-oauth/google": ">=0.12",
+    "@simplewebauthn/browser": ">=13 <14",
+    "@simplewebauthn/server": ">=13 <14",
     "@workos-inc/node": ">=12 <13",
     "mongodb": ">=6",
     "react": ">=18"
@@ -201,6 +207,12 @@
     "@react-oauth/google": {
       "optional": true
     },
+    "@simplewebauthn/browser": {
+      "optional": true
+    },
+    "@simplewebauthn/server": {
+      "optional": true
+    },
     "@capacitor/core": {
       "optional": true
     },
@@ -213,6 +225,8 @@
     "@capacitor/core": "^8.6.3",
     "@capacitor/ios": "^8.6.3",
     "@react-oauth/google": "^0.13.5",
+    "@simplewebauthn/browser": "^13.3.0",
+    "@simplewebauthn/server": "^13.3.2",
     "@testing-library/react": "^16.3.2",
     "@types/node": "^24.19.4",
     "@types/react": "^19.3.3",

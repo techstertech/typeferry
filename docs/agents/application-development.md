@@ -29,7 +29,8 @@ exports. Use only paths declared by the installed package:
 | RPC decorators             | `typeferry/server/decorators` |
 | Transport adapters         | `typeferry/server/transports` |
 | React integration          | `typeferry/react`             |
-| Authentication             | `typeferry/auth`              |
+| Authentication             | `typeferry/auth`, `typeferry/auth/server/webauthn` |
+| Native iOS & passkeys      | `typeferry/native`            |
 | EJSON                      | `typeferry/ejson`             |
 | MongoDB extension          | `typeferry/mongodb`           |
 | SQLite client & descriptors | `typeferry/sqlite`           |

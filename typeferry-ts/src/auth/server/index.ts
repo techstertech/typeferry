@@ -1,4 +1,14 @@
 export {
+  APPLE_APP_SITE_ASSOCIATION_PATH,
+  createAppleAppSiteAssociationPayload,
+  createAppleAppSiteAssociationRoute,
+  DEFAULT_AASA_CACHE_CONTROL,
+  registerAppleAppSiteAssociationRoute,
+  type AppleAppSiteAssociationAppLinks,
+  type AppleAppSiteAssociationOptions,
+  type AppleAppSiteAssociationPayload,
+} from './apple-app-site-association'
+export {
   clearRefreshTokenCookie,
   getRefreshTokenFromRequest,
   setRefreshTokenCookie,
