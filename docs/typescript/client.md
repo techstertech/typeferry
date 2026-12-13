@@ -101,4 +101,12 @@ the client context changes while its refresh response is outstanding.
 
 Create one client per browser application unless isolation is intentional. Observe its connection state, handle rejected promises, and close application-owned clients during teardown. In-flight RPC calls rejected because the socket closes or is retired throw `ConnectionLostError`; check `isTransportError(error)` from `typeferry/client` or `typeferry/utils` to distinguish transport disconnections from application errors. For React UI state, prefer the [React hooks](react.md), which reuse this client rather than replacing it. Other UI frameworks can integrate directly with the framework-agnostic client lifecycle.
 
+## Local-first sync and optimistic mutations
+
+Import `typeferry/sync` for browser-safe local-first read caching and optimistic mutations:
+
+- `createIndexedDbSyncStorage()` (with automatic fallback to `createMemorySyncStorage()`) persists owner-partitioned snapshots and durable outbox entries via `typeferry/ejson`, evicts stale or schema-mismatched records, emits optional cross-tab `BroadcastChannel` updates, and integrates with `OfflineAccessStore.flushPendingCleanups` through `purgeOwner(ownerKey)`.
+- `createSyncedResource()` separates authoritative `baseData` from stacked optimistic patches (`optimisticPatch`), rebases pending patches when fresh server snapshots arrive, and fences slow cache hydration against newer server reads.
+- `createMutationOutbox()` enforces explicit per-mutation `offlinePolicy` (`'queue-durable'`, `'retry-in-memory'`, or `'online-only'`), generates CSPRNG `idempotencyKey` values, drains per-`queueKey` lanes FIFO, and rolls back overlays automatically on terminal failure.
+
 For live updates, see [events and channels](events-and-channels.md). For identity context and reconnection behavior, see [authentication](authentication.md).

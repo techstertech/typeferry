@@ -22,6 +22,7 @@ Check [release status and verification](../RELEASING.md) before upgrading.
 | Develop, build, test, configure, or migrate an application | [Application framework](typescript/application-framework.md) |
 | Create a server and RPC methods | [Server and RPC](typescript/server-rpc.md) |
 | Use the browser or Node client | [Client](typescript/client.md) |
+| Cache reads offline and apply optimistic mutations | [Client local-first sync](typescript/client.md#local-first-sync-and-optimistic-mutations) |
 | Bind TypeFerry to React | [React](typescript/react.md) |
 | Add authentication and sessions | [Authentication](typescript/authentication.md) |
 | Integrate WorkOS AuthKit, RBAC, and webhook revocation | [WorkOS](typescript/workos.md) |

@@ -34,6 +34,7 @@ describe('application package contract', () => {
     expect(manifest.exports).toHaveProperty('./test/browser')
     expect(manifest.exports).toHaveProperty('./test/server')
     expect(manifest.exports).toHaveProperty('./offline')
+    expect(manifest.exports).toHaveProperty('./sync')
     expect(manifest.exports).toHaveProperty('./pwa')
     expect(manifest.exports).toHaveProperty('./pwa/sw')
     expect(manifest.exports).toHaveProperty('./application/audit')
@@ -109,6 +110,7 @@ describe('application package contract', () => {
       return (
         relative.startsWith('src/react/') ||
         relative.startsWith('src/offline/') ||
+        relative.startsWith('src/sync/') ||
         relative.startsWith('src/pwa/') ||
         browserLiveFiles.has(relative)
       )

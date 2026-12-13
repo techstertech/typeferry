@@ -105,6 +105,10 @@
       "types": "./dist/offline/index.d.ts",
       "import": "./dist/offline/index.js"
     },
+    "./sync": {
+      "types": "./dist/sync/index.d.ts",
+      "import": "./dist/sync/index.js"
+    },
     "./pwa": {
       "types": "./dist/pwa/index.d.ts",
       "import": "./dist/pwa/index.js"

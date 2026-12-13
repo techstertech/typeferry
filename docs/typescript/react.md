@@ -67,3 +67,11 @@ Use `useRpc<Api>()` when a component only needs to call RPC methods (`rpc.greeti
 Use `useRemoteEvent` for an explicit event callback and `useSubscribe` when subscription lifecycle should follow component lifecycle. The template's [`messages` UI](../../template/client/) demonstrates mutation followed by private-channel invalidation and refetch.
 
 Connection state includes reconnecting as well as online, offline, and connecting states; interfaces should avoid presenting a reconnect as a completed logout.
+
+## Local-first resources and optimistic mutations
+
+For instant cached rendering and optimistic mutations backed by `typeferry/sync`, use:
+
+- `useSyncedResource(resource, { hydrate, ensure })` — hydrates cached data via `useSyncExternalStore` before running background `ensure()` revalidation.
+- `useSyncOutbox(outbox)` — observes pending, in-flight, and failed mutation counts alongside online reachability.
+- `useOptimisticMutation(outbox, definition)` — exposes `{ mutate, pending, error, reset }` for invoking policy-aware optimistic mutations.
