@@ -1,32 +1,40 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'typeferry/test'
 
-import { type Message, MESSAGES_CHANGED_EVENT } from '@/common/messages'
+import {
+  type CreateMessageInput,
+  type Message,
+  MESSAGES_CHANGED_EVENT,
+} from '@/common/messages'
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn<() => Promise<readonly Message[]>>(),
-  create: vi.fn(),
+  create: vi.fn<(input: CreateMessageInput) => Promise<Message>>(),
   remoteEventHandler: undefined as (() => void) | undefined,
   remoteEventOptions: undefined as
     { active?: boolean; channel?: string; event: string } | undefined,
 }))
 
-vi.mock('typeferry/react', () => ({
-  useAuth: () => ({ authenticated: true }),
-  useClient: () => ({
+vi.mock('typeferry/react', () => {
+  const client = {
     context: { user: { _id: 'sample-user' } },
-    m: { messages: { create: mocks.create, list: mocks.list } },
-  }),
-  useConnectionState: () => ({ isOnline: true }),
-  useRemoteEvent: (
-    options: { active?: boolean; channel?: string; event: string },
-    handler: () => void,
-  ): boolean => {
-    mocks.remoteEventOptions = options
-    mocks.remoteEventHandler = handler
-    return true
-  },
-}))
+    rpc: { messages: { create: mocks.create, list: mocks.list } },
+  }
+
+  return {
+    useAuth: () => ({ authenticated: true }),
+    useClient: () => client,
+    useConnectionState: () => ({ isOnline: true }),
+    useRemoteEvent: (
+      options: { active?: boolean; channel?: string; event: string },
+      handler: () => void,
+    ): boolean => {
+      mocks.remoteEventOptions = options
+      mocks.remoteEventHandler = handler
+      return true
+    },
+  }
+})
 
 const firstMessage: Message = {
   id: 'message-1',
@@ -62,9 +70,26 @@ describe('App', () => {
     })
 
     mocks.list.mockResolvedValue([secondMessage, firstMessage])
-    mocks.remoteEventHandler?.()
+    await act(async () => {
+      mocks.remoteEventHandler?.()
+    })
 
     await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(2))
     expect(await screen.findByText('Updated remotely')).toBeVisible()
+  })
+
+  it('creates a message through the typed client', async () => {
+    const { App } = await import('@/client/app')
+
+    render(<App />)
+    await screen.findByText(firstMessage.text)
+
+    const input = screen.getByRole('textbox', { name: 'New message' })
+
+    fireEvent.change(input, { target: { value: '  Hello!  ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+
+    await waitFor(() => expect(input).toHaveValue(''))
+    expect(mocks.create).toHaveBeenCalledWith({ text: 'Hello!' })
   })
 })

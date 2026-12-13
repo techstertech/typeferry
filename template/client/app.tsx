@@ -57,7 +57,7 @@ export function App(): JSX.Element {
 
     setIsLoading(true)
     try {
-      setMessages(await client.m.messages.list())
+      setMessages(await client.rpc.messages.list())
       setError(null)
     } catch (cause: unknown) {
       setError(
@@ -75,7 +75,7 @@ export function App(): JSX.Element {
 
     const loadInitial = async (): Promise<void> => {
       try {
-        const nextMessages = await client.m.messages.list()
+        const nextMessages = await client.rpc.messages.list()
         if (!active) return
 
         setMessages(nextMessages)
@@ -117,7 +117,7 @@ export function App(): JSX.Element {
 
     setIsSaving(true)
     try {
-      await client.m.messages.create({ text: nextText })
+      await client.rpc.messages.create({ text: nextText })
       setText('')
       setError(null)
     } catch (cause: unknown) {
