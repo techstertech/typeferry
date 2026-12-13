@@ -1,7 +1,7 @@
 # TypeFerry Documentation
 
 New to TypeFerry? [Run the message app](getting-started.md), then follow a message
-from the [React component](typescript/react.md) to the [server method](typescript/server-rpc.md).
+from the [React component](../template/client/app.tsx) to the [server method](../template/server/methods/messages.ts).
 
 Already have an app? [Install the TypeScript package](../typeferry-ts/README.md)
 from [GitHub Releases](https://github.com/techstertech/typeferry/releases).
@@ -10,7 +10,7 @@ Check [release status and verification](../RELEASING.md) before upgrading.
 ## Choose a starting point
 
 - [Explore the example project](../template/README.md)
-- [Build an application with an AI coding agent](agents/application-development.md)
+- [Install the TypeFerry skill](agents/application-development.md#install-the-optional-skill) or [read the application guide](agents/application-development.md)
 - [Read the wire protocol specification](../PROTOCOL.md)
 - [Compare implementation architecture](architecture/overview.md)
 

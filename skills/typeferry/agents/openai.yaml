@@ -1,0 +1,4 @@
+interface:
+  display_name: "TypeFerry"
+  short_description: "Build and test TypeFerry applications by feature"
+  default_prompt: "Use $typeferry to implement and verify a change in this application."

@@ -5,6 +5,25 @@ application built with the published TypeScript package. For work on the
 TypeFerry repository itself, use the separate
 [maintainer task router](README.md).
 
+## Install the optional skill
+
+For task-specific help, copy the complete [TypeFerry skill](../../skills/typeferry/SKILL.md)
+directory from a checkout into your agent's skills directory. The skill includes
+its own references. It works independently of the checkout and package.
+
+For Codex, run these commands from the TypeFerry repository root. Replace
+`/path/to/app` with the application root. Use a fresh destination to avoid
+overwriting an existing skill.
+
+```sh
+dest=/path/to/app/.agents/skills/typeferry
+mkdir -p "$(dirname "$dest")" && mkdir "$dest" && cp -R skills/typeferry/. "$dest/"
+```
+
+In a new session, try `Use $typeferry to review this event subscription.`
+The agent should open the events reference. It can skip unrelated database
+and interface guides. For the full application workflow, continue below.
+
 ## Start with the supported path
 
 Prefer the [application template](../../template/README.md) when starting a

@@ -15,7 +15,7 @@ TypeFerry connects a browser or Node.js client to a server. With a TypeScript
 server, your editor knows each method's arguments and return type. You can
 change a method and check its callers without generating client code.
 
-[Try the example](#try-the-example) · [Browse the guides](docs/README.md) · [Use an AI agent](docs/agents/application-development.md)
+[Try the example](#try-the-example) · [Browse the guides](docs/README.md) · [Install the agent skill](docs/agents/application-development.md#install-the-optional-skill)
 
 ## Try the example
 
@@ -41,7 +41,7 @@ the messages. Replace the sample credentials and storage before deployment.
 
 See [Getting started](docs/getting-started.md) for setup and verification.
 For an existing project, follow the [package installation guide](typeferry-ts/README.md).
-The template pins its own release.
+The template lockfile records the exact release and integrity digest.
 
 ## How a message reaches both tabs
 

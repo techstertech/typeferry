@@ -8,6 +8,8 @@ instructions are separate from application guidance.
 
 ## Application development
 
+- [TypeFerry skill](https://github.com/techstertech/typeferry/blob/main/skills/typeferry/SKILL.md): Select only the references needed for the current task. Copy the entire skill directory when installing.
+
 - [Application framework](https://github.com/techstertech/typeferry/blob/main/docs/typescript/application-framework.md): Canonical commands (`develop`, `test`, `build`), conventions, configuration, migration, upgrades, and troubleshooting.
 - [AI agent application guide](https://github.com/techstertech/typeferry/blob/main/docs/agents/application-development.md): Supported structure, public imports, commands, configuration, implementation workflow, safety boundaries, and completion checks.
 - [Getting started](https://github.com/techstertech/typeferry/blob/main/docs/getting-started.md): Run the React and Node.js template with in-memory storage.
