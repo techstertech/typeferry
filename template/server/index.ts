@@ -2,7 +2,7 @@ import path from 'node:path'
 
 import { Server } from 'typeferry/server'
 
-import { MESSAGES_CHANGED_EVENT } from '@/common/messages'
+import { MESSAGES_CHANGED_EVENT, SAMPLE_USER_ID } from '@/common/messages'
 import { env } from '@/server/config/environment'
 import { getMessageStore } from '@/server/data/message-store'
 import { logger } from '@/server/logging/logger'
@@ -31,7 +31,7 @@ async function start(): Promise<void> {
 
       return {
         token: context.token,
-        user: { _id: 'sample-user' },
+        user: { _id: SAMPLE_USER_ID },
       }
     },
     async logIn(input: unknown): Promise<{ token: string } | undefined> {

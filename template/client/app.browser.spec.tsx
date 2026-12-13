@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('typeferry/react', () => {
   const client = {
-    context: { user: { _id: 'sample-user' } },
+    context: { token: 'sample-token' },
     rpc: { messages: { create: mocks.create, list: mocks.list } },
   }
 

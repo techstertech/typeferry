@@ -48,6 +48,10 @@ The `messages` namespace demonstrates the intended flow:
 4. React receives the event through `useRemoteEvent` and refetches the
    authoritative list instead of treating the event payload as durable state.
 
+The sample uses one account. Both tabs subscribe to `SAMPLE_USER_ID`.
+The server checks the channel against the authenticated user. When adding
+real accounts, take the channel from the signed-in session and keep that check.
+
 Both `InMemoryMessageStore` and the committed `SAMPLE_AUTH_TOKEN` are
 development seams. Replace `InMemoryMessageStore` (via `setMessageStore(...)`
 or by implementing `MessageStore` with your chosen database such as PostgreSQL,

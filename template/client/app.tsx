@@ -8,14 +8,8 @@ import {
 } from 'typeferry/react'
 
 import type { Message } from '@/common/messages'
-import { MESSAGES_CHANGED_EVENT } from '@/common/messages'
+import { MESSAGES_CHANGED_EVENT, SAMPLE_USER_ID } from '@/common/messages'
 import type { MessageApi } from '@/server/methods/messages'
-
-function getOwnerChannel(context: Record<string, unknown>): string {
-  const user = context['user']
-  if (typeof user !== 'object' || user === null || !('_id' in user)) return ''
-  return typeof user._id === 'string' ? user._id : ''
-}
 
 function MessageStatus({
   error,
@@ -50,7 +44,6 @@ export function App(): JSX.Element {
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
-  const ownerChannel = client ? getOwnerChannel(client.context) : ''
 
   const refresh = useCallback(async (): Promise<void> => {
     if (!authenticated || !client) return
@@ -101,8 +94,8 @@ export function App(): JSX.Element {
   useRemoteEvent(
     {
       event: MESSAGES_CHANGED_EVENT,
-      channel: ownerChannel,
-      active: authenticated && ownerChannel.length > 0,
+      channel: SAMPLE_USER_ID,
+      active: authenticated,
     },
     () => void refresh(),
     [refresh],
