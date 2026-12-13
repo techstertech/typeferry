@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: implemented
 project: typeferry
 project-root: /Users/leonardo/Repositories/typeferry
 created: 2026-12-13
@@ -9,7 +9,12 @@ decision:
 supersedes:
 superseded-by:
 implementation:
-  commits: []
+  commits:
+    - 50e4ecf
+    - eca25b8
+    - 6dd8d50
+    - b6b3117
+    - f8536f3
   pull-request:
 ---
 
@@ -133,13 +138,13 @@ Authentication, authorization, wire protocols, untrusted network boundaries, and
 
 ## Acceptance criteria
 
-- [ ] `typeferry typecheck` executes multiple `noEmit` projects concurrently up to the configured concurrency cap, buffers per-project diagnostics without interleaving, reports every failing project in one pass (unless `--fail-fast`), and prints a per-project timing summary.
-- [ ] Named groups (`typecheck.groups`, per-project `groups`, `defaultGroup`, `--group`) restrict execution to the selected project subset and fail on unknown groups.
-- [ ] Managed `.tsbuildinfo` caches are stored inside `node_modules/.cache/typeferry/typecheck/` (or custom `cacheDir`) by default, bypassed with `--no-cache` or `incremental: false`, and removed by `typeferry clean --cache`.
-- [ ] Projects configured with `mode: 'build'` execute `tsc -b <project>` sequentially ahead of `noEmit` projects without invalid `--noEmit` or `--tsBuildInfoFile` flags.
-- [ ] `--files`, `--changed [--base]`, `--staged`, and `hooks.preCommit.typecheck: { mode: 'staged', group? }` resolve touched files to owning `tsconfig` projects (including reference dependents) and skip non-matching non-TS files cleanly.
-- [ ] Per-project `maxOldSpaceSizeMb` overrides apply cleanly to `tsc` processes, and `--engine tsgo` / project `engine: 'tsgo'` resolves consumer-installed `@typescript/native-preview` without injecting `NODE_OPTIONS` heap flags or failing silently when missing.
-- [ ] Existing `resolveTypecheckProjects`, `buildTypecheckEnvironment`, `buildTypecheckInvocations`, raw `tsc` passthrough flags (`-p`, `-b`, `--version`), and `typeferry/config` backward compatibility remain intact.
+- [x] `typeferry typecheck` executes multiple `noEmit` projects concurrently up to the configured concurrency cap, buffers per-project diagnostics without interleaving, reports every failing project in one pass (unless `--fail-fast`), and prints a per-project timing summary.
+- [x] Named groups (`typecheck.groups`, per-project `groups`, `defaultGroup`, `--group`) restrict execution to the selected project subset and fail on unknown groups.
+- [x] Managed `.tsbuildinfo` caches are stored inside `node_modules/.cache/typeferry/typecheck/` (or custom `cacheDir`) by default, bypassed with `--no-cache` or `incremental: false`, and removed by `typeferry clean --cache`.
+- [x] Projects configured with `mode: 'build'` execute `tsc -b <project>` sequentially ahead of `noEmit` projects without invalid `--noEmit` or `--tsBuildInfoFile` flags.
+- [x] `--files`, `--changed [--base]`, `--staged`, and `hooks.preCommit.typecheck: { mode: 'staged', group? }` resolve touched files to owning `tsconfig` projects (including reference dependents) and skip non-matching non-TS files cleanly.
+- [x] Per-project `maxOldSpaceSizeMb` overrides apply cleanly to `tsc` processes, and `--engine tsgo` / project `engine: 'tsgo'` resolves consumer-installed `@typescript/native-preview` without injecting `NODE_OPTIONS` heap flags or failing silently when missing.
+- [x] Existing `resolveTypecheckProjects`, `buildTypecheckEnvironment`, `buildTypecheckInvocations`, raw `tsc` passthrough flags (`-p`, `-b`, `--version`), and `typeferry/config` backward compatibility remain intact.
 
 ## Risks and recovery
 
@@ -149,12 +154,20 @@ Authentication, authorization, wire protocols, untrusted network boundaries, and
 
 ## Execution checklist
 
-- [ ] Config schema (`config.ts`), CLI parser (`cli-arguments.ts`), CLI wiring (`cli/run.ts`), and `clean.ts` + unit tests.
-- [ ] Project/group resolver, TypeScript file-ownership mapper, and Git change collector (`typecheck-projects.ts`) + unit tests.
-- [ ] Parallel runner, managed cache, `tsc -b`, `tsgo`, and timing summary (`typecheck-runner.ts`, `typecheck.ts`) + unit tests.
-- [ ] Staged/group-scoped `pre-commit.ts` integration + unit tests.
-- [ ] Documentation (`docs/typescript/application-framework.md`), packed consumer gate (`scripts/verify-application-consumer.mjs`), and full release verification.
+- [x] Config schema (`config.ts`), CLI parser (`cli-arguments.ts`), CLI wiring (`cli/run.ts`), and `clean.ts` + unit tests.
+- [x] Project/group resolver, TypeScript file-ownership mapper, and Git change collector (`typecheck-projects.ts`) + unit tests.
+- [x] Parallel runner, managed cache, `tsc -b`, `tsgo`, and timing summary (`typecheck-runner.ts`, `typecheck.ts`) + unit tests.
+- [x] Staged/group-scoped `pre-commit.ts` integration + unit tests.
+- [x] Documentation (`docs/typescript/application-framework.md`), packed consumer gate (`scripts/verify-application-consumer.mjs`), and full release verification.
 
 ## Verification results
 
-Pending implementation.
+Executed in `typeferry-ts/` under Mise-pinned Node `24.19.0` and npm `11.17.0`:
+
+- `npm run lint` (`eslint src/`): passed (`0` errors).
+- `npm run typecheck` (`tsc --noEmit`): passed (`0` errors).
+- `npm run test:unit`: `207` test files, `2,368` tests passed.
+- `npm run build` (`rm -rf dist && tsc -p tsconfig.build.json && node scripts/prepare-dist.mjs`): passed.
+- `npm run verify:consumer` (`node ../scripts/verify-application-consumer.mjs`): passed (`Verified packed TypeFerry application consumer.`, including multi-project parallel execution, `--group`, `--files`, managed `.tsbuildinfo` creation, and `typeferry clean --cache`).
+- `node ../scripts/verify-release-package.mjs`: passed (`Verified typeferry@0.35.0: 838 allowed package files (620619 bytes packed).`).
+- Skipped: `npm run test:integration` and `npm run test:browser` (require external MongoDB/Redis/Playwright browser runner and do not exercise the `src/application/typecheck*.ts` unit surface); live `tsgo` binary execution was tested via unit binary-resolution fixtures without installing `@typescript/native-preview`.

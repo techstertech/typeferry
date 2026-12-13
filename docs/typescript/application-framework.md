@@ -246,6 +246,10 @@ typeferry format
 typeferry format --check
 typeferry format -- client/app.tsx
 typeferry typecheck
+typeferry typecheck --group runtime --concurrency 4
+typeferry typecheck --files client/main.ts common/contract.ts
+typeferry typecheck --changed --base origin/main
+typeferry typecheck --staged --no-cache
 typeferry clean [--cache]
 ```
 
@@ -256,11 +260,33 @@ enforces strict TypeScript, React and React hooks rules, `simple-import-sort`,
 `common/` / `server/` layer boundaries. `typeferry format` writes formatting by
 default (`--check` verifies without modifying files), enables `jsxSingleQuote`,
 sorts Tailwind CSS classes, and always applies TypeFerry's generated-artifact
-ignores alongside any local `.prettierignore`. `typeferry typecheck` runs
-`tsc --noEmit` across `tsconfig.json`, optional `tsconfig.develop.json`, and
-any extra `typecheck.projects` (applications can extend
-`typeferry/tsconfig/base.json` and `typeferry/tsconfig/config.json`). `typeferry clean`
-removes `node_modules/.vite` and `dist/` (`--cache` clears only the Vite cache).
+ignores alongside any local `.prettierignore`.
+
+`typeferry typecheck` checks `tsconfig.json`, optional `tsconfig.develop.json`,
+and configured `typecheck.projects` (applications can extend
+`typeferry/tsconfig/base.json` and `typeferry/tsconfig/config.json`). By default,
+non-emitting projects run concurrently up to `typecheck.concurrency` (default
+`min(4, availableParallelism)`), write managed incremental `.tsbuildinfo` caches
+under `node_modules/.cache/typeferry/typecheck/`, buffer per-project output
+without interleaving, report all failing projects in one pass (or stop early
+with `--fail-fast`), and print a per-project timing summary:
+
+- `--group <name>` (repeatable): restrict checking to named groups defined in
+  `typecheck.groups` or per-project `groups`.
+- `--concurrency <N>`: cap concurrent `noEmit` compiler processes.
+- `--files <path...>` / `--changed [--base <ref>]` / `--staged`: resolve touched
+  files to owning `tsconfig` projects (including `extends` and project-reference
+  dependents).
+- `--engine <tsc|tsgo>`: run `tsc` or a consumer-installed
+  `@typescript/native-preview` (`tsgo`) binary.
+- `--no-cache` / `--incremental`: disable or force managed `.tsbuildinfo`
+  caching (or pass `--force` to `mode: 'build'` projects).
+- `-- <tsc-args...>`: forward raw TypeScript flags; explicit `-p`, `-b`, or
+  metadata flags (`--version`, `--help`, `--showConfig`, `--init`) bypass
+  multi-project orchestration.
+
+`typeferry clean` removes `node_modules/.vite`, the managed typecheck cache
+directory (`typecheck.cacheDir`), and `dist/` (`--cache` clears only caches).
 
 To override defaults or enable IDE extension auto-discovery, add thin local
 configuration files that extend the exported presets:
@@ -308,6 +334,8 @@ automatically after `npm install` (set `TYPEFERRY_SKIP_HOOKS=1` to skip in
 containers or CI). By default, `typeferry pre-commit` formats staged files with
 `typeferry format`, runs `typeferry lint --fix --cache`, preserves any unstaged
 hunks on partially staged files, and runs `npm run typecheck` (or `tsc --noEmit`).
+Set `hooks.preCommit.typecheck` to `{ mode: 'staged', group?: 'runtime' }` to
+delegate directly to `typeferry typecheck --staged`.
 
 Configure hook behavior, container runners, or `post-commit` / `pre-push` commands
 in `typeferry.config.ts`:
@@ -321,7 +349,7 @@ export default defineConfig({
     preCommit: {
       format: true,
       lint: true,
-      typecheck: true,
+      typecheck: { mode: "staged", group: "runtime" },
       commands: [],
     },
     postCommit: ["git rev-parse HEAD > commit"],
@@ -379,6 +407,30 @@ export default defineConfig({
     browser: {
       browser: "chromium",
     },
+  },
+  typecheck: {
+    projects: [
+      {
+        path: "tsconfig.json",
+        name: "runtime",
+        groups: ["runtime", "all"],
+        maxOldSpaceSizeMb: 4096,
+      },
+      {
+        path: "tsconfig.tests.json",
+        name: "tests",
+        groups: ["all"],
+        mode: "noEmit",
+      },
+    ],
+    groups: {
+      fast: ["runtime"],
+    },
+    defaultGroup: "all",
+    concurrency: 4,
+    incremental: true,
+    cacheDir: "node_modules/.cache/typeferry/typecheck",
+    engine: "tsc",
   },
 });
 ```

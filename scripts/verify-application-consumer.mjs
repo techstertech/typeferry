@@ -47,6 +47,7 @@ async function main() {
     await verifyManagedGitHooks(applicationRoot)
     await verifyNativeIosReleaseCli(applicationRoot)
     await verifyWave1Ergonomics(applicationRoot)
+    await verifyTypecheckOrchestration(applicationRoot)
 
     for (const scriptName of ['build', 'test']) {
       const result = runWithEnv('npm', ['run', scriptName], applicationRoot, cleanNoticeEnv, true)
@@ -647,6 +648,108 @@ async function verifyWave1Ergonomics(applicationRoot) {
     } else {
       await writeFile(localIgnorePath, originalLocalIgnore)
     }
+    if (originalTsconfig === undefined) {
+      await rm(tsconfigPath, { force: true })
+    } else {
+      await writeFile(tsconfigPath, originalTsconfig)
+    }
+  }
+}
+
+async function verifyTypecheckOrchestration(applicationRoot) {
+  const configPath = path.join(applicationRoot, 'typeferry.config.ts')
+  const originalConfig = await readFile(configPath, 'utf8')
+  const tsconfigPath = path.join(applicationRoot, 'tsconfig.json')
+  const extraTsconfigPath = path.join(applicationRoot, 'tsconfig.extra.json')
+  const originalTsconfig = existsSync(tsconfigPath)
+    ? await readFile(tsconfigPath, 'utf8')
+    : undefined
+  const managedCacheDir = path.join(
+    applicationRoot,
+    'node_modules/.cache/typeferry/typecheck',
+  )
+
+  try {
+    await writeFile(
+      tsconfigPath,
+      JSON.stringify(
+        {
+          extends: 'typeferry/tsconfig/base.json',
+          compilerOptions: {
+            paths: { '@/*': ['./*'] },
+          },
+          include: ['client/**/*.ts', 'client/**/*.tsx', 'server/**/*.ts'],
+        },
+        null,
+        2,
+      ),
+    )
+    await writeFile(
+      extraTsconfigPath,
+      JSON.stringify(
+        {
+          extends: 'typeferry/tsconfig/base.json',
+          include: ['test/**/*.ts'],
+        },
+        null,
+        2,
+      ),
+    )
+    await writeFile(
+      configPath,
+      [
+        "import { defineConfig } from 'typeferry/config'",
+        '',
+        'export default defineConfig({',
+        '  build: {',
+        '    sourceMaps: false,',
+        '    server: {',
+        `      external: ['${EXTERNAL_PACKAGE}'],`,
+        '    },',
+        '  },',
+        '  typecheck: {',
+        '    projects: [',
+        "      { path: 'tsconfig.json', name: 'runtime', groups: ['runtime'], maxOldSpaceSizeMb: 4096 },",
+        "      { path: 'tsconfig.extra.json', name: 'extra', groups: ['extra'] },",
+        '    ],',
+        '    concurrency: 2,',
+        '  },',
+        '})',
+        '',
+      ].join('\n'),
+    )
+
+    const allOutput = run('npx', ['typeferry', 'typecheck'], applicationRoot, false)
+    assert.match(allOutput, /Typecheck summary:/u)
+    assert.match(allOutput, /PASS\s+runtime \(tsconfig\.json\)/u)
+    assert.match(allOutput, /PASS\s+extra \(tsconfig\.extra\.json\)/u)
+    assert.match(allOutput, /Total: 2 projects, 2 passed, 0 failed/u)
+    assert.equal(existsSync(managedCacheDir), true)
+
+    const groupOutput = run(
+      'npx',
+      ['typeferry', 'typecheck', '--group', 'runtime'],
+      applicationRoot,
+      false,
+    )
+    assert.match(groupOutput, /PASS\s+runtime \(tsconfig\.json\)/u)
+    assert.equal(groupOutput.includes('tsconfig.extra.json'), false)
+
+    const fileScopedOutput = run(
+      'npx',
+      ['typeferry', 'typecheck', '--files', 'client/main.ts'],
+      applicationRoot,
+      false,
+    )
+    assert.match(fileScopedOutput, /PASS\s+runtime \(tsconfig\.json\)/u)
+    assert.equal(fileScopedOutput.includes('tsconfig.extra.json'), false)
+
+    run('npx', ['typeferry', 'clean', '--cache'], applicationRoot, false)
+    assert.equal(existsSync(managedCacheDir), false)
+  } finally {
+    await rm(extraTsconfigPath, { force: true })
+    await rm(managedCacheDir, { recursive: true, force: true })
+    await writeFile(configPath, originalConfig)
     if (originalTsconfig === undefined) {
       await rm(tsconfigPath, { force: true })
     } else {
