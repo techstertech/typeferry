@@ -12,6 +12,13 @@ implementation:
   commits:
     - 5175be0
     - 87a496a
+    - 1ddc7ec
+    - f7d0fa4
+    - 2024a92
+    - 2cda8d6
+    - a14e51b
+    - 139a5b2
+    - a4122ae
   pull-request:
 ---
 
@@ -50,7 +57,7 @@ Audit of current TypeFerry TypeScript surfaces (`typeferry@0.30.0`) against prod
 ## Scope and non-goals
 
 ### In scope
-Seven self-contained platform extraction waves shipped sequentially as `v0.31.0` through `v0.37.0` inside `typeferry-ts/` (plus repository docs and `scripts/verify-application-consumer.mjs`), preserving strict consumer isolation and backward compatibility.
+Seven self-contained platform extraction waves shipped sequentially as `v0.31.0` through `v0.38.0` inside `typeferry-ts/` (plus repository docs and `scripts/verify-application-consumer.mjs`), preserving strict consumer isolation and backward compatibility.
 
 ### Explicit non-goals
 - **No consumer-specific code or metadata**: Never encode consumer application names, signing teams, bundle IDs, domains, product schemas, or private hostnames anywhere in TypeFerry.
@@ -208,13 +215,13 @@ Every wave maps one-to-one with a single signed `typeferry-ts` minor release (`v
 
 ## Acceptance criteria
 
-- Every wave (`v0.31.0`–`v0.37.0`) ships only after `just verify-release` passes all TypeScript unit, integration, Chromium browser, lint, typecheck, build, packed-consumer (`verify:consumer`), and tarball allowlist gates with zero npm audit vulnerabilities.
+- Every wave (`v0.31.0`–`v0.38.0`) ships only after `just verify-release` passes all TypeScript unit, integration, Chromium browser, lint, typecheck, build, packed-consumer (`verify:consumer`), and tarball allowlist gates with zero npm audit vulnerabilities.
 - TypeFerry stays 100% consumer-agnostic: zero consumer identifiers or downstream test paths exist anywhere in `~/Repositories/typeferry`.
 - No downstream consumer adopts a wave until the matching signed GitHub Release tarball is published and verified cleanly.
 
 ## Risks and recovery
 
-- **Scope creep across waves**: Combining independent waves into one large release makes regressions hard to isolate. **Mitigation**: ship strictly one scoped wave per minor release (`v0.31.0`..`v0.37.0`) and gate downstream adoption per wave.
+- **Scope creep across waves**: Combining independent waves into one large release makes regressions hard to isolate. **Mitigation**: ship strictly one scoped wave per minor release (`v0.31.0`..`v0.38.0`) and gate downstream adoption per wave.
 - **`<StrictMode>` or auth-lifecycle regressions (Wave 4)**: Client socket/refresh lifecycle bugs affect every connected user. **Mitigation**: validate both `<StrictMode>` double-mount cycles and expired-token tab wakeups in real Chromium/WebKit Vitest Browser suites before cutting `v0.34.0`; rolling back is a single pinned version downgrade in downstream `package.json`.
 - **Swift native bridge drift (Wave 5)**: Adding Swift passkey templates alters generated native files. **Mitigation**: keep `TypeFerryNative.swift` parity checks (`native verify-bridge`), preserve existing opt-in behavior when passkey plugins are unused, and validate Swift policy code via macOS XCTest before releasing `v0.35.0`.
 - **Service worker cache poisoning (Wave 7)**: Unbounded pre-caching or missed bypasses can stale API calls. **Mitigation**: require explicit route bypass defaults (`/api/`, `/__h`, `/.well-known/`), bounded revision checks, and multi-engine browser update smoke verification.
