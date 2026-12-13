@@ -1,8 +1,8 @@
 # TypeFerry React template
 
 Run a React client and a Node.js server from this directory. Send a message
-in one browser tab and see it appear in another. The template pins TypeFerry
-0.28.0 and uses an in-memory store. No database setup is required.
+in one browser tab and see it appear in another. The [manifest](package.json) and [lockfile](package-lock.json) pin the TypeFerry
+release. The sample stores messages in memory. No database setup is required.
 
 ## Requirements
 
