@@ -75,3 +75,22 @@ verify-template-release:
         then error("Check template/package.json and package-lock.json against \($url)")
         else "Template matches \(.tag_name)" end
       '
+
+# Typecheck and unit-test the TypeScript benchmark and CPU profiling harness.
+test-benchmarks:
+    mise exec -- ./typeferry-ts/node_modules/.bin/tsc -p scripts/benchmarks/tsconfig.json --noEmit
+    mise exec -- node --test scripts/benchmarks/benchmarks.unit.spec.ts
+
+# Build typeferry-ts and run the full TypeScript method call benchmark + CPU profile suite.
+bench-ts *args:
+    cd {{ package_dir }} && mise exec -- node "$(mise which npm)" run build
+    mise exec -- node scripts/benchmarks/run-benchmarks.ts {{ args }}
+
+# Run the reduced-iteration TypeScript benchmark suite (writes to .benchmarks/latest/).
+bench-ts-quick *args:
+    @if [ ! -f {{ package_dir }}/dist/server/index.js ]; then cd {{ package_dir }} && mise exec -- node "$(mise which npm)" run build; fi
+    mise exec -- node scripts/benchmarks/run-benchmarks.ts --quick {{ args }}
+
+# Compare two benchmark JSON snapshots and print throughput, latency, and phase deltas.
+bench-compare baseline candidate *args:
+    mise exec -- node scripts/benchmarks/compare-benchmarks.ts {{ baseline }} {{ candidate }} {{ args }}

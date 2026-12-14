@@ -65,6 +65,7 @@ approved and its parity checks passed. It has no release tag.
 - [Release verification](runbooks/release-verification.md)
 - [Dependency updates](runbooks/update-dependency.md)
 - [Current release status](../RELEASING.md)
+- [TypeScript method call benchmarks & CPU profiling](benchmarks/README.md)
 
 Documents under `plans/` are historical and non-normative. Accepted decisions live under [`decisions/`](../decisions/), and task specifications live under [`specs/`](../specs/).
 
