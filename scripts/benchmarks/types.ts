@@ -248,14 +248,14 @@ export interface ServerReadyInfo {
 export type ServerIpcRequest =
   | { readonly id: string; readonly type: 'init' }
   | { readonly id: string; readonly type: 'runMicroPhases'; readonly mode: BenchmarkMode }
-  | { readonly id: string; readonly type: 'startProfile'; readonly scenarioId: ScenarioId }
+  | { readonly id: string; readonly type: 'startProfile'; readonly scenarioId: string }
   | {
       readonly id: string
       readonly type: 'stopProfile'
-      readonly scenarioId: ScenarioId
+      readonly scenarioId: string
       readonly profilePath: string
     }
-  | { readonly id: string; readonly type: 'beginScenario'; readonly scenarioId: ScenarioId }
+  | { readonly id: string; readonly type: 'beginScenario'; readonly scenarioId: string }
   | { readonly id: string; readonly type: 'endScenario' }
   | { readonly id: string; readonly type: 'getVoidCount' }
   | { readonly id: string; readonly type: 'resetState' }
@@ -340,5 +340,89 @@ export type ClientIpcResponse =
       }
     }
   | { readonly id: string; readonly ok: true; readonly type: 'releaseScenario' }
+  | { readonly id: string; readonly ok: true; readonly type: 'shutdown' }
+  | { readonly id: string; readonly ok: false; readonly error: string }
+
+export const FANOUT_PAYLOAD_KINDS = ['small', 'medium'] as const
+export type FanoutPayloadKind = (typeof FANOUT_PAYLOAD_KINDS)[number]
+
+export const FANOUT_SCENARIO_IDS = [
+  'ws-fanout-50-small',
+  'ws-fanout-50-medium',
+  'ws-fanout-200-small',
+  'ws-fanout-200-medium',
+  'ws-fanout-500-small',
+  'ws-fanout-500-medium',
+] as const
+export type FanoutScenarioId = (typeof FANOUT_SCENARIO_IDS)[number]
+
+export interface FanoutScenarioConfig {
+  readonly id: FanoutScenarioId
+  readonly title: string
+  readonly subscribers: number
+  readonly payloadKind: FanoutPayloadKind
+  readonly warmupBroadcasts: number
+  readonly measureBroadcasts: number
+  readonly profileBroadcasts: number
+  readonly description: string
+}
+
+export interface FanoutMeasureResult {
+  readonly durationMs: number
+  readonly broadcastsPerSec: number
+  readonly deliveriesPerSec: number
+  readonly missedDeliveries: number
+  readonly errors: number
+  readonly wireFrameBytes: number
+  readonly wireThroughputMBs: number
+  readonly firstLatency: LatencyStats
+  readonly lastLatency: LatencyStats
+  readonly clientResources: ResourceDelta
+}
+
+export interface FanoutScenarioResult extends FanoutScenarioConfig, FanoutMeasureResult {
+  readonly serverResources: ResourceDelta
+  readonly serverProfile: ProfileSummary
+}
+
+export interface FanoutRunReport {
+  readonly schemaVersion: typeof BENCHMARK_SCHEMA_VERSION
+  readonly kind: 'ws-fanout'
+  readonly target: BenchmarkTarget
+  readonly generatedAt: string
+  readonly date: string
+  readonly mode: BenchmarkMode
+  readonly environment: EnvironmentInfo
+  readonly scenarios: readonly FanoutScenarioResult[]
+  readonly notes: readonly string[]
+}
+
+export type FanoutWorkerIpcRequest =
+  | {
+      readonly id: string
+      readonly type: 'prepareFanout'
+      readonly port: number
+      readonly subscribers: number
+      readonly payloadKind: FanoutPayloadKind
+    }
+  | {
+      readonly id: string
+      readonly type: 'runFanoutMeasure'
+      readonly broadcasts: number
+      readonly payloadKind: FanoutPayloadKind
+      readonly warmup: boolean
+    }
+  | { readonly id: string; readonly type: 'releaseFanout' }
+  | { readonly id: string; readonly type: 'shutdown' }
+
+export type FanoutWorkerIpcResponse =
+  | { readonly id: string; readonly ok: true; readonly type: 'prepareFanout' }
+  | {
+      readonly id: string
+      readonly ok: true
+      readonly type: 'runFanoutMeasure'
+      readonly data: FanoutMeasureResult
+    }
+  | { readonly id: string; readonly ok: true; readonly type: 'releaseFanout' }
   | { readonly id: string; readonly ok: true; readonly type: 'shutdown' }
   | { readonly id: string; readonly ok: false; readonly error: string }

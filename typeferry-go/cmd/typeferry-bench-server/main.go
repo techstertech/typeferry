@@ -33,23 +33,27 @@ import (
 )
 
 const (
-	benchUserID         = "bench-user-1"
-	benchUserEmail      = "bench@example.test"
-	crudPoolSize        = 1000
-	largeRecordCount    = 50
-	largeSignatureBytes = 256
-	rateLimitMax        = 10_000_000
-	authExpiry          = 60 * time.Minute
-	refreshExpiry       = 24 * time.Hour
-	cacheMaxAge         = 60 * time.Second
-	maxConcurrentWSRPCs = 64
-	shutdownTimeout     = 5 * time.Second
-	methodEcho          = "bench.echo"
-	methodCrudUpdate    = "bench.crudUpdate"
-	methodLargeEJSON    = "bench.largeEjson"
-	methodCachedRead    = "bench.cachedRead"
-	methodVoidTrack     = "bench.voidTrack"
-	methodVoidBarrier   = "bench.voidBarrier"
+	benchUserID           = "bench-user-1"
+	benchUserEmail        = "bench@example.test"
+	crudPoolSize          = 1000
+	largeRecordCount      = 50
+	largeSignatureBytes   = 256
+	rateLimitMax          = 10_000_000
+	authExpiry            = 60 * time.Minute
+	refreshExpiry         = 24 * time.Hour
+	cacheMaxAge           = 60 * time.Second
+	maxConcurrentWSRPCs   = 64
+	shutdownTimeout       = 5 * time.Second
+	methodEcho            = "bench.echo"
+	methodCrudUpdate      = "bench.crudUpdate"
+	methodLargeEJSON      = "bench.largeEjson"
+	methodCachedRead      = "bench.cachedRead"
+	methodVoidTrack       = "bench.voidTrack"
+	methodVoidBarrier     = "bench.voidBarrier"
+	eventFanout           = "bench.fanout"
+	methodFanoutBroadcast = "bench.fanoutBroadcast"
+	defaultFanoutChannel  = "bench-room"
+	fanoutMediumEntries   = 12
 )
 
 type ipcRequest struct {
@@ -317,6 +321,46 @@ func (h *benchHarness) registerMethods() error {
 		return err
 	}
 
+	if err := h.server.AddEvent(eventFanout, tf.EventOptions{}); err != nil {
+		return err
+	}
+
+	if err := h.server.AddMethod(methodFanoutBroadcast, func(ctx context.Context, _ *tf.Client, params ejson.Value) (ejson.Value, error) {
+		channelName := defaultFanoutChannel
+		if chVal, ok := params.Lookup("channel"); ok {
+			if chText, isStr := chVal.Text(); isStr && chText != "" {
+				channelName = chText
+			}
+		}
+
+		var broadcastID int64
+		if bidVal, ok := params.Lookup("broadcastId"); ok {
+			if bidInt, isInt := bidVal.Integer(); isInt {
+				broadcastID = bidInt
+			} else if bidNum, isNum := bidVal.Number(); isNum {
+				broadcastID = int64(bidNum)
+			}
+		}
+
+		payloadKind := "small"
+		if kindVal, ok := params.Lookup("payloadKind"); ok {
+			if kindText, isStr := kindVal.Text(); isStr && kindText != "" {
+				payloadKind = kindText
+			}
+		}
+
+		payload := buildFanoutPayload(broadcastID, payloadKind)
+		if emitErr := h.server.EmitEvent(ctx, eventFanout, channelName, payload); emitErr != nil {
+			return ejson.Null(), emitErr
+		}
+		return ejson.Object(
+			ejson.Field{Key: "ok", Value: ejson.Bool(true)},
+			ejson.Field{Key: "broadcastId", Value: ejson.Int(broadcastID)},
+		), nil
+	}, tf.MethodOptions{}); err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -448,6 +492,44 @@ func buildLargeEJSONPayload(seq int, _ int) ejson.Value {
 		ejson.Field{Key: "signature", Value: ejson.Binary(signature)},
 		ejson.Field{Key: "matcher", Value: ejson.Regex(fmt.Sprintf("^batch-%d$", seq%16), "i")},
 		ejson.Field{Key: "items", Value: ejson.Array(items...)},
+	)
+}
+
+func buildFanoutPayload(broadcastID int64, kind string) ejson.Value {
+	baseMs := time.Date(2026, time.December, 13, 12, 0, 0, 0, time.UTC).UnixMilli()
+	tsMs := baseMs + broadcastID*1000
+
+	if kind != "medium" {
+		return ejson.Object(
+			ejson.Field{Key: "broadcastId", Value: ejson.Int(broadcastID)},
+			ejson.Field{Key: "kind", Value: ejson.String("small")},
+			ejson.Field{Key: "ts", Value: ejson.Date(tsMs)},
+			ejson.Field{Key: "seq", Value: ejson.Int(broadcastID)},
+			ejson.Field{Key: "tag", Value: ejson.String("notify")},
+		)
+	}
+
+	digest := make([]byte, 32)
+	for i := range digest {
+		digest[i] = byte((int64(i)*19 + broadcastID*7) & 0xff)
+	}
+
+	entries := make([]ejson.Value, fanoutMediumEntries)
+	for i := range fanoutMediumEntries {
+		entries[i] = ejson.Object(
+			ejson.Field{Key: "id", Value: ejson.String(fmt.Sprintf("entry-%d-%d", broadcastID, i))},
+			ejson.Field{Key: "score", Value: ejson.Float(float64(i)*12.5 + 0.25)},
+			ejson.Field{Key: "active", Value: ejson.Bool(i%2 == 0)},
+			ejson.Field{Key: "summary", Value: ejson.String(fmt.Sprintf("Fanout notification item #%d for broadcast %d with structured metadata", i, broadcastID))},
+		)
+	}
+
+	return ejson.Object(
+		ejson.Field{Key: "broadcastId", Value: ejson.Int(broadcastID)},
+		ejson.Field{Key: "kind", Value: ejson.String("medium")},
+		ejson.Field{Key: "issuedAt", Value: ejson.Date(tsMs)},
+		ejson.Field{Key: "digest", Value: ejson.Binary(digest)},
+		ejson.Field{Key: "entries", Value: ejson.Array(entries...)},
 	)
 }
 

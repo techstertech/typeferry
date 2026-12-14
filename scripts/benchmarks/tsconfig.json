@@ -16,6 +16,7 @@
     "types": ["node"],
     "baseUrl": ".",
     "paths": {
+      "ws": ["../../typeferry-ts/node_modules/@types/ws"],
       "zod": ["../../typeferry-ts/node_modules/zod"]
     }
   },

@@ -104,3 +104,27 @@ bench-go *args:
 bench-go-quick *args:
     @if [ ! -f {{ package_dir }}/dist/server/index.js ]; then cd {{ package_dir }} && mise exec -- node "$(mise which npm)" run build; fi
     mise exec -- node scripts/benchmarks/run-benchmarks.ts --target go --quick {{ args }}
+
+# Run the TypeScript WebSocket channel fan-out benchmark suite (50/200/500 subscribers).
+bench-fanout-ts *args:
+    cd {{ package_dir }} && mise exec -- node "$(mise which npm)" run build
+    mise exec -- node scripts/benchmarks/run-fanout-benchmarks.ts --target ts {{ args }}
+
+# Run reduced-iteration TypeScript WebSocket channel fan-out benchmark suite.
+bench-fanout-ts-quick *args:
+    @if [ ! -f {{ package_dir }}/dist/server/index.js ]; then cd {{ package_dir }} && mise exec -- node "$(mise which npm)" run build; fi
+    mise exec -- node scripts/benchmarks/run-fanout-benchmarks.ts --target ts --quick {{ args }}
+
+# Run the Go WebSocket channel fan-out benchmark suite (50/200/500 subscribers).
+bench-fanout-go *args:
+    @if [ ! -f {{ package_dir }}/dist/server/index.js ]; then cd {{ package_dir }} && mise exec -- node "$(mise which npm)" run build; fi
+    mise exec -- node scripts/benchmarks/run-fanout-benchmarks.ts --target go {{ args }}
+
+# Run reduced-iteration Go WebSocket channel fan-out benchmark suite.
+bench-fanout-go-quick *args:
+    @if [ ! -f {{ package_dir }}/dist/server/index.js ]; then cd {{ package_dir }} && mise exec -- node "$(mise which npm)" run build; fi
+    mise exec -- node scripts/benchmarks/run-fanout-benchmarks.ts --target go --quick {{ args }}
+
+# Render a side-by-side TS vs Go WebSocket channel fan-out comparison Markdown report.
+bench-fanout-compare ts_json go_json out_md:
+    mise exec -- node scripts/benchmarks/run-fanout-benchmarks.ts --compare {{ ts_json }} {{ go_json }} {{ out_md }}

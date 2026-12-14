@@ -52,6 +52,11 @@ just bench-ts-quick --scenarios ws-echo-seq,ws-crud-auth-seq
 
 # Compare two JSON snapshots
 just bench-compare docs/benchmarks/2026-12-13-ts-method-call-baseline.json docs/benchmarks/2026-12-13-ts-optimized.json
+
+# Run multi-client WebSocket channel fan-out benchmarks (50, 200, 500 subscribers)
+just bench-fanout-ts
+just bench-fanout-go
+just bench-fanout-compare docs/benchmarks/2026-12-13-ws-fanout-ts.json docs/benchmarks/2026-12-13-ws-fanout-go.json docs/benchmarks/2026-12-13-ws-fanout-ts-vs-go.md
 ```
 
 Raw `.cpuprofile` and `.pprof` artifacts written to `.benchmarks/profiles/` can be loaded directly into Chrome DevTools (**Performance -> Load profile...**), VS Code's JavaScript Profiler, or `go tool pprof -http=:0 <file.pprof>`.
@@ -64,3 +69,4 @@ Raw `.cpuprofile` and `.pprof` artifacts written to `.benchmarks/profiles/` can 
 - [2026-12-13 Go Server Baseline (typeferry-go)](2026-12-13-go-server-baseline.md) ([JSON](2026-12-13-go-server-baseline.json))
 - [2026-12-13 Go Server Optimized (Single-Pass EJSON + Shallow Value + O(1) Rate Limit)](2026-12-13-go-optimized.md) ([JSON](2026-12-13-go-optimized.json))
 - [2026-12-13 TypeScript Optimized v2 vs Go Optimized Comparison](2026-12-13-ts-vs-go-comparison.md)
+- [2026-12-13 WebSocket Channel Fan-Out: TypeScript vs Go](2026-12-13-ws-fanout-ts-vs-go.md) ([TS Report](2026-12-13-ws-fanout-ts.md), [TS JSON](2026-12-13-ws-fanout-ts.json), [Go Report](2026-12-13-ws-fanout-go.md), [Go JSON](2026-12-13-ws-fanout-go.json))

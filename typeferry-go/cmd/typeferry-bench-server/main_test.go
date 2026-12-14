@@ -2,9 +2,13 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"testing"
+	"time"
 
+	"github.com/coder/websocket"
 	"github.com/leonardoventurini/typeferry/typeferry-go/ejson"
+	"github.com/leonardoventurini/typeferry/typeferry-go/protocol"
 	tf "github.com/leonardoventurini/typeferry/typeferry-go/runtime"
 )
 
@@ -91,5 +95,110 @@ func TestBenchHarnessMethodsAndReset(t *testing.T) {
 	}
 	if h.voidProcessed.Load() != 0 {
 		t.Fatalf("expected voidProcessed reset to 0, got %d", h.voidProcessed.Load())
+	}
+}
+
+func TestFanoutEventBroadcastSubscription(t *testing.T) {
+	h, err := newBenchHarness(t.TempDir())
+	if err != nil {
+		t.Fatalf("newBenchHarness failed: %v", err)
+	}
+	defer h.close()
+
+	ready, err := h.startListener()
+	if err != nil {
+		t.Fatalf("startListener failed: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	wsURL := fmt.Sprintf("ws://127.0.0.1:%d%s?uuid=test-sub-1", ready.Port, protocol.WebSocketPath)
+	conn, _, err := websocket.Dial(ctx, wsURL, nil)
+	if err != nil {
+		t.Fatalf("dial ws failed: %v", err)
+	}
+	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "done") }()
+
+	codec := ejson.NewCodec()
+	sendFrame := func(frame ejson.Value) {
+		t.Helper()
+		encoded, encErr := codec.Stringify(frame, false)
+		if encErr != nil {
+			t.Fatalf("stringify frame: %v", encErr)
+		}
+		if writeErr := conn.Write(ctx, websocket.MessageText, []byte(encoded)); writeErr != nil {
+			t.Fatalf("write ws frame: %v", writeErr)
+		}
+	}
+	readFrame := func() ejson.Value {
+		t.Helper()
+		_, raw, readErr := conn.Read(ctx)
+		if readErr != nil {
+			t.Fatalf("read ws frame: %v", readErr)
+		}
+		parsed, parseErr := codec.Parse(string(raw))
+		if parseErr != nil {
+			t.Fatalf("parse ws frame %q: %v", string(raw), parseErr)
+		}
+		return parsed
+	}
+
+	authFrame := readFrame()
+	if typVal, _ := authFrame.Lookup("t"); true {
+		if typText, _ := typVal.Text(); typText != protocol.MessageAuth {
+			t.Fatalf("expected initial auth frame, got %q", typText)
+		}
+	}
+
+	sendFrame(ejson.Object(
+		ejson.Field{Key: "t", Value: ejson.String(protocol.MessageRPC)},
+		ejson.Field{Key: "id", Value: ejson.String("sub-1")},
+		ejson.Field{Key: "method", Value: ejson.String(protocol.MethodOn)},
+		ejson.Field{
+			Key: "params",
+			Value: ejson.Object(
+				ejson.Field{Key: "events", Value: ejson.Array(ejson.String(eventFanout))},
+				ejson.Field{Key: "channel", Value: ejson.String("bench-room")},
+			),
+		},
+	))
+	subResp := readFrame()
+	if resVal, ok := subResp.Lookup("result"); !ok {
+		t.Fatalf("missing rpc:on result: %+v", subResp)
+	} else if fanVal, ok := resVal.Lookup(eventFanout); !ok {
+		t.Fatalf("missing bench.fanout subscription key")
+	} else if subscribed, _ := fanVal.Boolean(); !subscribed {
+		t.Fatalf("expected bench.fanout=true subscription")
+	}
+
+	caller := tf.NewClient("broadcaster")
+	for idx, kind := range []string{"small", "medium"} {
+		res, callErr := h.server.Call(ctx, methodFanoutBroadcast, ejson.Object(
+			ejson.Field{Key: "channel", Value: ejson.String("bench-room")},
+			ejson.Field{Key: "broadcastId", Value: ejson.Int(int64(idx + 1))},
+			ejson.Field{Key: "payloadKind", Value: ejson.String(kind)},
+		), caller)
+		if callErr != nil {
+			t.Fatalf("fanoutBroadcast(%s) failed: %v", kind, callErr)
+		}
+		if okVal, _ := res.Lookup("ok"); okVal.Kind() != ejson.KindBool {
+			t.Fatalf("unexpected broadcast result: %+v", res)
+		}
+
+		eventFrame := readFrame()
+		typVal, _ := eventFrame.Lookup("t")
+		if typText, _ := typVal.Text(); typText != protocol.MessageEvent {
+			t.Fatalf("expected event frame, got %q", typText)
+		}
+		paramsVal, _ := eventFrame.Lookup("params")
+		bidVal, _ := paramsVal.Lookup("broadcastId")
+		if bid, ok := bidVal.Integer(); !ok || bid != int64(idx+1) {
+			t.Fatalf("broadcastId = %d (ok=%v), want %d", bid, ok, idx+1)
+		}
+		kindVal, _ := paramsVal.Lookup("kind")
+		if k, _ := kindVal.Text(); k != kind {
+			t.Fatalf("kind = %q, want %q", k, kind)
+		}
 	}
 }

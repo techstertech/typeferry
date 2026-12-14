@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module'
+import type * as WsTypes from 'ws'
 import type * as ZodTypes from 'zod'
 
 export {
@@ -26,4 +27,8 @@ const requireFromPackage = createRequire(
   new URL('../../typeferry-ts/package.json', import.meta.url),
 )
 
+const wsModule = requireFromPackage('ws') as typeof WsTypes
 export const { z } = requireFromPackage('zod') as typeof ZodTypes
+export const RawWebSocket: typeof WsTypes.WebSocket =
+  wsModule.WebSocket ?? (wsModule as unknown as typeof WsTypes.WebSocket)
+export type RawWebSocketInstance = WsTypes.WebSocket

@@ -3,6 +3,18 @@ import test from 'node:test'
 
 import { EJSON } from './deps.ts'
 import {
+  renderFanoutComparisonMarkdown,
+  renderFanoutMarkdownReport,
+} from './fanout-report.ts'
+import {
+  buildFanoutPayload,
+  buildFanoutScenarios,
+  FANOUT_BROADCAST_METHOD,
+  FANOUT_CHANNEL,
+  FANOUT_EVENT_NAME,
+  parseFanoutFilter,
+} from './fanout-scenarios.ts'
+import {
   analyzeCpuProfile,
   type V8CpuProfile,
   type V8ProfileNode,
@@ -390,4 +402,92 @@ test('parseGoPprofTop parses go tool pprof -top output and maps Go packages to s
   )
   assert.equal(emptySummary.activeUs, 0)
   assert.equal(emptySummary.topHotspots.length, 0)
+})
+
+test('fanout scenario builders, EJSON payloads, and markdown comparison report are valid', () => {
+  const full = buildFanoutScenarios('full')
+  const quick = buildFanoutScenarios('quick')
+  assert.equal(full.length, 6)
+  assert.equal(quick.length, 6)
+  assert.deepEqual(
+    full.map((s) => s.id),
+    [
+      'ws-fanout-50-small',
+      'ws-fanout-50-medium',
+      'ws-fanout-200-small',
+      'ws-fanout-200-medium',
+      'ws-fanout-500-small',
+      'ws-fanout-500-medium',
+    ],
+  )
+  assert.deepEqual(
+    parseFanoutFilter('ws-fanout-50-small, ws-fanout-200-medium'),
+    ['ws-fanout-50-small', 'ws-fanout-200-medium'],
+  )
+  assert.throws(() => parseFanoutFilter('ws-fanout-missing'), /Unknown fanout scenario/)
+
+  const small = buildFanoutPayload(42, 'small')
+  const medium = buildFanoutPayload(42, 'medium')
+  assert.ok(EJSON.equals(small, EJSON.parse(EJSON.stringify(small))))
+  assert.ok(EJSON.equals(medium, EJSON.parse(EJSON.stringify(medium))))
+  const mediumBytes = Buffer.byteLength(EJSON.stringify(medium), 'utf8')
+  assert.ok(mediumBytes > 1500 && mediumBytes < 5000, `Unexpected medium size: ${mediumBytes}`)
+  assert.equal(FANOUT_EVENT_NAME, 'bench.fanout')
+  assert.equal(FANOUT_BROADCAST_METHOD, 'bench.fanoutBroadcast')
+  assert.equal(FANOUT_CHANNEL, 'bench-room')
+
+  const baseEnv = makeSyntheticReport('2026-12-13', '1111aaaa', 1.0).environment
+  const baseProfile = makeSyntheticReport('2026-12-13', '1111aaaa', 1.0).scenarios[0]!.serverProfile
+  const baseRes = makeSyntheticReport('2026-12-13', '1111aaaa', 1.0).scenarios[0]!.serverResources
+  const cfg = full[0]!
+
+  const tsReport = {
+    schemaVersion: BENCHMARK_SCHEMA_VERSION,
+    kind: 'ws-fanout' as const,
+    target: 'ts' as const,
+    generatedAt: '2026-12-13T21:00:00.000Z',
+    date: '2026-12-13',
+    mode: 'quick' as const,
+    environment: { ...baseEnv, serverRuntime: 'Node.js v24.19.0 (typeferry-ts)' },
+    scenarios: [
+      {
+        ...cfg,
+        durationMs: 500,
+        broadcastsPerSec: 200,
+        deliveriesPerSec: 10_000,
+        missedDeliveries: 0,
+        errors: 0,
+        wireFrameBytes: 180,
+        wireThroughputMBs: 1.8,
+        firstLatency: computeLatencyStats([0.2, 0.3]),
+        lastLatency: computeLatencyStats([1.0, 1.5]),
+        serverResources: baseRes,
+        clientResources: baseRes,
+        serverProfile: baseProfile,
+      },
+    ],
+    notes: ['Fanout test note'],
+  }
+
+  const goReport = {
+    ...tsReport,
+    target: 'go' as const,
+    environment: { ...baseEnv, serverRuntime: 'go1.27.5 (typeferry-go)' },
+    scenarios: [
+      {
+        ...tsReport.scenarios[0]!,
+        broadcastsPerSec: 400,
+        deliveriesPerSec: 20_000,
+        lastLatency: computeLatencyStats([0.5, 0.75]),
+      },
+    ],
+  }
+
+  const singleMd = renderFanoutMarkdownReport(tsReport)
+  assert.ok(singleMd.includes('ws-fanout-50-small'))
+  assert.ok(singleMd.includes('10,000'))
+
+  const cmpMd = renderFanoutComparisonMarkdown(tsReport, goReport)
+  assert.ok(cmpMd.includes('ws-fanout-50-small'))
+  assert.ok(cmpMd.includes('+100.0%'))
 })

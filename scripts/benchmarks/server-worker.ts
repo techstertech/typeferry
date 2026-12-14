@@ -23,8 +23,15 @@ import {
   buildLargeEjsonPayload,
   type CrudUpdatePayload,
 } from './scenarios.ts'
+import {
+  buildFanoutPayload,
+  FANOUT_BROADCAST_METHOD,
+  FANOUT_CHANNEL,
+  FANOUT_EVENT_NAME,
+} from './fanout-scenarios.ts'
 import type {
   BenchmarkMode,
+  FanoutPayloadKind,
   MicroPhaseResult,
   ProfileSummary,
   ResourceDelta,
@@ -264,6 +271,21 @@ async function main(): Promise<void> {
     BENCHMARK_METHODS.VOID_BARRIER,
     () => ({ voidProcessedCount }),
   )
+
+  server.addEvent(FANOUT_EVENT_NAME)
+
+  server.addMethod<
+    { channel?: string; broadcastId: number; payloadKind: FanoutPayloadKind },
+    { ok: boolean; broadcastId: number }
+  >(FANOUT_BROADCAST_METHOD, (params) => {
+    const channelName = params?.channel ?? FANOUT_CHANNEL
+    const broadcastId = params?.broadcastId ?? 0
+    const payloadKind = params?.payloadKind ?? 'small'
+    const payload = buildFanoutPayload(broadcastId, payloadKind)
+
+    server.channel(channelName).emit(FANOUT_EVENT_NAME, payload)
+    return { ok: true, broadcastId }
+  })
 
   let inspectorSession: Session | undefined
   let scenarioStartSnapshot: CpuMemSnapshot | undefined

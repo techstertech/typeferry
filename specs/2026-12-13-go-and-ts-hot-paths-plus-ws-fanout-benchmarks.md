@@ -1,5 +1,5 @@
 ---
-status: approved
+status: implemented
 project: typeferry
 project-root: /Users/leonardo/Repositories/typeferry
 created: 2026-12-13
@@ -9,7 +9,9 @@ decision:
 supersedes:
 superseded-by:
 implementation:
-  commits: []
+  commits:
+    - 03bc799
+    - 3a6e07b
   pull-request:
 ---
 
@@ -75,8 +77,8 @@ Follow-on profiling from [2026-12-13-ts-hot-path-optimization-and-go-benchmark.m
 ## Execution checklist
 
 - [x] Wave A: Write Go fast-path/rate-limiter unit tests, implement `ejson` + `httptransport` + `events.go` optimizations, verify Go tests + conformance, run `just bench-go`, commit (`03bc799`).
-- [x] Wave B: Write TS method/emitter/void unit tests, implement `Method` + `EventEmitter2` + `ServerChannel` + `Client.void` changes, verify TS + conformance + release package, run `just bench-ts` + update comparison report, commit.
-- [ ] Wave C: Write fan-out unit + Go bench tests, implement `bench.fanout` server hooks + fan-out runner + `just` recipes, run full TS & Go fan-out suites, update docs & spec, commit.
+- [x] Wave B: Write TS method/emitter/void unit tests, implement `Method` + `EventEmitter2` + `ServerChannel` + `Client.void` changes, verify TS + conformance + release package, run `just bench-ts` + update comparison report, commit (`3a6e07b`).
+- [x] Wave C: Write fan-out unit + Go bench tests, implement `bench.fanout` server hooks + fan-out runner + `just` recipes, run full TS & Go fan-out suites, update docs & spec, commit.
 
 ## Verification results
 
@@ -103,6 +105,19 @@ Follow-on profiling from [2026-12-13-ts-hot-path-optimization-and-go-benchmark.m
   - `method.invokeDirect`: `1.97` -> `1.79 µs/op` (**-9.3%**).
   - `http-void-burst`: `5,246 calls/s` (`p50 1.77ms`, `0` errors) using direct `client.void(..., { http: true })`.
 
-### Wave C Verification
+### Wave C Verification (WebSocket Event/Channel Fan-Out Suite)
 
-Pending execution.
+- `just test-benchmarks`: Passed (`tsc -p scripts/benchmarks/tsconfig.json --noEmit` + 9/9 unit tests including fan-out scenario matrix, EJSON payload round-trip, and comparison report generation).
+- `cd typeferry-go && env -u GOROOT MISE_GO_SET_GOROOT=false go test -race -count=1 ./cmd/typeferry-bench-server`: Passed (1.620s, verifying `TestFanoutEventBroadcastSubscription` across both `small` and `medium` payloads).
+- `cd typeferry-ts && mise exec -- node ../scripts/verify-release-package.mjs`: Passed (`925` allowed package files).
+- `just bench-fanout-ts --name 2026-12-13-ws-fanout-ts`: Passed across all 6 scenarios (`50`/`200`/`500` subscribers × `small`/`medium`), `0` missed deliveries, `0` errors:
+  - `ws-fanout-50-small`: **98,949 deliv/s** (`last p50 = 0.50ms`, `p99 = 0.70ms`)
+  - `ws-fanout-200-small`: **170,406 deliv/s** (`last p50 = 1.20ms`, `p99 = 1.54ms`)
+  - `ws-fanout-500-small`: **196,963 deliv/s** (`last p50 = 2.46ms`, `p99 = 3.23ms`)
+  - `ws-fanout-500-medium`: **118,148 deliv/s** (**209.80 MB/s**, `last p50 = 4.22ms`, `p99 = 5.14ms`)
+- `just bench-fanout-go --name 2026-12-13-ws-fanout-go`: Passed across all 6 scenarios, `0` missed deliveries, `0` errors:
+  - `ws-fanout-50-small`: **86,820 deliv/s** (`last p50 = 0.56ms`, `p99 = 0.88ms`)
+  - `ws-fanout-200-small`: **121,652 deliv/s** (`last p50 = 1.60ms`, `p99 = 2.34ms`)
+  - `ws-fanout-500-small`: **133,983 deliv/s** (`last p50 = 3.80ms`, `p99 = 4.51ms`)
+  - `ws-fanout-500-medium`: **85,662 deliv/s** (**152.11 MB/s**, `last p50 = 6.07ms`, `p99 = 6.41ms`)
+- Generated side-by-side comparison report: [2026-12-13-ws-fanout-ts-vs-go.md](../docs/benchmarks/2026-12-13-ws-fanout-ts-vs-go.md).
