@@ -334,13 +334,48 @@ func TestWSWriteLoopErrorDoesNotDeadlockClose(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	socket := newConnectionSocket(ctx, conn, cancel)
-	socket.outbound <- `{"t":"ping"}`
+	socket.outbound <- []byte(`{"t":"ping"}`)
 
 	select {
 	case <-socket.writerDone:
 	case <-time.After(time.Second):
 		t.Fatal("writeLoop deadlocked on Close() after write error")
 	}
+	_ = socket.Close()
+}
+
+func TestWSSlowPeerWriteWatchdogClosesStalledSocket(t *testing.T) {
+	handler := New(runtime.NewServer(), Options{})
+	host := httptest.NewServer(handler)
+	defer host.Close()
+	defer handler.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(host.URL, "http") + "/typeferry-ws"
+	conn, _, err := websocket.Dial(context.Background(), wsURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	socket := newConnectionSocket(ctx, conn, cancel)
+	handler.mu.Lock()
+	handler.sockets[socket] = struct{}{}
+	handler.mu.Unlock()
+
+	now := time.Now()
+	socket.writingSince.Store(now.Add(-(socketWriteTimeout + time.Second)).UnixNano())
+	handler.sweepStalledWrites(now)
+
+	select {
+	case <-socket.writerDone:
+	case <-time.After(time.Second):
+		t.Fatal("watchdog sweep did not close stalled socket")
+	}
+
+	handler.mu.Lock()
+	delete(handler.sockets, socket)
+	handler.mu.Unlock()
 	_ = socket.Close()
 }
 

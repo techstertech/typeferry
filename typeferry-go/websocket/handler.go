@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -17,12 +18,13 @@ import (
 )
 
 const (
-	PingInterval       = 25 * time.Second
-	defaultWSRateMax   = 120
-	defaultWSRateWin   = time.Minute
-	maxConcurrentRPCs  = 64
-	outboundQueueSize  = 256
-	socketWriteTimeout = 5 * time.Second
+	PingInterval         = 25 * time.Second
+	defaultWSRateMax     = 120
+	defaultWSRateWin     = time.Minute
+	maxConcurrentRPCs    = 64
+	outboundQueueSize    = 256
+	socketWriteTimeout   = 5 * time.Second
+	watchdogTickInterval = 500 * time.Millisecond
 )
 
 type Options struct {
@@ -40,15 +42,17 @@ type Options struct {
 }
 
 type Handler struct {
-	server    *runtime.Server
-	options   Options
-	origins   map[string]struct{}
-	mu        sync.Mutex
-	sockets   map[*connectionSocket]struct{}
-	closed    bool
-	active    sync.WaitGroup
-	closeOnce sync.Once
-	closeErr  error
+	server       *runtime.Server
+	options      Options
+	origins      map[string]struct{}
+	mu           sync.Mutex
+	sockets      map[*connectionSocket]struct{}
+	watchdogStop chan struct{}
+	watchdogDone chan struct{}
+	closed       bool
+	active       sync.WaitGroup
+	closeOnce    sync.Once
+	closeErr     error
 }
 
 func New(server *runtime.Server, options Options) *Handler {
@@ -63,6 +67,66 @@ func New(server *runtime.Server, options Options) *Handler {
 		origins[origin] = struct{}{}
 	}
 	return &Handler{server: server, options: options, origins: origins, sockets: make(map[*connectionSocket]struct{})}
+}
+
+func (handler *Handler) registerSocketLocked(socket *connectionSocket) {
+	handler.sockets[socket] = struct{}{}
+	if handler.watchdogStop == nil {
+		stop := make(chan struct{})
+		done := make(chan struct{})
+		handler.watchdogStop = stop
+		handler.watchdogDone = done
+		go handler.runWriteWatchdog(stop, done)
+	}
+}
+
+func (handler *Handler) unregisterSocket(socket *connectionSocket) {
+	handler.mu.Lock()
+	delete(handler.sockets, socket)
+	var done chan struct{}
+	if len(handler.sockets) == 0 && handler.watchdogStop != nil {
+		close(handler.watchdogStop)
+		handler.watchdogStop = nil
+		done = handler.watchdogDone
+		handler.watchdogDone = nil
+	}
+	handler.mu.Unlock()
+	if done != nil {
+		<-done
+	}
+}
+
+func (handler *Handler) runWriteWatchdog(stop <-chan struct{}, done chan<- struct{}) {
+	defer close(done)
+	ticker := time.NewTicker(watchdogTickInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case now := <-ticker.C:
+			handler.sweepStalledWrites(now)
+		}
+	}
+}
+
+func (handler *Handler) sweepStalledWrites(now time.Time) {
+	deadline := int64(socketWriteTimeout)
+	nowNano := now.UnixNano()
+
+	handler.mu.Lock()
+	var stalled []*connectionSocket
+	for socket := range handler.sockets {
+		since := socket.writingSince.Load()
+		if since != 0 && nowNano-since >= deadline {
+			stalled = append(stalled, socket)
+		}
+	}
+	handler.mu.Unlock()
+
+	for _, socket := range stalled {
+		socket.closeNoWait()
+	}
 }
 
 func (handler *Handler) ServeHTTP(response http.ResponseWriter, request *http.Request) {
@@ -118,19 +182,19 @@ func (handler *Handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 	connection.SetReadLimit(limit)
 	ctx, cancel := context.WithCancel(request.Context())
 	socket := newConnectionSocket(ctx, connection, cancel)
+	stopCtxClose := context.AfterFunc(ctx, socket.closeNoWait)
+
 	handler.mu.Lock()
 	if handler.closed {
 		handler.mu.Unlock()
+		stopCtxClose()
 		_ = socket.Close()
 		return
 	}
-	handler.sockets[socket] = struct{}{}
+	handler.registerSocketLocked(socket)
 	handler.mu.Unlock()
-	defer func() {
-		handler.mu.Lock()
-		delete(handler.sockets, socket)
-		handler.mu.Unlock()
-	}()
+	defer handler.unregisterSocket(socket)
+
 	query := make(map[string]string)
 	for name, values := range request.URL.Query() {
 		if len(values) > 0 {
@@ -165,78 +229,117 @@ func (handler *Handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 	}
 	dispatcher.SetHandshake(Handshake{Path: request.URL.Path, Headers: headers, Query: query})
 	dispatcher.Client().SetRequestMetadata(headers, request.RemoteAddr, request.UserAgent())
-	frames := make(chan string, 1)
+
+	// Pool bounded workers per connection to avoid spawning a goroutine per RPC/void frame.
+	rpcSlots := make(chan struct{}, maxConcurrentRPCs)
+	workerCh := make(chan func(), maxConcurrentRPCs)
+	workerStop := make(chan struct{})
+	var idleWorkers atomic.Int32
+	var workers sync.WaitGroup
+	spawnedWorkers := 0
+
+	runPooled := func(fn func()) {
+		defer func() { <-rpcSlots }()
+		fn()
+	}
+
+	dispatchWork := func(work func(), reject func()) {
+		select {
+		case rpcSlots <- struct{}{}:
+		default:
+			if reject != nil {
+				reject()
+			}
+			return
+		}
+		if ctx.Err() != nil {
+			<-rpcSlots
+			return
+		}
+		if idleWorkers.Load() > 0 || spawnedWorkers >= maxConcurrentRPCs {
+			select {
+			case workerCh <- work:
+				return
+			case <-workerStop:
+				<-rpcSlots
+				return
+			}
+		}
+		spawnedWorkers++
+		workers.Add(1)
+		go func(initial func()) {
+			defer workers.Done()
+			runPooled(initial)
+			for {
+				idleWorkers.Add(1)
+				select {
+				case next := <-workerCh:
+					idleWorkers.Add(-1)
+					runPooled(next)
+				case <-workerStop:
+					idleWorkers.Add(-1)
+					return
+				}
+			}
+		}(work)
+	}
+
+	openReady := make(chan struct{})
+	var opened atomic.Bool
 	readDone := make(chan struct{})
 	go func() {
 		defer close(readDone)
 		defer socket.Close()
 		for {
-			kind, data, err := connection.Read(ctx)
-			if err != nil {
+			kind, data, readErr := connection.Read(context.Background())
+			if readErr != nil {
 				return
 			}
-			if kind == websocket.MessageText {
+			if kind != websocket.MessageText {
+				continue
+			}
+			if !opened.Load() {
 				select {
-				case frames <- string(data):
+				case <-openReady:
 				case <-ctx.Done():
 					return
 				}
 			}
+			if ctx.Err() != nil {
+				return
+			}
+			if work, reject := dispatcher.prepareCall(ctx, string(data)); work != nil {
+				dispatchWork(work, reject)
+			}
 		}
 	}()
-	var calls sync.WaitGroup
-	rpcSlots := make(chan struct{}, maxConcurrentRPCs)
+
 	var pingDone chan struct{}
 	defer func() {
 		_ = socket.Close()
-		calls.Wait()
 		<-readDone
+		close(workerStop)
+		workers.Wait()
 		if pingDone != nil {
 			<-pingDone
 		}
+		stopCtxClose()
 		dispatcher.Close()
 	}()
+
 	if err := dispatcher.Open(ctx); err != nil || ctx.Err() != nil {
 		return
 	}
+	opened.Store(true)
+	close(openReady)
+
 	pingDone = make(chan struct{})
 	go func() {
 		defer close(pingDone)
 		handler.pingLoop(ctx, dispatcher)
 	}()
-	for {
-		select {
-		case text := <-frames:
-			if ctx.Err() != nil {
-				return
-			}
-			if work, reject := dispatcher.prepareCall(ctx, text); work != nil {
-				select {
-				case rpcSlots <- struct{}{}:
-					if ctx.Err() != nil {
-						<-rpcSlots
-						return
-					}
-					calls.Add(1)
-					go func() {
-						defer func() {
-							<-rpcSlots
-							calls.Done()
-						}()
-						work()
-					}()
-				case <-ctx.Done():
-					return
-				default:
-					if reject != nil {
-						reject()
-					}
-				}
-			}
-		case <-ctx.Done():
-			return
-		}
-	}
+
+	<-readDone
 }
 
 func isProductionEnv() bool {
@@ -280,10 +383,19 @@ func (handler *Handler) Close() error {
 		for socket := range handler.sockets {
 			sockets = append(sockets, socket)
 		}
+		if handler.watchdogStop != nil {
+			close(handler.watchdogStop)
+			handler.watchdogStop = nil
+		}
+		watchdogDone := handler.watchdogDone
+		handler.watchdogDone = nil
 		handler.mu.Unlock()
 
 		for _, socket := range sockets {
 			handler.closeErr = errors.Join(handler.closeErr, socket.Close())
+		}
+		if watchdogDone != nil {
+			<-watchdogDone
 		}
 		// Add happens under the same admission lock before upgrade; an upgrade
 		// already in progress also observes closed and retires before this join.
@@ -293,28 +405,29 @@ func (handler *Handler) Close() error {
 }
 
 type connectionSocket struct {
-	connection *websocket.Conn
-	outbound   chan string
-	closed     chan struct{}
-	writerDone chan struct{}
-	once       sync.Once
-	cancel     context.CancelFunc
-	closeErr   error
+	connection   *websocket.Conn
+	outbound     chan []byte
+	closed       chan struct{}
+	writerDone   chan struct{}
+	once         sync.Once
+	cancel       context.CancelFunc
+	closeErr     error
+	writingSince atomic.Int64
 }
 
 func newConnectionSocket(ctx context.Context, connection *websocket.Conn, cancel context.CancelFunc) *connectionSocket {
 	socket := &connectionSocket{
 		connection: connection,
-		outbound:   make(chan string, outboundQueueSize),
+		outbound:   make(chan []byte, outboundQueueSize),
 		closed:     make(chan struct{}),
 		writerDone: make(chan struct{}),
 		cancel:     cancel,
 	}
-	go socket.writeLoop(ctx)
+	go socket.writeLoop()
 	return socket
 }
 
-func (socket *connectionSocket) writeLoop(ctx context.Context) {
+func (socket *connectionSocket) writeLoop() {
 	defer close(socket.writerDone)
 	for {
 		select {
@@ -325,10 +438,10 @@ func (socket *connectionSocket) writeLoop(ctx context.Context) {
 		select {
 		case <-socket.closed:
 			return
-		case message := <-socket.outbound:
-			writeCtx, cancel := context.WithTimeout(ctx, socketWriteTimeout)
-			err := socket.connection.Write(writeCtx, websocket.MessageText, []byte(message))
-			cancel()
+		case payload := <-socket.outbound:
+			socket.writingSince.Store(time.Now().UnixNano())
+			err := socket.connection.Write(context.Background(), websocket.MessageText, payload)
+			socket.writingSince.Store(0)
 			if err != nil {
 				socket.closeNoWait()
 				return
@@ -338,6 +451,10 @@ func (socket *connectionSocket) writeLoop(ctx context.Context) {
 }
 
 func (socket *connectionSocket) SendText(ctx context.Context, message string) error {
+	return socket.SendTextBytes(ctx, []byte(message))
+}
+
+func (socket *connectionSocket) SendTextBytes(ctx context.Context, payload []byte) error {
 	select {
 	case <-socket.closed:
 		return net.ErrClosed
@@ -350,7 +467,7 @@ func (socket *connectionSocket) SendText(ctx context.Context, message string) er
 		return net.ErrClosed
 	case <-ctx.Done():
 		return ctx.Err()
-	case socket.outbound <- message:
+	case socket.outbound <- payload:
 		return nil
 	default:
 		socket.closeNoWait()

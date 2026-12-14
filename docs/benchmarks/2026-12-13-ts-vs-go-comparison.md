@@ -1,42 +1,48 @@
-# TypeFerry Benchmark Comparison: TypeScript v2 vs Go Optimized (2026-12-13)
+# TypeFerry Benchmark Comparison: TypeScript v2 vs Go Optimized v2 (2026-12-13)
 
 - Baseline: `2026-12-13` TS Optimized v2 ([`2026-12-13-ts-optimized-v2.json`](2026-12-13-ts-optimized-v2.json), commit `03bc799`, mode=`full`)
-- Candidate: `2026-12-13` Go Optimized ([`2026-12-13-go-optimized.json`](2026-12-13-go-optimized.json), commit `03bc799`, mode=`full`)
+- Candidate: `2026-12-13` Go Optimized v2 ([`2026-12-13-go-optimized-v2.json`](2026-12-13-go-optimized-v2.json), commit `a84a825`, mode=`full`)
 
-## Scenario Deltas (TS Optimized v2 Base vs Go Optimized Cand)
+## Scenario Deltas (TS Optimized v2 Base vs Go Optimized v2 Cand)
 
-| Scenario | TS v2 (calls/s) | Go Opt (calls/s) | Throughput Δ | p50 Δ | p95 Δ | p99 Δ | Top Server Phase Shifts |
+| Scenario | TS v2 (calls/s) | Go v2 (calls/s) | Throughput Δ | p50 Δ | p95 Δ | p99 Δ | Top Server Phase Shifts |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| `ws-echo-seq` | 20,211 | 19,798 | -2.0% | -0.1% | +8.2% | +10.4% | node-runtime-other +38.9pp, transport-ws -15.6pp, ejson-encode -11.5pp |
-| `http-echo-seq` | 445 | 464 | +4.2% | -4.6% | -5.8% | -8.7% | node-runtime-other +45.5pp, transport-http -36.4pp, ejson-encode -3.8pp |
-| `ws-crud-auth-seq` | 17,002 | 15,745 | -7.4% | +5.0% | +10.8% | +48.3% | node-runtime-other +39.3pp, ejson-encode -13.5pp, transport-ws -11.9pp |
-| `http-crud-auth-seq` | 452 | 475 | +5.1% | -7.6% | -10.6% | -5.5% | node-runtime-other +40.3pp, transport-http -28.5pp, auth-and-context -8.6pp |
-| `ws-large-ejson-seq` | 1,982 | 2,099 | +5.9% | -15.1% | +25.8% | +30.4% | node-runtime-other +67.7pp, transport-ws -38.3pp, ejson-decode -30.6pp |
-| `http-large-ejson-seq` | 289 | 288 | -0.5% | -1.0% | +4.7% | -3.7% | node-runtime-other +49.9pp, transport-http -30.8pp, ejson-encode -27.4pp |
-| `ws-cache-hit-seq` | 23,023 | 21,551 | -6.4% | +1.3% | +12.9% | +8.0% | node-runtime-other +38.9pp, ejson-encode -19.7pp, middleware-and-dispatch -9.3pp |
-| `ws-cache-miss-seq` | 24,664 | 13,917 | -43.6% | +72.5% | +76.2% | +69.7% | node-runtime-other +35.4pp, ejson-encode -11.7pp, middleware-and-dispatch -10.7pp |
-| `ws-void-burst` | 197,145 | 124,472 | -36.9% | +67.8% | +51.7% | +111.0% | node-runtime-other +37.8pp, ejson-decode -22.8pp, transport-ws -15.5pp |
-| `http-void-burst` | 5,246 | 5,129 | -2.2% | +1.6% | -2.1% | -0.4% | node-runtime-other +56.6pp, transport-http -32.8pp, middleware-and-dispatch -10.4pp |
-| `ws-crud-concurrent` | 87,650 | 56,519 | -35.5% | +35.6% | +109.8% | +153.0% | node-runtime-other +37.7pp, ejson-encode -11.6pp, middleware-and-dispatch -9.8pp |
-| `http-crud-concurrent` | 8,674 | 8,875 | +2.3% | -20.9% | -1.2% | -16.7% | transport-http -22.3pp, gc +20.0pp, node-runtime-other +15.5pp |
+| `ws-echo-seq` | 20,211 | 18,543 | -8.3% | +3.0% | +19.9% | +7.4% | node-runtime-other +38.9pp, transport-ws -15.6pp, ejson-encode -11.5pp |
+| `http-echo-seq` | 445 | **521** | **+17.2%** | -14.2% | -19.0% | -29.0% | node-runtime-other +39.6pp, transport-http -36.4pp, gc +4.0pp |
+| `ws-crud-auth-seq` | 17,002 | **20,814** | **+22.4%** | -20.4% | -15.7% | +19.7% | node-runtime-other +31.7pp, ejson-encode -13.5pp, gc +12.9pp |
+| `http-crud-auth-seq` | 452 | **504** | **+11.6%** | -10.1% | -15.0% | -19.9% | node-runtime-other +47.0pp, transport-http -28.5pp, auth-and-context -8.6pp |
+| `ws-large-ejson-seq` | 1,982 | **2,185** | **+10.3%** | -18.0% | +20.5% | +27.4% | node-runtime-other +76.6pp, transport-ws -38.3pp, ejson-decode -30.6pp |
+| `http-large-ejson-seq` | 289 | 286 | -1.1% | -0.4% | +4.9% | +2.0% | node-runtime-other +55.5pp, transport-http -32.3pp, ejson-encode -21.8pp |
+| `ws-cache-hit-seq` | 23,023 | 22,981 | -0.2% | -5.3% | +10.2% | +4.8% | node-runtime-other +38.9pp, ejson-encode -19.7pp, middleware-and-dispatch -9.3pp |
+| `ws-cache-miss-seq` | 24,664 | 23,441 | -5.0% | +0.1% | +20.2% | +17.8% | node-runtime-other +43.8pp, ejson-encode -11.7pp, middleware-and-dispatch -10.7pp |
+| `ws-void-burst` | 197,145 | 138,309 | -29.8% | +52.7% | +30.4% | +60.0% | node-runtime-other +45.5pp, ejson-decode -22.8pp, transport-ws -15.5pp |
+| `http-void-burst` | 5,246 | 5,097 | -2.8% | +2.2% | -0.6% | +10.3% | node-runtime-other +56.6pp, transport-http -32.8pp, middleware-and-dispatch -10.4pp |
+| `ws-crud-concurrent` | 87,650 | 68,685 | -21.6% | +11.8% | +74.4% | +122.9% | node-runtime-other +40.2pp, ejson-encode -11.6pp, middleware-and-dispatch -9.8pp |
+| `http-crud-concurrent` | 8,674 | 8,412 | -3.0% | -15.4% | +4.2% | -7.7% | node-runtime-other +45.5pp, transport-http -22.3pp, auth-and-context -6.6pp |
 
-## Micro-Phase Deltas (TS Optimized v2 Base vs Go Optimized Cand)
+## Micro-Phase Deltas (TS Optimized v2 Base vs Go Optimized v2 Cand)
 
-| Micro-Phase | TS v2 (µs/op) | Go Opt (µs/op) | Cost Δ |
+| Micro-Phase | TS v2 (µs/op) | Go v2 (µs/op) | Cost Δ |
 | --- | ---: | ---: | ---: |
-| `ejson.encode.small` | 0.21 | 0.13 | -39.6% |
-| `ejson.decode.small` | 0.22 | 0.28 | +29.3% |
-| `ejson.encode.crud` | 0.40 | 0.22 | -44.9% |
-| `ejson.decode.crud` | 0.38 | 0.77 | +103.4% |
-| `ejson.encode.large` | 67.35 | 33.72 | -49.9% |
-| `ejson.decode.large` | 83.90 | 99.25 | +18.3% |
-| `auth.verifyAccessToken` | 3.68 | 1.16 | -68.5% |
-| `schema.zodSafeParse` | 0.33 | 0.21 | -36.1% |
-| `method.middlewareChain` | 0.52 | 0.71 | +36.4% |
-| `method.invokeDirect` | 1.79 | 1.89 | +5.5% |
+| `ejson.encode.small` | 0.21 | 0.27 | +30.8% |
+| `ejson.decode.small` | 0.22 | 0.28 | +29.7% |
+| `ejson.encode.crud` | 0.40 | 0.22 | -45.6% |
+| `ejson.decode.crud` | 0.38 | 0.80 | +110.8% |
+| `ejson.encode.large` | 67.35 | 34.88 | -48.2% |
+| `ejson.decode.large` | 83.90 | 98.21 | +17.1% |
+| `auth.verifyAccessToken` | 3.68 | 1.12 | -69.5% |
+| `schema.zodSafeParse` | 0.33 | 0.20 | -40.8% |
+| `method.middlewareChain` | 0.52 | 0.73 | +39.9% |
+| `method.invokeDirect` | 1.79 | 1.65 | -7.9% |
 
 ## Optimization Progression Summary
 
-- **Go Wave A (`go-server-baseline` -> `go-optimized`)**: `ejson.encode.large` dropped `-87.5%` (`268.99 -> 33.72 µs/op`), `ejson.decode.large` dropped `-53.6%` (`214.09 -> 99.25 µs/op`), `ws-large-ejson-seq` surged `+133.2%` (`900 -> 2,099 calls/s`), `ws-crud-concurrent` rose `+84.8%` (`30,591 -> 56,519 calls/s`), `ws-void-burst` rose `+38.0%`, and `http-void-burst` rose `+17.3%`.
-- **TS Wave B (`ts-optimized` -> `ts-optimized-v2`)**: Fixing `storeMemoizedEntry` to break on expired head entries plus pre-wrapped middleware and conditional `METHOD_EXECUTION` telemetry raised `ws-cache-miss-seq` by `+18.7%` (`20,782 -> 24,664 calls/s`, `-12.8% p50`, `method-cache` down `19.8pp`) and cut `method.invokeDirect` micro-phase cost by `-9.3%` (`1.97 -> 1.79 µs/op`).
-- **Takeaway**: Both single-node runtimes now achieve near-parity on HTTP (`~445–475 calls/s` seq, `~8.7–8.9k calls/s` concurrent, bound by Node `undici` client overhead) and sequential WS (`~16–20k calls/s`). Go leads EJSON encode (`33.7` vs `67.4 µs/op`), JWT verification (`1.16` vs `3.68 µs/op`), and large sequential WS (`2,099` vs `1,982 calls/s`), while V8/TypeScript leads concurrent WS RPC (`87,650` vs `56,519 calls/s`) and burst void throughput (`197,145` vs `124,472 calls/s`).
+- **Go Wave A (`go-server-baseline` -> `go-optimized`)**: `ejson.encode.large` dropped `-87.5%`, `ws-large-ejson-seq` surged `+133.2%`, and `ws-crud-concurrent` rose `+84.8%` (`30,591 -> 56,519 calls/s`).
+- **Go WS/Runtime Wave (`go-optimized` -> `go-optimized-v2`)**: Replacing per-RPC goroutine spawns + `frames` channel hop + `O(N)` cache scans + per-call `crypto/rand.Read` syscalls + per-frame `context.WithTimeout` lifted:
+  - `ws-cache-miss-seq`: `+68.4%` (`13,917 -> 23,441 calls/s`, `-42.0% p50`)
+  - `ws-crud-auth-seq`: `+32.2%` (`15,745 -> 20,814 calls/s`, now **+22.4% faster** than TS)
+  - `ws-crud-concurrent`: `+21.5%` (`56,519 -> 68,685 calls/s`, **2.25x** initial Go baseline)
+  - `ws-void-burst`: `+11.1%` (`124,472 -> 138,309 calls/s`, `-24.2% p99`)
+  - `http-echo-seq`: `+12.4%` (`464 -> 521 calls/s`) and `method.invokeDirect`: `-12.7%` (`1.89 -> 1.65 µs/op`)
+  - Server CPU on `ws-fanout-50-*` dropped `42–46%` ([`2026-12-13-ws-fanout-go-v2.md`](2026-12-13-ws-fanout-go-v2.md)).
+- **Takeaway**: Go now leads authenticated WS CRUD (`20,814` vs `17,002 calls/s`), sequential HTTP (`504–521` vs `445–452 calls/s`), large WS payloads (`2,185` vs `1,982 calls/s`), JWT verify (`1.12` vs `3.68 µs/op`), and direct invocation (`1.65` vs `1.79 µs/op`), while single-threaded V8/`ws` (`typeferry-ts`) keeps an edge on extreme micro-frame WS burst/fan-out (`197k` vs `138k calls/s` void burst; `197k` vs `128k deliv/s` 500-client small fan-out) where kernel `writev` / `coder/websocket` per-socket `bufio.Flush` syscalls dominate.

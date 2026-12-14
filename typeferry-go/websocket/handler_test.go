@@ -2,8 +2,10 @@ package websocket
 
 import (
 	"context"
+	"fmt"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -144,5 +146,71 @@ func TestRPCConnectionRateLimit(t *testing.T) {
 	dispatcher.Receive(context.Background(), `{"t":"rpc:void","method":"echo","params":3}`)
 	if !socket.empty() {
 		t.Fatal("void rate-limit response was not silent")
+	}
+}
+
+func TestWSWorkerPoolReusesWorkersAndPreservesConcurrencyAndVoidBurst(t *testing.T) {
+	server := runtime.NewServer()
+	var processed atomic.Int64
+	if err := server.AddMethod("inc", func(context.Context, *runtime.Client, ejson.Value) (ejson.Value, error) {
+		processed.Add(1)
+		return ejson.Null(), nil
+	}, runtime.MethodOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.AddMethod("waitCount", func(_ context.Context, _ *runtime.Client, want ejson.Value) (ejson.Value, error) {
+		target, _ := want.Integer()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			if processed.Load() >= target {
+				return ejson.Int(processed.Load()), nil
+			}
+			time.Sleep(time.Millisecond)
+		}
+		return ejson.Int(processed.Load()), nil
+	}, runtime.MethodOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	handler := New(server, Options{DisableRateLimit: true, AllowOriginless: true})
+	host := httptest.NewServer(handler)
+	defer host.Close()
+	defer func() {
+		if err := handler.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}()
+
+	wsURL := "ws" + strings.TrimPrefix(host.URL, "http") + "/typeferry-ws"
+	conn, _, err := websocket.Dial(context.Background(), wsURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	if _, _, err := conn.Read(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	const burst = 500
+	for i := range burst {
+		msg := fmt.Sprintf(`{"t":"rpc:void","method":"inc","params":%d}`, i)
+		if err := conn.Write(context.Background(), websocket.MessageText, []byte(msg)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	barrier := fmt.Sprintf(`{"t":"rpc","id":"barrier","method":"waitCount","params":%d}`, burst)
+	if err := conn.Write(context.Background(), websocket.MessageText, []byte(barrier)); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_, frame, err := conn.Read(ctx)
+	if err != nil {
+		t.Fatalf("barrier read failed: %v", err)
+	}
+	if !strings.Contains(string(frame), fmt.Sprintf(`"result":%d`, burst)) {
+		t.Fatalf("unexpected barrier result %s (processed=%d)", frame, processed.Load())
 	}
 }

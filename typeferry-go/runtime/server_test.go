@@ -3,7 +3,10 @@ package runtime
 import (
 	"context"
 	"errors"
+	"fmt"
+	"regexp"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -256,5 +259,105 @@ func TestAuthenticationPanicReturnsAnInternalFailure(t *testing.T) {
 	}
 	if client.Authenticated() || client.Context().Kind() != ejson.KindNull {
 		t.Fatal("authentication panic retained authority")
+	}
+}
+
+func TestCacheMissEvictionIsOrder1(t *testing.T) {
+	server := NewServer()
+	var calls atomic.Int64
+	if err := server.AddMethod("cached", func(_ context.Context, _ *Client, params ejson.Value) (ejson.Value, error) {
+		n := calls.Add(1)
+		_ = params
+		return ejson.Int(n), nil
+	}, MethodOptions{Cache: true, MaxAge: time.Minute}); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := context.Background()
+	start := time.Now()
+	for i := range 2000 {
+		if _, err := server.Call(ctx, "cached", ejson.Int(int64(i)), nil); err != nil {
+			t.Fatalf("call %d failed: %v", i, err)
+		}
+	}
+	if elapsed := time.Since(start); elapsed > 100*time.Millisecond {
+		t.Fatalf("2,000 cache misses took %s, expected O(1) (<100ms)", elapsed)
+	}
+	if got := calls.Load(); got != 2000 {
+		t.Fatalf("expected 2000 misses, got %d", got)
+	}
+
+	// Key 1999 must still be cached, while key 0 must have been evicted (cap 1000).
+	if _, err := server.Call(ctx, "cached", ejson.Int(1999), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := calls.Load(); got != 2000 {
+		t.Fatalf("expected key 1999 cache hit, got calls=%d", got)
+	}
+	if _, err := server.Call(ctx, "cached", ejson.Int(0), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := calls.Load(); got != 2001 {
+		t.Fatalf("expected evicted key 0 to miss, got calls=%d", got)
+	}
+
+	// Expired head entries are evicted before newer live entries.
+	shortServer := NewServer()
+	var shortCalls atomic.Int64
+	if err := shortServer.AddMethod("short", func(_ context.Context, _ *Client, _ ejson.Value) (ejson.Value, error) {
+		return ejson.Int(shortCalls.Add(1)), nil
+	}, MethodOptions{Cache: true, MaxAge: 15 * time.Millisecond}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 50 {
+		if _, err := shortServer.Call(ctx, "short", ejson.Int(int64(i)), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(25 * time.Millisecond)
+	for i := 50; i < 1050; i++ {
+		if _, err := shortServer.Call(ctx, "short", ejson.Int(int64(i)), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := shortServer.Call(ctx, "short", ejson.Int(1049), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := shortCalls.Load(); got != 1050 {
+		t.Fatalf("expected key 1049 to remain cached after expired heads evicted, got calls=%d", got)
+	}
+}
+
+func TestNewIDFormatAndUniqueness(t *testing.T) {
+	uuidPattern := regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+	const perWorker = 500
+	const workers = 4
+
+	results := make([][]string, workers)
+	var wg sync.WaitGroup
+	for w := range workers {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			list := make([]string, perWorker)
+			for i := range perWorker {
+				list[i] = newID()
+			}
+			results[idx] = list
+		}(w)
+	}
+	wg.Wait()
+
+	seen := make(map[string]struct{}, perWorker*workers)
+	for w, list := range results {
+		for i, id := range list {
+			if !uuidPattern.MatchString(id) {
+				t.Fatalf("worker %d item %d invalid UUID v4 %q", w, i, id)
+			}
+			if _, dup := seen[id]; dup {
+				t.Fatalf("duplicate UUID generated: %s", fmt.Sprintf("%s", id))
+			}
+			seen[id] = struct{}{}
+		}
 	}
 }

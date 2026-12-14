@@ -5,11 +5,11 @@ package runtime
 import (
 	"context"
 	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/leonardoventurini/typeferry/typeferry-go/ejson"
@@ -60,6 +60,10 @@ type Header struct {
 	Value string
 }
 
+type socketBox struct {
+	s Socket
+}
+
 // Client carries the connection context and response metadata for one call.
 // A transport may update its auth state, while handlers may append headers.
 type Client struct {
@@ -72,7 +76,7 @@ type Client struct {
 	headers       map[string]string
 	remoteAddress string
 	userAgent     string
-	socket        Socket
+	socket        atomic.Pointer[socketBox]
 	meta          ejson.Value
 }
 
@@ -177,15 +181,19 @@ func (client *Client) UserAgent() string {
 }
 
 func (client *Client) SetSocket(socket Socket) {
-	client.mu.Lock()
-	defer client.mu.Unlock()
-	client.socket = socket
+	if socket == nil {
+		client.socket.Store(nil)
+		return
+	}
+	client.socket.Store(&socketBox{s: socket})
 }
 
 func (client *Client) Socket() Socket {
-	client.mu.RLock()
-	defer client.mu.RUnlock()
-	return client.socket
+	box := client.socket.Load()
+	if box == nil {
+		return nil
+	}
+	return box.s
 }
 
 func (client *Client) SetMeta(value ejson.Value) {
@@ -215,11 +223,15 @@ type MethodOptions struct {
 }
 
 type cacheEntry struct {
+	key       string
 	value     ejson.Value
 	err       error
 	created   time.Time
 	ready     chan struct{}
 	discarded bool
+	prev      *cacheEntry
+	next      *cacheEntry
+	inList    bool
 }
 
 type method struct {
@@ -228,6 +240,39 @@ type method struct {
 	options MethodOptions
 	mu      sync.Mutex
 	cache   map[string]*cacheEntry
+	head    *cacheEntry
+	tail    *cacheEntry
+}
+
+func (entry *method) pushTailLocked(item *cacheEntry) {
+	item.prev = entry.tail
+	item.next = nil
+	if entry.tail != nil {
+		entry.tail.next = item
+	} else {
+		entry.head = item
+	}
+	entry.tail = item
+	item.inList = true
+}
+
+func (entry *method) unlinkLocked(item *cacheEntry) {
+	if !item.inList {
+		return
+	}
+	if item.prev != nil {
+		item.prev.next = item.next
+	} else {
+		entry.head = item.next
+	}
+	if item.next != nil {
+		item.next.prev = item.prev
+	} else {
+		entry.tail = item.prev
+	}
+	item.prev = nil
+	item.next = nil
+	item.inList = false
 }
 
 type Execution struct {
@@ -427,7 +472,10 @@ func (server *Server) Call(ctx context.Context, name string, params ejson.Value,
 		return ejson.Null(), ErrClosed
 	}
 	entry := server.methods[name]
-	listeners := append([]func(MethodExecution){}, server.listeners...)
+	var listeners []func(MethodExecution)
+	if len(server.listeners) > 0 {
+		listeners = append([]func(MethodExecution){}, server.listeners...)
+	}
 	server.mu.RUnlock()
 	if entry == nil {
 		return ejson.Null(), PublicError(protocol.ErrorMethodNotFound)
@@ -436,7 +484,10 @@ func (server *Server) Call(ctx context.Context, name string, params ejson.Value,
 		return ejson.Null(), PublicError(protocol.ErrorMethodForbidden)
 	}
 
-	started := time.Now()
+	var started time.Time
+	if len(listeners) > 0 {
+		started = time.Now()
+	}
 	clean := params
 	if entry.options.Validate != nil {
 		input := params
@@ -508,28 +559,25 @@ func (server *Server) Call(ctx context.Context, name string, params ejson.Value,
 				return cachedValue, nil
 			}
 		} else {
+			if found {
+				entry.unlinkLocked(cached)
+				delete(entry.cache, key)
+			}
 			if len(entry.cache) >= 1000 {
-				for k, item := range entry.cache {
-					if now.Sub(item.created) >= entry.options.MaxAge {
-						delete(entry.cache, k)
-					}
+				for entry.head != nil && now.Sub(entry.head.created) >= entry.options.MaxAge {
+					expired := entry.head
+					entry.unlinkLocked(expired)
+					delete(entry.cache, expired.key)
 				}
-				if len(entry.cache) >= 1000 {
-					var oldestKey string
-					var oldestTime time.Time
-					for k, item := range entry.cache {
-						if oldestKey == "" || item.created.Before(oldestTime) {
-							oldestKey = k
-							oldestTime = item.created
-						}
-					}
-					if oldestKey != "" {
-						delete(entry.cache, oldestKey)
-					}
+				if len(entry.cache) >= 1000 && entry.head != nil {
+					oldest := entry.head
+					entry.unlinkLocked(oldest)
+					delete(entry.cache, oldest.key)
 				}
 			}
-			pending = &cacheEntry{created: now, ready: make(chan struct{})}
+			pending = &cacheEntry{key: key, created: now, ready: make(chan struct{})}
 			entry.cache[key] = pending
+			entry.pushTailLocked(pending)
 			entry.mu.Unlock()
 		}
 	}
@@ -544,6 +592,7 @@ func (server *Server) Call(ctx context.Context, name string, params ejson.Value,
 		if err != nil || discard {
 			if entry.cache[key] == pending {
 				delete(entry.cache, key)
+				entry.unlinkLocked(pending)
 			}
 		}
 		close(pending.ready)
@@ -569,13 +618,47 @@ func invoke(handler Handler, ctx context.Context, client *Client, params ejson.V
 	return handler(ctx, client, params)
 }
 
+const hexChars = "0123456789abcdef"
+
+type randBuffer struct {
+	buf [4096]byte
+	off int
+}
+
+var randBufferPool = sync.Pool{
+	New: func() any {
+		return &randBuffer{off: 4096}
+	},
+}
+
 func newID() string {
-	var data [16]byte
-	if _, err := rand.Read(data[:]); err != nil {
-		panic(fmt.Errorf("generate TypeFerry id: %w", err))
+	rb := randBufferPool.Get().(*randBuffer)
+	if rb.off+16 > len(rb.buf) {
+		if _, err := rand.Read(rb.buf[:]); err != nil {
+			randBufferPool.Put(rb)
+			panic(fmt.Errorf("generate TypeFerry id: %w", err))
+		}
+		rb.off = 0
 	}
+	var data [16]byte
+	copy(data[:], rb.buf[rb.off:rb.off+16])
+	rb.off += 16
+	randBufferPool.Put(rb)
+
 	data[6] = (data[6] & 0x0f) | 0x40
 	data[8] = (data[8] & 0x3f) | 0x80
-	return hex.EncodeToString(data[0:4]) + "-" + hex.EncodeToString(data[4:6]) + "-" +
-		hex.EncodeToString(data[6:8]) + "-" + hex.EncodeToString(data[8:10]) + "-" + hex.EncodeToString(data[10:16])
+
+	var out [36]byte
+	out[8], out[13], out[18], out[23] = '-', '-', '-', '-'
+	dst := 0
+	for i := range 16 {
+		if i == 4 || i == 6 || i == 8 || i == 10 {
+			dst++
+		}
+		b := data[i]
+		out[dst] = hexChars[b>>4]
+		out[dst+1] = hexChars[b&0x0f]
+		dst += 2
+	}
+	return string(out[:])
 }

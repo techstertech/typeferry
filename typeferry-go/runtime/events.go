@@ -16,6 +16,12 @@ type Socket interface {
 	Close() error
 }
 
+// byteFrameSocket lets broadcast paths share one pre-encoded []byte frame
+// across all recipients instead of allocating a copy per subscriber.
+type byteFrameSocket interface {
+	SendTextBytes(context.Context, []byte) error
+}
+
 type EventOptions struct {
 	Protected            bool
 	User                 bool
@@ -486,9 +492,10 @@ func (server *Server) deliverEvent(ctx context.Context, entry *event, name, chan
 	}
 	server.mu.RUnlock()
 
+	frameBytes := []byte(frame)
 	var failures []error
 	for _, client := range clients {
-		if client.ID() == exclude {
+		if exclude != "" && client.ID() == exclude {
 			continue
 		}
 		allowed := server.revalidateSubscriber(entry, name, channel, room, client)
@@ -496,7 +503,13 @@ func (server *Server) deliverEvent(ctx context.Context, entry *event, name, chan
 			continue
 		}
 		if socket := client.Socket(); socket != nil {
-			if err := socket.SendText(ctx, frame); err != nil {
+			var err error
+			if bs, ok := socket.(byteFrameSocket); ok {
+				err = bs.SendTextBytes(ctx, frameBytes)
+			} else {
+				err = socket.SendText(ctx, frame)
+			}
+			if err != nil {
 				failures = append(failures, err)
 			}
 		}
@@ -547,13 +560,20 @@ func (server *Server) revalidateSubscriber(entry *event, name, channel, room str
 }
 
 func (server *Server) deliver(ctx context.Context, clients []*Client, frame, exclude string) error {
+	frameBytes := []byte(frame)
 	var failures []error
 	for _, client := range clients {
-		if client.ID() == exclude {
+		if exclude != "" && client.ID() == exclude {
 			continue
 		}
 		if socket := client.Socket(); socket != nil {
-			if err := socket.SendText(ctx, frame); err != nil {
+			var err error
+			if bs, ok := socket.(byteFrameSocket); ok {
+				err = bs.SendTextBytes(ctx, frameBytes)
+			} else {
+				err = socket.SendText(ctx, frame)
+			}
+			if err != nil {
 				failures = append(failures, err)
 			}
 		}
