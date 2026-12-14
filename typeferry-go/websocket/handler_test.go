@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -152,6 +153,30 @@ func TestRPCConnectionRateLimit(t *testing.T) {
 func TestWSWorkerPoolReusesWorkersAndPreservesConcurrencyAndVoidBurst(t *testing.T) {
 	server := runtime.NewServer()
 	var processed atomic.Int64
+	unblockCh := make(chan struct{})
+	var unblockOnce sync.Once
+
+	if err := server.AddMethod("noop", func(context.Context, *runtime.Client, ejson.Value) (ejson.Value, error) {
+		return ejson.Null(), nil
+	}, runtime.MethodOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.AddMethod("block", func(ctx context.Context, _ *runtime.Client, _ ejson.Value) (ejson.Value, error) {
+		select {
+		case <-unblockCh:
+			return ejson.String("unblocked"), nil
+		case <-ctx.Done():
+			return ejson.Null(), ctx.Err()
+		}
+	}, runtime.MethodOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.AddMethod("unblock", func(context.Context, *runtime.Client, ejson.Value) (ejson.Value, error) {
+		unblockOnce.Do(func() { close(unblockCh) })
+		return ejson.Bool(true), nil
+	}, runtime.MethodOptions{}); err != nil {
+		t.Fatal(err)
+	}
 	if err := server.AddMethod("inc", func(context.Context, *runtime.Client, ejson.Value) (ejson.Value, error) {
 		processed.Add(1)
 		return ejson.Null(), nil
@@ -191,26 +216,69 @@ func TestWSWorkerPoolReusesWorkersAndPreservesConcurrencyAndVoidBurst(t *testing
 		t.Fatal(err)
 	}
 
-	const burst = 500
-	for i := range burst {
-		msg := fmt.Sprintf(`{"t":"rpc:void","method":"inc","params":%d}`, i)
-		if err := conn.Write(context.Background(), websocket.MessageText, []byte(msg)); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	barrier := fmt.Sprintf(`{"t":"rpc","id":"barrier","method":"waitCount","params":%d}`, burst)
-	if err := conn.Write(context.Background(), websocket.MessageText, []byte(barrier)); err != nil {
+	// Warm up one pooled worker so subsequent concurrent calls test idle handoff.
+	if err := conn.Write(context.Background(), websocket.MessageText, []byte(`{"t":"rpc","id":"warm","method":"noop","params":0}`)); err != nil {
 		t.Fatal(err)
 	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	_, frame, err := conn.Read(ctx)
-	if err != nil {
-		t.Fatalf("barrier read failed: %v", err)
+	warmCtx, warmCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer warmCancel()
+	if _, _, err := conn.Read(warmCtx); err != nil {
+		t.Fatalf("warmup read failed: %v", err)
 	}
-	if !strings.Contains(string(frame), fmt.Sprintf(`"result":%d`, burst)) {
-		t.Fatalf("unexpected barrier result %s (processed=%d)", frame, processed.Load())
+
+	// Verify concurrent execution even when an idle worker is parked on workerCh.
+	if err := conn.Write(context.Background(), websocket.MessageText, []byte(`{"t":"rpc","id":"b1","method":"block","params":null}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.Write(context.Background(), websocket.MessageText, []byte(`{"t":"rpc","id":"u1","method":"unblock","params":null}`)); err != nil {
+		t.Fatal(err)
+	}
+	concCtx, concCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer concCancel()
+	var gotBlock, gotUnblock bool
+	for range 2 {
+		_, frame, err := conn.Read(concCtx)
+		if err != nil {
+			t.Fatalf("concurrent RPC read failed: %v", err)
+		}
+		text := string(frame)
+		if strings.Contains(text, `"id":"b1"`) && strings.Contains(text, `"result":"unblocked"`) {
+			gotBlock = true
+		}
+		if strings.Contains(text, `"id":"u1"`) && strings.Contains(text, `"result":true`) {
+			gotUnblock = true
+		}
+	}
+	if !gotBlock || !gotUnblock {
+		t.Fatalf("missing concurrent RPC responses (gotBlock=%v, gotUnblock=%v)", gotBlock, gotUnblock)
+	}
+
+	// Stay within the per-connection maxConcurrentRPCs cap (64) across waves.
+	const waves = 10
+	const waveSize = 50
+	for w := range waves {
+		for i := range waveSize {
+			msg := fmt.Sprintf(`{"t":"rpc:void","method":"inc","params":%d}`, w*waveSize+i)
+			if err := conn.Write(context.Background(), websocket.MessageText, []byte(msg)); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		wantTotal := (w + 1) * waveSize
+		barrierID := fmt.Sprintf("barrier-%d", w)
+		barrier := fmt.Sprintf(`{"t":"rpc","id":%q,"method":"waitCount","params":%d}`, barrierID, wantTotal)
+		if err := conn.Write(context.Background(), websocket.MessageText, []byte(barrier)); err != nil {
+			t.Fatal(err)
+		}
+
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		_, frame, err := conn.Read(ctx)
+		cancel()
+		if err != nil {
+			t.Fatalf("barrier wave %d read failed: %v", w, err)
+		}
+		if !strings.Contains(string(frame), fmt.Sprintf(`"result":%d`, wantTotal)) {
+			t.Fatalf("wave %d unexpected barrier result %s (processed=%d)", w, frame, processed.Load())
+		}
 	}
 }

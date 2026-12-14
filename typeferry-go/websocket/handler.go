@@ -232,9 +232,8 @@ func (handler *Handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 
 	// Pool bounded workers per connection to avoid spawning a goroutine per RPC/void frame.
 	rpcSlots := make(chan struct{}, maxConcurrentRPCs)
-	workerCh := make(chan func(), maxConcurrentRPCs)
+	workerCh := make(chan func())
 	workerStop := make(chan struct{})
-	var idleWorkers atomic.Int32
 	var workers sync.WaitGroup
 	spawnedWorkers := 0
 
@@ -256,32 +255,38 @@ func (handler *Handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 			<-rpcSlots
 			return
 		}
-		if idleWorkers.Load() > 0 || spawnedWorkers >= maxConcurrentRPCs {
-			select {
-			case workerCh <- work:
-				return
-			case <-workerStop:
-				<-rpcSlots
-				return
-			}
+		// Hand off directly to an already-waiting idle worker without buffering.
+		select {
+		case workerCh <- work:
+			return
+		default:
 		}
-		spawnedWorkers++
-		workers.Add(1)
-		go func(initial func()) {
-			defer workers.Done()
-			runPooled(initial)
-			for {
-				idleWorkers.Add(1)
-				select {
-				case next := <-workerCh:
-					idleWorkers.Add(-1)
-					runPooled(next)
-				case <-workerStop:
-					idleWorkers.Add(-1)
-					return
+		if spawnedWorkers < maxConcurrentRPCs {
+			spawnedWorkers++
+			workers.Add(1)
+			go func(initial func()) {
+				defer workers.Done()
+				runPooled(initial)
+				for {
+					select {
+					case next := <-workerCh:
+						runPooled(next)
+					case <-workerStop:
+						return
+					}
 				}
-			}
-		}(work)
+			}(work)
+			return
+		}
+		// All maxConcurrentRPCs workers exist while we hold an rpcSlots token,
+		// so at least one worker is returning to <-workerCh unless cancelled.
+		select {
+		case workerCh <- work:
+		case <-ctx.Done():
+			<-rpcSlots
+		case <-workerStop:
+			<-rpcSlots
+		}
 	}
 
 	openReady := make(chan struct{})
