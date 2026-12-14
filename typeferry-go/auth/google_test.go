@@ -64,7 +64,11 @@ func TestGoogleCodeExchangeVerifiesIDToken(t *testing.T) {
 	claims["exp"] = time.Now().Add(time.Hour).Unix()
 	token = signedGoogleToken(t, key, claims)
 	parts := strings.Split(token, ".")
-	parts[2] = "x" + parts[2][1:]
+	tamperedPrefix := "x"
+	if strings.HasPrefix(parts[2], "x") {
+		tamperedPrefix = "y"
+	}
+	parts[2] = tamperedPrefix + parts[2][1:]
 	token = strings.Join(parts, ".")
 	if _, err := provider.ExchangeCode(context.Background(), "good-code"); err == nil {
 		t.Fatal("invalid signature accepted")
