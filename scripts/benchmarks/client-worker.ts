@@ -145,14 +145,10 @@ async function executeSingleOperation(
       return { callsExecuted: batchSize }
     }
     case 'void-http': {
-      const controller = new AbortController()
       await client.void(
         BENCHMARK_METHODS.VOID_TRACK,
         buildVoidTrackPayload(seq, 'http'),
-        {
-          http: true,
-          signal: controller.signal,
-        },
+        { http: true },
       )
       return { callsExecuted: 1 }
     }

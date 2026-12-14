@@ -7,15 +7,16 @@ import { getRoomName } from './methods'
 import type { Server } from './server'
 import { HttpTransportEvents, WebSocketTransportEvents } from './transports'
 
-const SystemEvents: string[] = [
+const SystemEvents = new Set<string>([
   ...Object.values(HttpTransportEvents),
   ...Object.values(ServerEvents),
   ...Object.values(WebSocketTransportEvents),
-]
+])
 
 export class ServerChannel extends EventEmitter2 {
   channelName: string
   private attachedServer: Server | undefined
+  private readonly internalAnyListener: (event: string, value: any) => void
 
   constructor(channelName: string) {
     super({
@@ -24,21 +25,34 @@ export class ServerChannel extends EventEmitter2 {
 
     this.channelName = channelName
 
-    this.onAny((event, value) => {
+    this.internalAnyListener = (event, value) => {
       if (
         this.attachedServer &&
-        !this.attachedServer.events.has(event as string) &&
-        !SystemEvents.includes(event as string)
+        !this.attachedServer.events.has(event) &&
+        !SystemEvents.has(event)
       ) {
         console.warn('Event Not Registered:', event)
       }
 
-      if (this.attachedServer?.events.has(event as string)) {
-        const eventObject = this.attachedServer.events.get(event as string)
+      if (this.attachedServer?.events.has(event)) {
+        const eventObject = this.attachedServer.events.get(event)
 
         eventObject?.handler(this, value)
       }
-    })
+    }
+
+    this.onAny(this.internalAnyListener)
+  }
+
+  /**
+   * Returns true when at least one external listener observes `event`,
+   * excluding `ServerChannel`'s internal event-dispatch `onAny` hook.
+   */
+  hasEventObservers(event: string): boolean {
+    if (this.listenerCount(event) > 0) return true
+
+    const internalCount = this.hasAnyListener(this.internalAnyListener) ? 1 : 0
+    return this.anyListenerCount > internalCount
   }
 
   setServer(server: Server) {

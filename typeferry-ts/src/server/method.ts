@@ -1,8 +1,6 @@
 import perf_hooks from 'perf_hooks'
 import type { z } from 'zod'
 
-import { isEmpty } from '../utils/lodash'
-
 import { EJSON } from '../ejson'
 import type { AnyFunction, MethodParams as MethodParameters } from '../utils'
 import {
@@ -111,7 +109,8 @@ function storeMemoizedEntry<TResult>(
 
   if (cache.size >= maxEntries) {
     for (const [entryKey, entry] of cache) {
-      if (timestamp - entry.timestamp >= maxAge) cache.delete(entryKey)
+      if (timestamp - entry.timestamp < maxAge) break
+      cache.delete(entryKey)
     }
     if (cache.size >= maxEntries) {
       const oldest = cache.keys().next()
@@ -191,6 +190,8 @@ export class Method<Schema extends z.ZodType, Result> {
   isProtected: boolean
   isSensitive: boolean
   middleware: AnyFunction[]
+  private wrappedMiddleware: AnyFunction[]
+  private wrappedMiddlewareSnapshot: AnyFunction[]
   schema: z.ZodSchema | null = null
   name: string
   server: Server
@@ -209,9 +210,32 @@ export class Method<Schema extends z.ZodType, Result> {
     this.isProtected = opts.protected ?? false
     this.isSensitive = opts?.sensitive ?? false
     this.middleware = opts.middleware ?? []
+    this.wrappedMiddlewareSnapshot = [...this.middleware]
+    this.wrappedMiddleware = this.middleware.map((m) => intercept(m))
     this.fn = cache ? customMemoize(fn, { maxAge }) : fn
 
     this.schema = schema ?? null
+  }
+
+  private getWrappedMiddleware(): AnyFunction[] {
+    if (this.middleware.length === 0) return []
+
+    let dirty = this.middleware.length !== this.wrappedMiddlewareSnapshot.length
+    if (!dirty) {
+      for (let i = 0; i < this.middleware.length; i++) {
+        if (this.middleware[i] !== this.wrappedMiddlewareSnapshot[i]) {
+          dirty = true
+          break
+        }
+      }
+    }
+
+    if (dirty) {
+      this.wrappedMiddlewareSnapshot = [...this.middleware]
+      this.wrappedMiddleware = this.middleware.map((m) => intercept(m))
+    }
+
+    return this.wrappedMiddleware
   }
 
   /**
@@ -222,9 +246,9 @@ export class Method<Schema extends z.ZodType, Result> {
     parameters: MethodParameters,
     node?: ClientNode
   ): Promise<MethodParameters> {
-    if (isEmpty(this.middleware)) return parameters
+    if (this.middleware.length === 0) return parameters
 
-    const wrapped = this.middleware.map((m) => intercept(m))
+    const wrapped = this.getWrappedMiddleware()
 
     let buffer = parameters
 
@@ -247,7 +271,11 @@ export class Method<Schema extends z.ZodType, Result> {
    * @throws {SchemaValidationError} When params fail Zod validation
    */
   async exec(parameters: MethodParameters, node?: ClientNode): Promise<Result> {
-    const start = perf_hooks.performance.now()
+    const emitTelemetry =
+      typeof this.server.hasEventObservers === 'function'
+        ? this.server.hasEventObservers(ServerEvents.METHOD_EXECUTION)
+        : true
+    const start = emitTelemetry ? perf_hooks.performance.now() : 0
 
     let cleanParameters = parameters
 
@@ -276,23 +304,30 @@ export class Method<Schema extends z.ZodType, Result> {
       throw new Error(`Method "${this.name}" requires a client execution context`)
     }
 
+    const hasMiddleware = this.middleware.length > 0
     const result: Result = await TypeFerryAsyncLocalStorage.run(
       { executionId: Presentation.uuid(), context: node.context },
-      async () => {
-        const middlewareResult = await this.runMiddleware(cleanParameters, node)
+      () => {
+        if (!hasMiddleware) {
+          return this.fn.call(node, cleanParameters) as Promise<Result> | Result
+        }
 
-        return this.fn.call(node, middlewareResult) as Promise<Result> | Result
+        return this.runMiddleware(cleanParameters, node).then((middlewareResult) =>
+          this.fn.call(node, middlewareResult) as Promise<Result> | Result
+        )
       }
     )
 
-    const end = perf_hooks.performance.now()
+    if (emitTelemetry) {
+      const end = perf_hooks.performance.now()
 
-    this.server.emit(ServerEvents.METHOD_EXECUTION, {
-      method: this.name,
-      time: end - start,
-      params: redactMethodTelemetry(this, cleanParameters),
-      result: redactMethodTelemetry(this, result),
-    })
+      this.server.emit(ServerEvents.METHOD_EXECUTION, {
+        method: this.name,
+        time: end - start,
+        params: redactMethodTelemetry(this, cleanParameters),
+        result: redactMethodTelemetry(this, result),
+      })
+    }
 
     return result
   }

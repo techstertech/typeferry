@@ -490,7 +490,7 @@ async function main(): Promise<void> {
       options.target === 'go'
         ? 'Go server (typeferry-go) and TypeScript client (typeferry-ts) ran in separate processes; Go CPU profiles were collected via runtime/pprof and attributed via go tool pprof.'
         : 'Server and client ran in separate Node.js processes with 100 µs V8 CPU sampling profiles captured in a dedicated second pass after unprofiled throughput/latency measurement.',
-      'http-void-burst passes an AbortController signal so client.void() awaits HTTP POST completion instead of resolving before the fetch completes.',
+      'http-void-burst calls client.void(..., { http: true }) directly and awaits HTTP POST completion.',
     ]
 
     for (const scenario of scenarios) {

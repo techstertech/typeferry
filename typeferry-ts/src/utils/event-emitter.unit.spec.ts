@@ -123,4 +123,35 @@ describe('EventEmitter2', () => {
 
     expect(Object.getPrototypeOf(emitter._events)).to.equal(null)
   })
+
+  it('tracks anyListenerCount accurately and handles single/multi/zero listener fast paths', () => {
+    const emitter = new EventEmitter2()
+    const anyA = vi.fn()
+    const anyB = vi.fn()
+
+    expect(emitter.anyListenerCount).to.equal(0)
+    expect(emitter.emit('empty', 1)).to.equal(false)
+
+    const single = vi.fn()
+    emitter.on('single', single)
+    expect(emitter.emit('single', 42)).to.equal(true)
+    expect(single).toHaveBeenCalledWith(42)
+
+    emitter.onAny(anyA)
+    expect(emitter.anyListenerCount).to.equal(1)
+    expect(emitter.emit('no-specific', 'x')).to.equal(true)
+    expect(anyA).toHaveBeenCalledWith('no-specific', 'x')
+
+    emitter.onAny(anyB)
+    expect(emitter.anyListenerCount).to.equal(2)
+    emitter.emit('single', 99)
+    expect(anyA).toHaveBeenCalledWith('single', 99)
+    expect(anyB).toHaveBeenCalledWith('single', 99)
+
+    emitter.offAny(anyA)
+    expect(emitter.anyListenerCount).to.equal(1)
+
+    emitter.removeAllListeners()
+    expect(emitter.anyListenerCount).to.equal(0)
+  })
 })

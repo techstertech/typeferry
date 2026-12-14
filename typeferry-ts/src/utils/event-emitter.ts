@@ -61,12 +61,39 @@ export default class EventEmitter2 {
   }
 
   emit(event: string, ...args: any[]): boolean {
-    const listeners = this.listeners(event)
-    const anyListeners = [...this.anyListeners]
+    const rawListeners = this.eventListeners.get(event)
+    const anySize = this.anyListeners.size
 
-    listeners.forEach(listener => listener(...args))
-    anyListeners.forEach(listener => listener(event, ...args))
-    return listeners.length > 0 || anyListeners.length > 0
+    if ((!rawListeners || rawListeners.length === 0) && anySize === 0) {
+      return false
+    }
+
+    if (rawListeners && rawListeners.length > 0) {
+      if (rawListeners.length === 1) {
+        rawListeners[0]?.(...args)
+      } else {
+        const snapshot = [...rawListeners]
+        for (let i = 0; i < snapshot.length; i++) {
+          snapshot[i]?.(...args)
+        }
+      }
+    }
+
+    if (anySize > 0) {
+      if (anySize === 1) {
+        for (const listener of this.anyListeners) {
+          listener(event, ...args)
+          break
+        }
+      } else {
+        const anySnapshot = [...this.anyListeners]
+        for (let i = 0; i < anySnapshot.length; i++) {
+          anySnapshot[i]?.(event, ...args)
+        }
+      }
+    }
+
+    return true
   }
 
   onAny(listener: AnyEventListener): this {
@@ -91,7 +118,16 @@ export default class EventEmitter2 {
   }
 
   listenerCount(event: string): number {
-    return this.listeners(event).length
+    return this.eventListeners.get(event)?.length ?? 0
+  }
+
+  /** Number of wildcard `onAny` listeners currently registered. */
+  get anyListenerCount(): number {
+    return this.anyListeners.size
+  }
+
+  protected hasAnyListener(listener: AnyEventListener): boolean {
+    return this.anyListeners.has(listener)
   }
 
   setMaxListeners(maxListeners: number): this {

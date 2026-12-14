@@ -841,24 +841,53 @@ describe('Client', () => {
       })
     })
 
-    it('falls back to HTTP when socket is not ready', () => {
+    it('falls back to HTTP when socket is not ready and resolves', async () => {
       ;(client.clientSocket as any).ready = false
-      ;(client.clientHttp as any).request = vi.fn()
+      ;(client.clientHttp as any).request = vi.fn((_payload, resolve) => {
+        resolve?.()
+      })
 
-      // void() returns a promise that won't resolve for HTTP path
-      // (resolve is null), so just call and check the request was made
-      client.void('test.method', { key: 'val' })
+      await expect(
+        client.void('test.method', { key: 'val' }),
+      ).resolves.toBeUndefined()
 
-      expect((client.clientHttp as any).request).toHaveBeenCalled()
+      expect((client.clientHttp as any).request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: 'test.method',
+          params: { key: 'val' },
+          void: true,
+        }),
+        expect.any(Function),
+        expect.any(Function),
+      )
     })
 
-    it('uses HTTP when http option is set', () => {
+    it('uses HTTP when http option is set and settles on success or error', async () => {
       ;(client.clientSocket as any).ready = true
-      ;(client.clientHttp as any).request = vi.fn()
+      ;(client.clientHttp as any).request = vi.fn((_payload, resolve) => {
+        resolve?.()
+      })
 
-      client.void('test.method', {}, { http: true })
+      await expect(
+        client.void('test.method', {}, { http: true }),
+      ).resolves.toBeUndefined()
 
-      expect((client.clientHttp as any).request).toHaveBeenCalled()
+      expect((client.clientHttp as any).request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: 'test.method',
+          void: true,
+        }),
+        expect.any(Function),
+        expect.any(Function),
+      )
+
+      ;(client.clientHttp as any).request = vi.fn((_payload, _resolve, reject) => {
+        reject(new Error('http failed'))
+      })
+
+      await expect(
+        client.void('test.method', {}, { http: true }),
+      ).rejects.toThrow('http failed')
     })
   })
 

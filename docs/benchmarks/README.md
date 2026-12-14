@@ -23,7 +23,7 @@ Each benchmark run executes against the built `typeferry-ts/dist/` runtime using
 | `ws-cache-hit-seq` | WebSocket | Anonymous `cache: true` | 1 | Server method memoization hit path |
 | `ws-cache-miss-seq` | WebSocket | Anonymous `cache: true` | 1 | Server method memoization miss + LRU populate |
 | `ws-void-burst` | WebSocket | None | 32/batch + barrier | Fire-and-forget `client.void()` throughput |
-| `http-void-burst` | HTTP POST `/__h` | None | 8 workers | Concurrent HTTP `client.void(..., { signal })` |
+| `http-void-burst` | HTTP POST `/__h` | None | 8 workers | Concurrent HTTP `client.void(..., { http: true })` |
 | `ws-crud-concurrent` | WebSocket | JWT handshake + Zod + 2 middlewares | 16 clients × 4 | Concurrent multi-client WS CRUD scaling |
 | `http-crud-concurrent` | HTTP POST `/__h` | Per-request JWT + Zod + 2 middlewares | 16 workers | Concurrent multi-client HTTP CRUD scaling |
 
@@ -59,6 +59,8 @@ Raw `.cpuprofile` and `.pprof` artifacts written to `.benchmarks/profiles/` can 
 ## Dated Reference Baselines
 
 - [2026-12-13 TypeScript Method Call Baseline](2026-12-13-ts-method-call-baseline.md) ([JSON](2026-12-13-ts-method-call-baseline.json))
-- [2026-12-13 TypeScript Optimized (Single-Pass EJSON + Node HTTP /__h Fast Path)](2026-12-13-ts-optimized.md) ([JSON](2026-12-13-ts-optimized.json))
+- [2026-12-13 TypeScript Optimized v1 (Single-Pass EJSON + Node HTTP /__h Fast Path)](2026-12-13-ts-optimized.md) ([JSON](2026-12-13-ts-optimized.json))
+- [2026-12-13 TypeScript Optimized v2 (O(1) Cache Eviction + Dispatch Hot Paths)](2026-12-13-ts-optimized-v2.md) ([JSON](2026-12-13-ts-optimized-v2.json))
 - [2026-12-13 Go Server Baseline (typeferry-go)](2026-12-13-go-server-baseline.md) ([JSON](2026-12-13-go-server-baseline.json))
-- [2026-12-13 TypeScript Optimized vs Go Server Comparison](2026-12-13-ts-vs-go-comparison.md)
+- [2026-12-13 Go Server Optimized (Single-Pass EJSON + Shallow Value + O(1) Rate Limit)](2026-12-13-go-optimized.md) ([JSON](2026-12-13-go-optimized.json))
+- [2026-12-13 TypeScript Optimized v2 vs Go Optimized Comparison](2026-12-13-ts-vs-go-comparison.md)

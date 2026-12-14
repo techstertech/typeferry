@@ -505,7 +505,7 @@ export class Client<
           params,
           void: true,
         }
-        return this.clientHttp.request(httpPayload, null, reject)
+        return this.clientHttp.request(httpPayload, resolve, reject)
       }
 
       // Fire-and-forget: send without waiting for acknowledgment

@@ -74,8 +74,8 @@ Follow-on profiling from [2026-12-13-ts-hot-path-optimization-and-go-benchmark.m
 
 ## Execution checklist
 
-- [x] Wave A: Write Go fast-path/rate-limiter unit tests, implement `ejson` + `httptransport` + `events.go` optimizations, verify Go tests + conformance, run `just bench-go`, commit.
-- [ ] Wave B: Write TS method/emitter/void unit tests, implement `Method` + `EventEmitter2` + `ServerChannel` + `Client.void` changes, verify TS + conformance + release package, run `just bench-ts` + update comparison report, commit.
+- [x] Wave A: Write Go fast-path/rate-limiter unit tests, implement `ejson` + `httptransport` + `events.go` optimizations, verify Go tests + conformance, run `just bench-go`, commit (`03bc799`).
+- [x] Wave B: Write TS method/emitter/void unit tests, implement `Method` + `EventEmitter2` + `ServerChannel` + `Client.void` changes, verify TS + conformance + release package, run `just bench-ts` + update comparison report, commit.
 - [ ] Wave C: Write fan-out unit + Go bench tests, implement `bench.fanout` server hooks + fan-out runner + `just` recipes, run full TS & Go fan-out suites, update docs & spec, commit.
 
 ## Verification results
@@ -90,6 +90,19 @@ Follow-on profiling from [2026-12-13-ts-hot-path-optimization-and-go-benchmark.m
   - `ejson.encode.large`: `268.99` -> `33.72 µs/op` (**-87.5%**, 8.0x faster); `ejson.decode.large`: `214.09` -> `99.25 µs/op` (**-53.6%**).
   - `ws-large-ejson-seq`: `900` -> `2,099 calls/s` (**+133.2%**); `ws-crud-concurrent`: `30,591` -> `56,519 calls/s` (**+84.8%**); `ws-void-burst`: `90,215` -> `124,472 calls/s` (**+38.0%**); `http-large-ejson-seq`: `237` -> `288 calls/s` (**+21.3%**); `http-void-burst`: `4,373` -> `5,129 calls/s` (**+17.3%**).
 
-### Wave B & C Verification
+### Wave B Verification (`typeferry-ts`)
+
+- `just test-benchmarks`: Passed (`tsc --noEmit` + 8/8 unit tests).
+- `cd typeferry-ts && mise exec -- node "$(mise which npm)" run typecheck`: Passed (0 errors).
+- `cd typeferry-ts && mise exec -- node "$(mise which npm)" run lint`: Passed (0 errors).
+- `cd typeferry-ts && mise exec -- node "$(mise which npm)" run test:unit`: Passed (`223` files, `2,458` tests).
+- `cd typeferry-ts && TYPEFERRY_CONFORMANCE_TARGET=ts mise exec -- node "$(mise which npm)" run test:integration -- src/test/conformance/ir-protocol.integration.spec.ts`: Passed (`34` passed, `2` Redis scenarios skipped without Redis daemon).
+- `cd typeferry-ts && mise exec -- node "$(mise which npm)" run build` & `mise exec -- node ../scripts/verify-release-package.mjs`: Passed (`925` allowed package files).
+- `just bench-ts --name 2026-12-13-ts-optimized-v2`:
+  - `ws-cache-miss-seq`: `20,782` -> `24,664 calls/s` (**+18.7%**, `p50` `-12.8%`, server `method-cache` self CPU `-19.8pp` to `6.9%`, total `method-cache` scan removed).
+  - `method.invokeDirect`: `1.97` -> `1.79 µs/op` (**-9.3%**).
+  - `http-void-burst`: `5,246 calls/s` (`p50 1.77ms`, `0` errors) using direct `client.void(..., { http: true })`.
+
+### Wave C Verification
 
 Pending execution.
