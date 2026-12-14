@@ -23,4 +23,29 @@ describe('base64 helpers', () => {
 
     expect(decoded).toEqual(new Uint8Array([251, 255]))
   })
+
+  it('handles empty payloads, large binary payloads, and returns an exact Uint8Array', () => {
+    expect(encodeBase64(new Uint8Array(0))).toBe('')
+    const empty = decodeBase64('')
+    expect(empty).toBeInstanceOf(Uint8Array)
+    expect(empty.constructor).toBe(Uint8Array)
+    expect(empty.length).toBe(0)
+
+    const large = new Uint8Array(12_289)
+    for (let i = 0; i < large.length; i++) {
+      large[i] = (i * 37 + 13) & 0xff
+    }
+    const encoded = encodeBase64(large)
+    const decoded = decodeBase64(encoded)
+    expect(decoded).toBeInstanceOf(Uint8Array)
+    expect(decoded.constructor).toBe(Uint8Array)
+    expect((decoded as Uint8Array).buffer.byteLength).toBe(large.length)
+    expect(decoded).toEqual(large)
+  })
+
+  it('rejects malformed length or characters during decode', () => {
+    expect(() => decodeBase64('abc')).toThrow(/Invalid base64 string length/)
+    expect(() => decodeBase64('ab=d')).toThrow(/Invalid base64 character/)
+    expect(() => decodeBase64('ab$d')).toThrow(/Invalid base64 character/)
+  })
 })

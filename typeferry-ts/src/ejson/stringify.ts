@@ -1,13 +1,13 @@
-import { EJSON } from './index'
 import { stableStringify } from './stable-stringify'
+import { prepareJsonForStringify } from './to-json-value'
 
 export type StringifyOptions = {
   indent?: boolean | number | string
   canonical?: boolean
 }
 
-export const stringify = (item: any, options?: StringifyOptions) => {
-  const json = EJSON.toJSONValue(item)
+export const stringify = (item: unknown, options?: StringifyOptions) => {
+  const json = prepareJsonForStringify(item)
 
   const space =
     options?.indent === true

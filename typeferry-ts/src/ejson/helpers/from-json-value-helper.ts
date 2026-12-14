@@ -1,27 +1,65 @@
 /**
  * Either return the argument changed to have the non-json
  * rep of itself (the Object version) or the argument itself.
- * DOES NOT RECURSE. For actually getting the fully-changed value, use
- * EJSON.fromJSONValue
+ * DOES NOT RECURSE into ordinary objects/arrays. For full recursive decoding,
+ * use `EJSON.fromJSONValue`.
  */
-import { builtinConverters } from '../built-in-converters'
-import { isObjectRecord, keysOf } from '../utils'
+import {
+  binaryConverter,
+  customConverter,
+  dateConverter,
+  escapeConverter,
+  infNaNConverter,
+  regexpConverter,
+} from '../built-in-converters'
+import { hasOwn, isObjectRecord } from '../utils'
+
+const DOLLAR_CHAR_CODE = 36
 
 export const fromJSONValueHelper = (value: unknown, depth = 0): unknown => {
-  if (isObjectRecord(value)) {
-    const keys = keysOf(value)
-    if (
-      keys.length <= 2 &&
-      keys.every(k => typeof k === 'string' && k.substr(0, 1) === '$')
-    ) {
-      for (let i = 0; i < builtinConverters.length; i++) {
-        const converter = builtinConverters[i]
-        if (!converter) continue
-        if (converter.matchJSONValue(value)) {
-          return converter.fromJSONValue(value, depth)
-        }
-      }
+  if (!isObjectRecord(value) || Array.isArray(value)) {
+    return value
+  }
+
+  const keys = Object.keys(value)
+  const keyCount = keys.length
+
+  if (keyCount === 0 || keyCount > 2) {
+    return value
+  }
+
+  const firstKey = keys[0]
+  if (firstKey === undefined || firstKey.charCodeAt(0) !== DOLLAR_CHAR_CODE) {
+    return value
+  }
+
+  if (keyCount === 1) {
+    switch (firstKey) {
+      case '$date':
+        return dateConverter.fromJSONValue(value)
+      case '$InfNaN':
+        return infNaNConverter.fromJSONValue(value)
+      case '$binary':
+        return binaryConverter.fromJSONValue(value)
+      case '$escape':
+        return escapeConverter.fromJSONValue(value, depth)
+      default:
+        return value
     }
   }
+
+  const secondKey = keys[1]
+  if (secondKey === undefined || secondKey.charCodeAt(0) !== DOLLAR_CHAR_CODE) {
+    return value
+  }
+
+  if (hasOwn(value, '$regexp') && hasOwn(value, '$flags')) {
+    return regexpConverter.fromJSONValue(value)
+  }
+
+  if (hasOwn(value, '$type') && hasOwn(value, '$value')) {
+    return customConverter.fromJSONValue(value)
+  }
+
   return value
 }

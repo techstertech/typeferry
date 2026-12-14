@@ -53,3 +53,4 @@ Raw `.cpuprofile` artifacts written to `.benchmarks/profiles/` can be loaded dir
 ## Dated Reference Baselines
 
 - [2026-12-13 TypeScript Method Call Baseline](2026-12-13-ts-method-call-baseline.md) ([JSON](2026-12-13-ts-method-call-baseline.json))
+- [2026-12-13 TypeScript Optimized (Single-Pass EJSON + Node HTTP /__h Fast Path)](2026-12-13-ts-optimized.md) ([JSON](2026-12-13-ts-optimized.json))

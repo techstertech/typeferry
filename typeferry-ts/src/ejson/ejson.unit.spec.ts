@@ -295,3 +295,57 @@ test('handle objects with length property', () => {
   const clonedWidget = EJSON.clone(widget)
   expect(widget).toEqual(clonedWidget)
 })
+
+test('EJSON.fromJSONValue and EJSON.stringify do not mutate caller inputs', () => {
+  const rawJsonInput = {
+    nested: {
+      createdAt: { $date: 1700000000000 },
+      pattern: { $regexp: '^abc$', $flags: 'i' },
+      data: { $binary: 'AQID' },
+    },
+    items: [{ $InfNaN: 1 }, { $escape: { $date: 42 } }],
+  }
+  const snapshot = structuredClone(rawJsonInput)
+  const decoded = EJSON.fromJSONValue(rawJsonInput) as {
+    nested: { createdAt: Date; pattern: RegExp; data: Uint8Array }
+    items: [number, { $date: number }]
+  }
+
+  expect(rawJsonInput).toEqual(snapshot)
+  expect(decoded.nested.createdAt).toBeInstanceOf(Date)
+  expect(decoded.nested.pattern).toBeInstanceOf(RegExp)
+  expect(decoded.nested.data).toEqual(new Uint8Array([1, 2, 3]))
+  expect(decoded.items[0]).toBe(Infinity)
+  expect(decoded.items[1]).toEqual({ $date: 42 })
+
+  const tsInput = {
+    createdAt: new Date(1700000000000),
+    pattern: /^abc$/i,
+    data: new Uint8Array([1, 2, 3]),
+    literal: { $date: 99 },
+    plain: { a: 1, b: [true, 'x'] },
+  }
+  const wire = EJSON.stringify(tsInput)
+  expect(tsInput.createdAt).toBeInstanceOf(Date)
+  expect(tsInput.pattern).toBeInstanceOf(RegExp)
+  expect(tsInput.data).toBeInstanceOf(Uint8Array)
+  expect(tsInput.literal).toEqual({ $date: 99 })
+  expect(EJSON.parse(wire)).toEqual(tsInput)
+})
+
+test('__proto__ stays an own data property without polluting Object.prototype across all EJSON APIs', () => {
+  const jsonWithProto = JSON.parse('{"__proto__":{"polluted":true},"nested":{"__proto__":{"$date":0}}}') as Record<string, unknown>
+  const fromJson = EJSON.fromJSONValue(jsonWithProto) as Record<string, unknown>
+  expect(Object.getPrototypeOf(fromJson)).toBe(Object.prototype)
+  expect(Object.hasOwn(fromJson, '__proto__')).toBe(true)
+  expect(({} as { polluted?: boolean }).polluted).toBeUndefined()
+
+  const toJson = EJSON.toJSONValue(fromJson) as Record<string, unknown>
+  expect(Object.getPrototypeOf(toJson)).toBe(Object.prototype)
+  expect(Object.hasOwn(toJson, '__proto__')).toBe(true)
+
+  const cloned = EJSON.clone(fromJson) as Record<string, unknown>
+  expect(Object.getPrototypeOf(cloned)).toBe(Object.prototype)
+  expect(Object.hasOwn(cloned, '__proto__')).toBe(true)
+  expect(({} as { polluted?: boolean }).polluted).toBeUndefined()
+})

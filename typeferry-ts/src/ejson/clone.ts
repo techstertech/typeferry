@@ -6,17 +6,7 @@ import {
   isFunction,
   isObject,
   isObjectAndNotNull,
-  keysOf,
 } from './utils'
-
-function clonePrimitive(val: any): { handled: boolean; result?: any } {
-  if (!isObject(val)) return { handled: true, result: val }
-  if (val === null) return { handled: true, result: null }
-  if (val instanceof Date)
-    return { handled: true, result: new Date(val.getTime()) }
-  if (val instanceof RegExp) return { handled: true, result: val }
-  return { handled: false }
-}
 
 function cloneSpecialTypes(
   val: any,
@@ -39,6 +29,9 @@ function cloneSpecialTypes(
   }
 
   if (EJSON.isBinary(val)) {
+    if (val instanceof Uint8Array) {
+      return { handled: true, result: new Uint8Array(val) }
+    }
     const ret = EJSON.newBinary(val.length)
     for (let i = 0; i < val.length; i++) ret[i] = val[i] ?? 0
     return { handled: true, result: ret }
@@ -61,18 +54,22 @@ function cloneSpecialTypes(
 export const clone = (rootVal: any) => {
   const set = new WeakSet()
 
-  function cloneArray(arr: any[], depth: number) {
-    set.add(arr)
+  function cloneArray(arr: ArrayLike<any>, depth: number): any[] {
+    const out: any[] = []
 
-    return arr
-      .map(val => {
-        if (isObjectAndNotNull(val)) {
-          if (set.has(val as object)) return undefined
-          set.add(val as object)
-        }
-        return internalClone(val, depth + 1)
-      })
-      .filter(val => val !== undefined)
+    for (let i = 0; i < arr.length; i++) {
+      const val = arr[i]
+      if (isObjectAndNotNull(val)) {
+        if (set.has(val as object)) continue
+        set.add(val as object)
+      }
+      const cloned = internalClone(val, depth + 1)
+      if (cloned !== undefined) {
+        out.push(cloned)
+      }
+    }
+
+    return out
   }
 
   function internalClone(internalVal: any, depth = 0): any {
@@ -80,31 +77,45 @@ export const clone = (rootVal: any) => {
       throw new RangeError('Maximum EJSON nesting depth exceeded')
     }
 
-    const primitiveResult = clonePrimitive(internalVal)
-    if (primitiveResult.handled) return primitiveResult.result
+    if (internalVal === null || !isObject(internalVal)) {
+      return internalVal
+    }
+    if (internalVal instanceof Date) {
+      return new Date(internalVal.getTime())
+    }
+    if (internalVal instanceof RegExp) {
+      return internalVal
+    }
 
     const specialResult = cloneSpecialTypes(internalVal, v =>
       internalClone(v, depth + 1),
     )
     if (specialResult.handled) return specialResult.result
 
-    if (Array.isArray(internalVal)) return cloneArray(internalVal, depth)
+    if (Array.isArray(internalVal)) {
+      set.add(internalVal)
+      return cloneArray(internalVal, depth)
+    }
 
     if (isArguments(internalVal)) {
       set.add(internalVal)
-      return cloneArray(Array.from(internalVal), depth)
+      return cloneArray(internalVal, depth)
     }
 
     set.add(internalVal)
 
     const ret: Record<string, unknown> = {}
-    keysOf(internalVal).forEach(key => {
-      if (isObjectAndNotNull(internalVal[key])) {
-        if (set.has(internalVal[key])) return
-        set.add(internalVal[key])
+    const keys = Object.keys(internalVal)
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i]
+      if (key === undefined) continue
+      const val = internalVal[key]
+      if (isObjectAndNotNull(val)) {
+        if (set.has(val)) continue
+        set.add(val)
       }
-      defineOwnProperty(ret, key, internalClone(internalVal[key], depth + 1))
-    })
+      defineOwnProperty(ret, key, internalClone(val, depth + 1))
+    }
 
     return ret
   }

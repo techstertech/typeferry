@@ -45,6 +45,17 @@ import {
 } from './security-headers'
 import { AUTH_TIMEOUT_MS } from './ws-shared'
 
+const RPC_PATH = '/__h'
+const CLIENT_ID_HEADER_PATTERN = /^[a-zA-Z0-9-]{1,64}$/
+const FAST_TEXT_CONTENT_TYPE = 'text/plain; charset=UTF-8'
+
+interface NodeTransportRoutes {
+  readonly baseRouteCount: number
+  readonly originAllowed: (origin: string | undefined) => boolean
+  readonly origins: readonly string[] | undefined
+  readonly rpcBodyPolicy: { readonly maxSize: number; readonly streaming: boolean }
+}
+
 /**
  * Node.js HTTP transport backed by a Hono application.
  *
@@ -60,6 +71,7 @@ export class NodeHonoTransport {
   private securityHeaders: ResolvedSecurityHeaders
   private healthPath: string | undefined
   private listeningStarted = false
+  private fastRouteState: NodeTransportRoutes
 
   constructor(
     server: Server,
@@ -87,23 +99,39 @@ export class NodeHonoTransport {
     )
     this.app = new Hono()
 
+    const originAllowed = createOriginChecker(origins, allowOriginless)
+
     this.setupMiddleware(
       origins,
+      originAllowed,
       limit,
       maxRequestBodySize,
       requestBodySizeLimits,
-      allowOriginless,
     )
+    this.fastRouteState = {
+      baseRouteCount: this.app.routes.length,
+      originAllowed,
+      origins,
+      rpcBodyPolicy: getRequestBodyPolicy(
+        RPC_PATH,
+        maxRequestBodySize,
+        requestBodySizeLimits,
+      ),
+    }
+
     const honoListener = getRequestListener((request, env) =>
       this.handleFetch(request, env as HttpBindings),
     )
     this.http = createServer((request, response) => {
       if (isRpcPath(request.url) && hasDuplicateRawOrigin(request.rawHeaders)) {
-        for (const [name, value] of this.securityHeaders.headers) {
-          response.setHeader(name, value)
-        }
+        this.applyNodeSecurityHeaders(response)
         response.statusCode = 403
         response.end('Forbidden')
+        return
+      }
+
+      if (this.canUseFastRpcPath(request)) {
+        void this.handleFastNodeRpc(request, response)
         return
       }
 
@@ -188,10 +216,10 @@ export class NodeHonoTransport {
 
   private setupMiddleware(
     origins: string[] | undefined,
+    originAllowed: (origin: string | undefined) => boolean,
     limit: RateLimit,
     maxRequestBodySize: number,
     requestBodySizeLimits: readonly RequestBodySizeLimit[],
-    allowOriginless: boolean,
   ): void {
     validateRequestBodyLimits(maxRequestBodySize, requestBodySizeLimits)
 
@@ -207,8 +235,6 @@ export class NodeHonoTransport {
     ) {
       this.app.use('*', createSecurityHeadersMiddleware(this.securityHeaders))
     }
-
-    const originAllowed = createOriginChecker(origins, allowOriginless)
 
     // Application routes such as static assets and health checks are outside
     // RPC origin admission. Browser navigation does not supply an Origin.
@@ -318,56 +344,202 @@ export class NodeHonoTransport {
   // TypeFerry RPC handler
   // ---------------------------------------------------------------------------
 
-  private async handleRpc(c: Context): Promise<Response> {
-    const body = await c.req.text()
-    const transport = this.parseTransport(body)
-
-    if (!transport.payload) {
-      return c.text(
-        Presentation.encode({
-          type: PayloadType.ERROR,
-          message: Errors.INVALID_REQUEST,
-        }),
-      )
+  private hasCustomRpcMiddleware(): boolean {
+    const { routes } = this.app
+    if (routes.length === this.fastRouteState.baseRouteCount) {
+      return false
     }
 
-    return this.dispatchRpc(c, {
-      payload: transport.payload,
-      context: transport.context,
-    })
+    for (let i = this.fastRouteState.baseRouteCount; i < routes.length; i++) {
+      const route = routes[i]
+      if (!route) continue
+      if (route.method !== 'ALL' && route.method !== 'POST') continue
+      if (
+        route.path === '*' ||
+        route.path === '/*' ||
+        route.path === RPC_PATH ||
+        route.path.startsWith(`${RPC_PATH}/`)
+      ) {
+        return true
+      }
+    }
+
+    return false
   }
 
-  private async dispatchRpc(
-    c: Context,
-    transport: { payload: Record<string, unknown>; context: unknown },
-  ): Promise<Response> {
-    const { payload } = transport
+  private canUseFastRpcPath(request: IncomingMessage): boolean {
+    return (
+      request.method === 'POST' &&
+      isExactRpcPath(request.url) &&
+      !this.server.requestListener &&
+      !this.fastRouteState.rpcBodyPolicy.streaming &&
+      !this.hasCustomRpcMiddleware()
+    )
+  }
 
+  private applyNodeSecurityHeaders(response: ServerResponse): void {
+    for (const [name, value] of this.securityHeaders.headers) {
+      if (!response.hasHeader(name)) {
+        response.setHeader(name, value)
+      }
+    }
+    if (
+      this.securityHeaders.removePoweredBy &&
+      response.hasHeader('X-Powered-By')
+    ) {
+      response.removeHeader('X-Powered-By')
+    }
+  }
+
+  private async handleFastNodeRpc(
+    request: IncomingMessage,
+    response: ServerResponse,
+  ): Promise<void> {
+    try {
+      if (!this.server.acceptConnections) {
+        response.setHeader(
+          'Retry-After',
+          String(SERVER_NOT_READY_RESPONSE.retryAfterSeconds),
+        )
+        this.applyNodeSecurityHeaders(response)
+        response.statusCode = SERVER_NOT_READY_RESPONSE.status
+        response.end(SERVER_NOT_READY_RESPONSE.body)
+        return
+      }
+
+      const rawOrigin = request.headers.origin
+      const origin = Array.isArray(rawOrigin) ? rawOrigin[0] : rawOrigin
+      if (!this.fastRouteState.originAllowed(origin)) {
+        this.applyNodeSecurityHeaders(response)
+        response.statusCode = 403
+        response.end('Forbidden')
+        return
+      }
+
+      const allowedOrigins = this.fastRouteState.origins
+      if (allowedOrigins !== undefined) {
+        response.setHeader('Vary', 'Origin')
+        response.setHeader('Access-Control-Allow-Credentials', 'true')
+        if (origin !== undefined && allowedOrigins.includes(origin)) {
+          response.setHeader('Access-Control-Allow-Origin', origin)
+        }
+      }
+
+      if (this.httpRateLimiter) {
+        const rateResult = this.httpRateLimiter.check(
+          request.socket?.remoteAddress,
+        )
+        response.setHeader('RateLimit-Limit', String(rateResult.limit))
+        response.setHeader(
+          'RateLimit-Remaining',
+          String(rateResult.remaining),
+        )
+        response.setHeader(
+          'RateLimit-Reset',
+          String(rateResult.resetSeconds),
+        )
+        if (!rateResult.allowed) {
+          this.applyNodeSecurityHeaders(response)
+          response.statusCode = 429
+          response.end('Too Many Requests')
+          return
+        }
+      }
+
+      const body = await readBoundedNodeBody(
+        request,
+        this.fastRouteState.rpcBodyPolicy.maxSize,
+      )
+      if (body === null) {
+        this.applyNodeSecurityHeaders(response)
+        response.statusCode = 413
+        response.end('Request Entity Too Large')
+        return
+      }
+
+      const req = this.buildNodeTypeFerryRequest(request)
+      const res = this.buildNodeTypeFerryResponse(response)
+      const rawClientIdHeader = request.headers[CLIENT_ID_HEADER_KEY]
+      const rawClientId = Array.isArray(rawClientIdHeader)
+        ? rawClientIdHeader[0]
+        : rawClientIdHeader
+
+      const encoded = await this.dispatchRpcCore(req, res, rawClientId, body)
+      if (response.writableEnded || response.destroyed) return
+
+      this.applyNodeSecurityHeaders(response)
+      response.statusCode = 200
+      response.setHeader('Content-Type', FAST_TEXT_CONTENT_TYPE)
+      response.end(encoded)
+    } catch {
+      if (!response.writableEnded && !response.destroyed) {
+        if (!response.headersSent) {
+          this.applyNodeSecurityHeaders(response)
+          response.statusCode = 500
+          response.end('Internal Server Error')
+        } else {
+          response.end()
+        }
+      }
+    }
+  }
+
+  private async handleRpc(c: Context): Promise<Response> {
+    const body = await c.req.text()
+    const encoded = await this.dispatchRpcCore(
+      this.buildTypeFerryRequest(c),
+      this.buildTypeFerryResponse(c),
+      c.req.header(CLIENT_ID_HEADER_KEY),
+      body,
+    )
+    return c.text(encoded)
+  }
+
+  private async dispatchRpcCore(
+    req: TypeFerryRequest,
+    res: TypeFerryResponse,
+    rawClientId: string | undefined,
+    body: string,
+  ): Promise<string> {
+    const transport = this.parseTransport(body)
+    if (!transport.payload) {
+      return Presentation.encode({
+        type: PayloadType.ERROR,
+        message: Errors.INVALID_REQUEST,
+      })
+    }
+
+    const { payload } = transport
     const method = this.server.getMethod(payload.method as string)
     if (!method) {
-      if (payload.void === true) return c.text('', 200)
+      if (payload.void === true) return ''
 
-      return this.rpcError(c, Errors.METHOD_NOT_FOUND, {
+      return this.encodeRpcError(Errors.METHOD_NOT_FOUND, {
         method: payload.method,
       })
     }
 
-    const clientNode = await this.buildClientNode(c, transport.context)
+    const clientNode = await this.buildClientNodeFromParts(
+      req,
+      res,
+      rawClientId,
+      transport.context,
+    )
 
     try {
       if (method.isProtected && !clientNode.authenticated) {
-        if (payload.void === true) return c.text('', 200)
+        if (payload.void === true) return ''
 
-        return this.rpcError(c, Errors.METHOD_FORBIDDEN, {
+        return this.encodeRpcError(Errors.METHOD_FORBIDDEN, {
           method: payload.method,
         })
       }
 
       try {
         const result = await method.exec(payload.params, clientNode)
-        return this.rpcSuccess(c, result, payload)
+        return this.encodeRpcSuccess(result, payload)
       } catch (error) {
-        return this.handleRpcError(c, error, payload, clientNode, method)
+        return this.handleRpcErrorCore(error, payload, clientNode, method)
       }
     } finally {
       this.server.removeClientFromUserIndex(clientNode)
@@ -431,6 +603,34 @@ export class NodeHonoTransport {
     }
   }
 
+  private buildNodeTypeFerryRequest(request: IncomingMessage): TypeFerryRequest {
+    const ip = request.socket?.remoteAddress
+
+    return {
+      headers: request.headers,
+      ...(ip === undefined ? {} : { ip }),
+      path: RPC_PATH,
+      get: (name: string) => {
+        const raw = request.headers[name.toLowerCase()]
+        return Array.isArray(raw) ? raw.join(', ') : raw
+      },
+    }
+  }
+
+  private buildNodeTypeFerryResponse(
+    response: ServerResponse,
+  ): TypeFerryResponse {
+    return {
+      setHeader: (name: string, value: string) => {
+        if (name.toLowerCase() === 'set-cookie') {
+          response.appendHeader(name, value)
+        } else {
+          response.setHeader(name, value)
+        }
+      },
+    }
+  }
+
   private buildClientNodeFromContext(c: Context): ClientNode {
     const req = this.buildTypeFerryRequest(c)
     const res = this.buildTypeFerryResponse(c)
@@ -439,14 +639,16 @@ export class NodeHonoTransport {
     return node
   }
 
-  private async buildClientNode(
-    c: Context,
+  private async buildClientNodeFromParts(
+    req: TypeFerryRequest,
+    res: TypeFerryResponse,
+    rawClientId: string | undefined,
     context: unknown,
   ): Promise<ClientNode> {
-    const node = this.buildClientNodeFromContext(c)
-    const rawClientId = c.req.header(CLIENT_ID_HEADER_KEY)
+    const node = new ClientNode(this.server, null, req, res)
+    node.setTrackingProperties(req)
     node.uuid =
-      rawClientId && /^[a-zA-Z0-9-]{1,64}$/.test(rawClientId)
+      rawClientId && CLIENT_ID_HEADER_PATTERN.test(rawClientId)
         ? rawClientId
         : ''
     const filteredContext = filterAllowedContext(
@@ -525,46 +727,40 @@ export class NodeHonoTransport {
     }
   }
 
-  private rpcError(
-    c: Context,
+  private encodeRpcError(
     message: string,
     extra?: Record<string, unknown>,
-  ): Response {
+  ): string {
     const payload: Record<string, unknown> = {
       type: PayloadType.ERROR,
       message,
       ...extra,
     }
-    return c.text(Presentation.encode(payload))
+    return Presentation.encode(payload)
   }
 
-  private rpcSuccess(
-    c: Context,
+  private encodeRpcSuccess(
     result: unknown,
     payload: Record<string, unknown>,
-  ): Response {
-    return c.text(
-      Presentation.encode({
-        type: PayloadType.RESULT,
-        uuid: payload.uuid,
-        method: payload.method,
-        result,
-      }),
-    )
+  ): string {
+    return Presentation.encode({
+      type: PayloadType.RESULT,
+      uuid: payload.uuid,
+      method: payload.method,
+      result,
+    })
   }
 
-  private handleRpcError(
-    c: Context,
+  private handleRpcErrorCore(
     error: unknown,
     payload: Record<string, unknown>,
     clientNode: ClientNode,
     method: Method<any, any>,
-  ): Response {
+  ): string {
     if (error instanceof PublicError) {
-      if (payload.void) return c.text('', 200)
+      if (payload.void) return ''
 
-      return this.rpcError(
-        c,
+      return this.encodeRpcError(
         error.message,
         payload.uuid ? { uuid: payload.uuid } : undefined,
       )
@@ -588,7 +784,7 @@ export class NodeHonoTransport {
       userAgent: clientNode.userAgent,
     })
 
-    if (payload.void) return c.text('', 200)
+    if (payload.void) return ''
 
     if (error instanceof SchemaValidationError) {
       const p: Record<string, unknown> = {
@@ -597,11 +793,10 @@ export class NodeHonoTransport {
         errors: error.errors,
       }
       if (payload.uuid) p.uuid = payload.uuid
-      return c.text(Presentation.encode(p))
+      return Presentation.encode(p)
     }
 
-    return this.rpcError(
-      c,
+    return this.encodeRpcError(
       Errors.INTERNAL_ERROR,
       payload.uuid ? { uuid: payload.uuid } : undefined,
     )
@@ -747,6 +942,82 @@ function filterAllowedContext(
     }
   }
   return filtered
+}
+
+function isExactRpcPath(rawUrl: string | undefined): boolean {
+  if (!rawUrl) return false
+  if (rawUrl === RPC_PATH) return true
+  const queryIndex = rawUrl.indexOf('?')
+  return queryIndex !== -1 && rawUrl.slice(0, queryIndex) === RPC_PATH
+}
+
+function readBoundedNodeBody(
+  request: IncomingMessage,
+  maxSize: number,
+): Promise<string | null> {
+  const rawLength = request.headers['content-length']
+  if (typeof rawLength === 'string') {
+    const parsedLength = Number(rawLength)
+    if (Number.isFinite(parsedLength) && parsedLength > maxSize) {
+      request.resume()
+      return Promise.resolve(null)
+    }
+  }
+
+  return new Promise((resolve, reject) => {
+    let firstChunk: Buffer | undefined
+    let chunks: Buffer[] | undefined
+    let totalBytes = 0
+    let settled = false
+
+    const cleanup = (): void => {
+      request.off('data', onData)
+      request.off('end', onEnd)
+      request.off('error', onError)
+    }
+
+    const onData = (chunk: Buffer): void => {
+      totalBytes += chunk.length
+      if (totalBytes > maxSize) {
+        settled = true
+        cleanup()
+        request.resume()
+        resolve(null)
+        return
+      }
+      if (firstChunk === undefined) {
+        firstChunk = chunk
+      } else if (chunks === undefined) {
+        chunks = [firstChunk, chunk]
+      } else {
+        chunks.push(chunk)
+      }
+    }
+
+    const onEnd = (): void => {
+      if (settled) return
+      settled = true
+      cleanup()
+      if (firstChunk === undefined) {
+        resolve('')
+      } else if (chunks === undefined) {
+        resolve(firstChunk.toString('utf8'))
+      } else {
+        resolve(Buffer.concat(chunks, totalBytes).toString('utf8'))
+      }
+    }
+
+    const onError = (error: Error): void => {
+      if (settled) return
+      settled = true
+      cleanup()
+      reject(error)
+    }
+
+    request.on('data', onData)
+    request.once('end', onEnd)
+    request.once('error', onError)
+  })
 }
 
 function isRpcPath(rawUrl: string | undefined): boolean {

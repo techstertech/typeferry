@@ -49,11 +49,20 @@ function readBase64Char(value: string, index: number): number {
   return decoded
 }
 
+const STRICT_BASE64_PATTERN =
+  /^(?:[A-Za-z0-9+/_-]{4})*(?:[A-Za-z0-9+/_-]{2}==|[A-Za-z0-9+/_-]{3}=)?$/
+
 /**
  * Encodes binary payloads for EJSON without relying on a CJS-only dependency
  * that breaks browser ESM loading in source-first consumers.
  */
 export function encodeBase64(bytes: ArrayLike<number>): string {
+  if (typeof Buffer !== 'undefined' && bytes instanceof Uint8Array) {
+    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString(
+      'base64',
+    )
+  }
+
   let output = ''
 
   for (let index = 0; index < bytes.length; index += 3) {
@@ -77,6 +86,27 @@ export function encodeBase64(bytes: ArrayLike<number>): string {
  * behavior for runtimes without `Uint8Array`.
  */
 export function decodeBase64(value: string): Uint8Array | ReturnType<typeof newBinary> {
+  if (typeof Buffer !== 'undefined' && typeof Uint8Array !== 'undefined') {
+    if (value.length % 4 !== 0) {
+      throw new Error('Invalid base64 string length')
+    }
+    if (value.length === 0) {
+      return new Uint8Array(0)
+    }
+    if (!STRICT_BASE64_PATTERN.test(value)) {
+      throw new Error('Invalid base64 character')
+    }
+
+    const normalized =
+      value.includes('-') || value.includes('_')
+        ? value.replaceAll('-', '+').replaceAll('_', '/')
+        : value
+    const decoded = Buffer.from(normalized, 'base64')
+    const result = new Uint8Array(decoded.byteLength)
+    result.set(decoded)
+    return result
+  }
+
   const { validLength, placeholderLength } = getBase64Lengths(value)
   const outputLength =
     ((validLength + placeholderLength) * 3) / 4 - placeholderLength

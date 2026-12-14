@@ -11,11 +11,20 @@ interface RateLimitOptions {
   max: number
 }
 
+/** Result of evaluating a fixed-window peer rate limit check. */
+export interface RateLimitCheckResult {
+  readonly allowed: boolean
+  readonly limit: number
+  readonly remaining: number
+  readonly resetSeconds: number
+}
+
 const MILLISECONDS_PER_SECOND = 1000
 const MAX_RATE_LIMIT_BUCKETS = 100_000
 
 /** Hono middleware whose cleanup timer follows its owning transport lifecycle. */
 export type DisposableRateLimiter = MiddlewareHandler & {
+  check(peerAddress: string | undefined): RateLimitCheckResult
   close(): void
 }
 
@@ -35,8 +44,7 @@ export function rateLimiter(opts: RateLimitOptions): DisposableRateLimiter {
   // A limiter must never keep an otherwise-closed Node process alive.
   cleanupTimer.unref()
 
-  const middleware: DisposableRateLimiter = async (c, next) => {
-    const peerAddress = getConnInfo(c).remote.address
+  const check = (peerAddress: string | undefined): RateLimitCheckResult => {
     const now = Date.now()
 
     let entry = store.get(peerAddress)
@@ -59,22 +67,31 @@ export function rateLimiter(opts: RateLimitOptions): DisposableRateLimiter {
 
     entry.count++
 
-    c.header('RateLimit-Limit', String(opts.max))
-    c.header('RateLimit-Remaining', String(Math.max(0, opts.max - entry.count)))
-    c.header(
-      'RateLimit-Reset',
-      String(
-        Math.ceil(Math.max(0, entry.resetAt - now) / MILLISECONDS_PER_SECOND),
+    return {
+      allowed: entry.count <= opts.max,
+      limit: opts.max,
+      remaining: Math.max(0, opts.max - entry.count),
+      resetSeconds: Math.ceil(
+        Math.max(0, entry.resetAt - now) / MILLISECONDS_PER_SECOND,
       ),
-    )
+    }
+  }
 
-    if (entry.count > opts.max) {
+  const middleware: DisposableRateLimiter = async (c, next) => {
+    const result = check(getConnInfo(c).remote.address)
+
+    c.header('RateLimit-Limit', String(result.limit))
+    c.header('RateLimit-Remaining', String(result.remaining))
+    c.header('RateLimit-Reset', String(result.resetSeconds))
+
+    if (!result.allowed) {
       return c.text('Too Many Requests', 429)
     }
 
     await next()
   }
 
+  middleware.check = check
   middleware.close = (): void => {
     clearInterval(cleanupTimer)
     store.clear()

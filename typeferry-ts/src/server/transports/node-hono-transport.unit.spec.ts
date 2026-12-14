@@ -645,4 +645,155 @@ describe('NodeHonoTransport', () => {
       await server.close()
     }
   })
+
+  it('preserves Hono middleware for app routes while serving POST /__h and falls back when a route intercepts /__h', async () => {
+    const server = await createServer({ origins: ['http://allowed.example'] })
+    let middlewareRan = 0
+
+    server.app.use('*', async (c, next) => {
+      middlewareRan += 1
+      c.header('x-custom-hono-mw', 'yes')
+      await next()
+    })
+    server.app.get('/custom', c => c.text('custom-ok'))
+    server.addMethod('fast:mw-fallback', () => ({ ok: true }))
+
+    try {
+      const customRes = await fetch(`http://${LOCAL_HOST}:${server.port}/custom`, {
+        headers: { origin: 'http://allowed.example' },
+      })
+      expect(customRes.status).toBe(200)
+      expect(customRes.headers.get('x-custom-hono-mw')).toBe('yes')
+      expect(await customRes.text()).toBe('custom-ok')
+      expect(middlewareRan).toBe(1)
+
+      const rpcRes = await fetch(`http://${LOCAL_HOST}:${server.port}/__h`, {
+        method: 'POST',
+        headers: { origin: 'http://allowed.example' },
+        body: rpcBody('fast:mw-fallback'),
+      })
+      expect(rpcRes.status).toBe(200)
+      expect(EJSON.parse(await rpcRes.text())).toMatchObject({ result: { ok: true } })
+
+      // Verify Hono fallback also works when an observer is attached dynamically.
+      let observedUrl: string | undefined
+      server.requestListener = (req) => {
+        observedUrl = req.url
+      }
+      const observedRpcRes = await fetch(`http://${LOCAL_HOST}:${server.port}/__h`, {
+        method: 'POST',
+        headers: { origin: 'http://allowed.example' },
+        body: rpcBody('fast:mw-fallback'),
+      })
+      expect(observedRpcRes.status).toBe(200)
+      expect(observedUrl).toBe('/__h')
+    } finally {
+      await server.close()
+    }
+  })
+
+  it('enforces CORS, security headers, shared rate limits, body limits, auth timeout, and RPC errors on POST /__h', async () => {
+    const server = new Server({
+      globalInstance: false,
+      host: LOCAL_HOST,
+      port: 0,
+      origins: ['http://allowed.example'],
+      allowOriginless: false,
+      maxRequestBodySize: 256,
+      rateLimit: { max: 2, interval: 60_000 },
+      authTimeoutMs: 40,
+    })
+    await server.isReady()
+    server.setAuth({
+      auth: async (ctx) => {
+        if (ctx.token === 'slow') {
+          await delay(120)
+          return { user: { _id: 'late' } }
+        }
+        return ctx.token === 'valid' ? { user: { _id: 'u1' } } : false
+      },
+      logIn: () => true,
+    })
+    server.addMethod('fast:public', () => ({ ok: 1 }))
+    server.addMethod('fast:protected', function () {
+      return this.userId
+    }, { protected: true })
+    server.addMethod('fast:void', () => 'ignored')
+
+    try {
+      // Disallowed origin -> 403 + security headers
+      const denied = await fetch(`http://${LOCAL_HOST}:${server.port}/__h`, {
+        method: 'POST',
+        headers: { origin: 'http://evil.example' },
+        body: rpcBody('fast:public'),
+      })
+      expect(denied.status).toBe(403)
+      expect(denied.headers.get('x-content-type-options')).toBe('nosniff')
+
+      // Allowed origin -> 200 + CORS + RateLimit headers (consumes 1/2)
+      const okRes = await fetch(`http://${LOCAL_HOST}:${server.port}/__h`, {
+        method: 'POST',
+        headers: { origin: 'http://allowed.example' },
+        body: rpcBody('fast:public'),
+      })
+      expect(okRes.status).toBe(200)
+      expect(okRes.headers.get('access-control-allow-origin')).toBe('http://allowed.example')
+      expect(okRes.headers.get('access-control-allow-credentials')).toBe('true')
+      expect(okRes.headers.get('ratelimit-limit')).toBe('2')
+      expect(okRes.headers.get('ratelimit-remaining')).toBe('1')
+
+      // Protected auth timeout -> METHOD_FORBIDDEN (consumes 2/2)
+      const slowAuth = await fetch(`http://${LOCAL_HOST}:${server.port}/__h`, {
+        method: 'POST',
+        headers: {
+          origin: 'http://allowed.example',
+          'x-auth-token': 'slow',
+        },
+        body: rpcBody('fast:protected'),
+      })
+      expect(slowAuth.status).toBe(200)
+      expect(EJSON.parse(await slowAuth.text())).toMatchObject({
+        type: 'error',
+        message: 'Method Forbidden',
+      })
+
+      // 3rd request -> 429 Too Many Requests
+      const limited = await fetch(`http://${LOCAL_HOST}:${server.port}/__h`, {
+        method: 'POST',
+        headers: { origin: 'http://allowed.example' },
+        body: rpcBody('fast:public'),
+      })
+      expect(limited.status).toBe(429)
+      expect(limited.headers.get('ratelimit-remaining')).toBe('0')
+
+      // Check chunked / buffered body limit 413 on a fresh server without hitting rate limit
+      const sizedServer = await createServer({
+        maxRequestBodySize: 64,
+        origins: ['http://allowed.example'],
+      })
+      try {
+        const oversized = await new Promise<number>((resolve, reject) => {
+          const req = createHttpRequest(
+            {
+              host: LOCAL_HOST,
+              port: sizedServer.port,
+              path: '/__h',
+              method: 'POST',
+              headers: { origin: 'http://allowed.example' },
+            },
+            res => resolve(res.statusCode ?? 0),
+          )
+          req.on('error', reject)
+          req.write('{"context":{},"payload":{"method":"a","params":"')
+          req.write('x'.repeat(100))
+          req.end('"}}')
+        })
+        expect(oversized).toBe(413)
+      } finally {
+        await sizedServer.close()
+      }
+    } finally {
+      await server.close()
+    }
+  })
 })

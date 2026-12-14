@@ -1,7 +1,5 @@
 /**
- * for both arrays and objects. Tries its best to just
- * use the object you hand it, but may return something
- * different if the object you hand it itself needs changing.
+ * In-place EJSON type adjustment for freshly parsed JSON trees.
  */
 import { fromJSONValueHelper } from './helpers/from-json-value-helper'
 import {
@@ -9,7 +7,6 @@ import {
   defineOwnProperty,
   isObject,
   isObjectRecord,
-  keysOf,
 } from './utils'
 
 export const adjustTypesFromJSONValue = (obj: unknown, depth = 0): unknown => {
@@ -17,8 +14,23 @@ export const adjustTypesFromJSONValue = (obj: unknown, depth = 0): unknown => {
     throw new RangeError('Maximum EJSON nesting depth exceeded')
   }
 
-  if (obj === null) {
-    return null
+  if (obj === null || !isObject(obj)) {
+    return obj
+  }
+
+  if (Array.isArray(obj)) {
+    for (let i = 0; i < obj.length; i++) {
+      const value: unknown = obj[i]
+      if (value !== null && isObject(value)) {
+        const changed = fromJSONValueHelper(value, depth)
+        if (value !== changed) {
+          obj[i] = changed
+        } else {
+          adjustTypesFromJSONValue(value, depth + 1)
+        }
+      }
+    }
+    return obj
   }
 
   const maybeChanged = fromJSONValueHelper(obj, depth)
@@ -26,25 +38,22 @@ export const adjustTypesFromJSONValue = (obj: unknown, depth = 0): unknown => {
     return maybeChanged
   }
 
-  // Other atoms are unchanged.
-  if (!isObject(obj)) {
-    return obj
-  }
-
   if (!isObjectRecord(obj)) return obj
 
-  keysOf(obj).forEach(key => {
+  const keys = Object.keys(obj)
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i]
+    if (key === undefined) continue
     const value = obj[key]
-    if (isObject(value)) {
+    if (value !== null && isObject(value)) {
       const changed = fromJSONValueHelper(value, depth)
       if (value !== changed) {
         defineOwnProperty(obj, key, changed)
-        return
+      } else {
+        adjustTypesFromJSONValue(value, depth + 1)
       }
-      // if we get here, value is an object but not adjustable
-      // at this level.  recurse.
-      adjustTypesFromJSONValue(value, depth + 1)
     }
-  })
+  }
+
   return obj
 }
