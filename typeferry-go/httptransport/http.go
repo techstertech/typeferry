@@ -48,26 +48,23 @@ type Options struct {
 	SecurityHeaders *SecurityHeadersOptions
 }
 
+type rateWindow struct {
+	count   int
+	resetAt time.Time
+}
+
 type limiter struct {
 	mu        sync.Mutex
-	entries   map[string][]time.Time
+	entries   map[string]rateWindow
 	max       int
 	window    time.Duration
 	lastSweep time.Time
 }
 
 func (limit *limiter) sweepLocked(now time.Time) {
-	for entryKey, instants := range limit.entries {
-		kept := instants[:0]
-		for _, instant := range instants {
-			if now.Sub(instant) < limit.window {
-				kept = append(kept, instant)
-			}
-		}
-		if len(kept) == 0 {
+	for entryKey, entry := range limit.entries {
+		if !now.Before(entry.resetAt) {
 			delete(limit.entries, entryKey)
-		} else {
-			limit.entries[entryKey] = kept
 		}
 	}
 	limit.lastSweep = now
@@ -80,27 +77,26 @@ func (limit *limiter) consume(key string) (bool, int, time.Duration) {
 	if limit.lastSweep.IsZero() || now.Sub(limit.lastSweep) >= limit.window {
 		limit.sweepLocked(now)
 	}
-	old := limit.entries[key]
-	kept := old[:0]
-	for _, instant := range old {
-		if now.Sub(instant) < limit.window {
-			kept = append(kept, instant)
+
+	entry, exists := limit.entries[key]
+	if !exists || !now.Before(entry.resetAt) {
+		if !exists && len(limit.entries) >= maxLimiterEntries {
+			// Evict one entry when saturated so distinct-IP floods remain bounded.
+			for k := range limit.entries {
+				delete(limit.entries, k)
+				break
+			}
 		}
+		limit.entries[key] = rateWindow{count: 1, resetAt: now.Add(limit.window)}
+		return true, limit.max - 1, limit.window
 	}
-	if _, exists := limit.entries[key]; !exists && len(limit.entries) >= maxLimiterEntries {
-		// Evict one entry when saturated so distinct-IP floods remain bounded.
-		for k := range limit.entries {
-			delete(limit.entries, k)
-			break
-		}
+
+	if entry.count >= limit.max {
+		return false, 0, entry.resetAt.Sub(now)
 	}
-	if len(kept) >= limit.max {
-		limit.entries[key] = kept
-		return false, 0, limit.window - now.Sub(kept[0])
-	}
-	kept = append(kept, now)
-	limit.entries[key] = kept
-	return true, limit.max - len(kept), limit.window - now.Sub(kept[0])
+	entry.count++
+	limit.entries[key] = entry
+	return true, limit.max - entry.count, entry.resetAt.Sub(now)
 }
 
 // Handler applies transport-level origin, size, and rate policy before calling
@@ -144,7 +140,7 @@ func New(server *runtime.Server, options Options) *Handler {
 		securityHeaders: resolveSecurityHeaders(options.DisableSecurityHeaders, options.SecurityHeaders, production),
 	}
 	if !options.DisableRateLimit {
-		handler.limit = &limiter{entries: make(map[string][]time.Time), max: options.RateLimitMax, window: options.RateLimitWindow}
+		handler.limit = &limiter{entries: make(map[string]rateWindow), max: options.RateLimitMax, window: options.RateLimitWindow}
 	}
 	return handler
 }

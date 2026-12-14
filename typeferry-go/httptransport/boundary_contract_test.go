@@ -116,7 +116,7 @@ func TestDisabledLimiterOmitsQuotaHeaders(t *testing.T) {
 }
 
 func TestLimiterResetFollowsOldestRequest(t *testing.T) {
-	limit := &limiter{entries: map[string][]time.Time{"client": {time.Now().Add(-1500 * time.Millisecond)}}, max: 3, window: 2500 * time.Millisecond}
+	limit := &limiter{entries: map[string]rateWindow{"client": {count: 1, resetAt: time.Now().Add(time.Second)}}, max: 3, window: 2500 * time.Millisecond}
 	allowed, remaining, reset := limit.consume("client")
 	if !allowed || remaining != 1 || reset > time.Second || reset <= 500*time.Millisecond {
 		t.Fatalf("consume = %t, %d, %s; want reset to the current window", allowed, remaining, reset)

@@ -1,0 +1,4321 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-14T01:00:45.126Z",
+  "date": "2026-12-13",
+  "mode": "full",
+  "environment": {
+    "date": "2026-12-13",
+    "generatedAt": "2026-12-14T01:00:45.126Z",
+    "gitSha": "0ffb7dd",
+    "gitDirty": true,
+    "hostMachine": "Mac Studio (Apple M3 Ultra)",
+    "cpuModel": "Apple M3 Ultra",
+    "cpuCores": 28,
+    "osPlatform": "darwin",
+    "osRelease": "27.2.0",
+    "nodeVersion": "v24.19.0",
+    "typeferryVersion": "0.40.2",
+    "serverRuntime": "go version go1.27.5 darwin/arm64 (typeferry-go)"
+  },
+  "microPhases": [
+    {
+      "id": "ejson.encode.small",
+      "label": "EJSON.stringify (small echo)",
+      "iterations": 50000,
+      "totalMs": 6.329291,
+      "usPerOp": 0.12658582,
+      "opsPerSec": 7899778.979983699,
+      "payloadBytes": 24
+    },
+    {
+      "id": "ejson.decode.small",
+      "label": "EJSON.parse (small echo)",
+      "iterations": 50000,
+      "totalMs": 13.987667,
+      "usPerOp": 0.27975333999999996,
+      "opsPerSec": 3574577.5188957527,
+      "payloadBytes": 24
+    },
+    {
+      "id": "ejson.encode.crud",
+      "label": "EJSON.stringify (CRUD payload)",
+      "iterations": 25000,
+      "totalMs": 5.50925,
+      "usPerOp": 0.22037,
+      "opsPerSec": 4537822.752643282,
+      "payloadBytes": 99
+    },
+    {
+      "id": "ejson.decode.crud",
+      "label": "EJSON.parse (CRUD payload)",
+      "iterations": 25000,
+      "totalMs": 19.219583,
+      "usPerOp": 0.7687833199999999,
+      "opsPerSec": 1300756.6293191689,
+      "payloadBytes": 99
+    },
+    {
+      "id": "ejson.encode.large",
+      "label": "EJSON.stringify (large nested EJSON)",
+      "iterations": 1500,
+      "totalMs": 50.577708,
+      "usPerOp": 33.718472,
+      "opsPerSec": 29657.334413018478,
+      "payloadBytes": 19906
+    },
+    {
+      "id": "ejson.decode.large",
+      "label": "EJSON.parse (large nested EJSON)",
+      "iterations": 1500,
+      "totalMs": 148.879,
+      "usPerOp": 99.25266666666667,
+      "opsPerSec": 10075.296045782146,
+      "payloadBytes": 19906
+    },
+    {
+      "id": "auth.verifyAccessToken",
+      "label": "JWT VerifyAccessToken (HS256)",
+      "iterations": 25000,
+      "totalMs": 28.942917,
+      "usPerOp": 1.15771668,
+      "opsPerSec": 863769.1909215646,
+      "payloadBytes": 200
+    },
+    {
+      "id": "schema.zodSafeParse",
+      "label": "Go CRUD validator",
+      "iterations": 25000,
+      "totalMs": 5.278292,
+      "usPerOp": 0.21113168000000002,
+      "opsPerSec": 4736380.632219664,
+      "payloadBytes": 99
+    },
+    {
+      "id": "method.middlewareChain",
+      "label": "Go CRUD middlewares (2 steps)",
+      "iterations": 15000,
+      "totalMs": 10.642375,
+      "usPerOp": 0.7094916666666666,
+      "opsPerSec": 1409459.824522252,
+      "payloadBytes": 99
+    },
+    {
+      "id": "method.invokeDirect",
+      "label": "Server.Call (CRUD auth+validate+middleware)",
+      "iterations": 15000,
+      "totalMs": 28.334292,
+      "usPerOp": 1.8889528,
+      "opsPerSec": 529393.8525091786,
+      "payloadBytes": 99
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "ws-echo-seq",
+      "title": "WS Echo (Sequential)",
+      "transport": "ws",
+      "authenticated": false,
+      "clients": 1,
+      "inFlightPerClient": 1,
+      "concurrency": 1,
+      "warmupCalls": 500,
+      "measureCalls": 5000,
+      "profileCalls": 10000,
+      "description": "Sequential minimal RPC over persistent WebSocket",
+      "durationMs": 252.55391700000007,
+      "throughputCallsPerSec": 19797.75273095447,
+      "errors": 0,
+      "approxRequestBytes": 111,
+      "approxResponseBytes": 104,
+      "latency": {
+        "count": 5000,
+        "minMs": 0.03049999999996089,
+        "meanMs": 0.05043003899999974,
+        "p50Ms": 0.04770800000005693,
+        "p90Ms": 0.0640409999999747,
+        "p95Ms": 0.07400204999995595,
+        "p99Ms": 0.10821898999998858,
+        "maxMs": 0.2652500000000373
+      },
+      "serverResources": {
+        "cpuUserMs": 76.33100000000002,
+        "cpuSystemMs": 108.971,
+        "rssDeltaBytes": 0,
+        "heapUsedDeltaBytes": -475544,
+        "rssEndBytes": 19974408,
+        "heapUsedEndBytes": 1191568
+      },
+      "clientResources": {
+        "cpuUserMs": 109.747,
+        "cpuSystemMs": 62.09,
+        "rssDeltaBytes": 15400960,
+        "heapUsedDeltaBytes": -1224360,
+        "rssEndBytes": 156942336,
+        "heapUsedEndBytes": 27205632
+      },
+      "serverProfile": {
+        "role": "server",
+        "totalUs": 602520,
+        "activeUs": 150000,
+        "idleUs": 452520,
+        "idlePct": 75.10456084445329,
+        "sampleCount": 15,
+        "phases": [
+          {
+            "phase": "transport-ws",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 60000,
+            "inclusivePct": 40
+          },
+          {
+            "phase": "transport-http",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "ejson-decode",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "ejson-encode",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "auth-and-context",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "schema-validation",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "middleware-and-dispatch",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "method-cache",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "telemetry-and-events",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "handler-work",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "gc",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 10000,
+            "inclusivePct": 6.666666666666667
+          },
+          {
+            "phase": "node-runtime-other",
+            "selfUs": 150000,
+            "selfPct": 100,
+            "inclusiveUs": 150000,
+            "inclusivePct": 100
+          }
+        ],
+        "topHotspots": [
+          {
+            "functionName": "syscall.rawsyscalln",
+            "location": "syscall.rawsyscalln",
+            "phase": "node-runtime-other",
+            "selfUs": 120000,
+            "selfPct": 80,
+            "inclusiveUs": 120000,
+            "inclusivePct": 80
+          },
+          {
+            "functionName": "runtime.pcvalue",
+            "location": "runtime.pcvalue",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 6.666666666666667,
+            "inclusiveUs": 10000,
+            "inclusivePct": 6.666666666666667
+          },
+          {
+            "functionName": "runtime.pthread_cond_timedwait_relative_np",
+            "location": "runtime.pthread_cond_timedwait_relative_np",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 6.666666666666667,
+            "inclusiveUs": 10000,
+            "inclusivePct": 6.666666666666667
+          },
+          {
+            "functionName": "runtime.typePointers.next",
+            "location": "runtime.typePointers.next",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 6.666666666666667,
+            "inclusiveUs": 10000,
+            "inclusivePct": 6.666666666666667
+          }
+        ],
+        "profilePath": ".benchmarks/profiles/2026-12-13-210045/ws-echo-seq.server.pprof"
+      },
+      "clientProfile": {
+        "role": "client",
+        "totalUs": 463041,
+        "activeUs": 123571,
+        "idleUs": 339470,
+        "idlePct": 73.31316233335708,
+        "sampleCount": 1973,
+        "phases": [
+          {
+            "phase": "client-dispatch",
+            "selfUs": 8204,
+            "selfPct": 6.639098170282671,
+            "inclusiveUs": 62620,
+            "inclusivePct": 50.67532026122634
+          },
+          {
+            "phase": "ejson-encode",
+            "selfUs": 8169,
+            "selfPct": 6.6107743726278825,
+            "inclusiveUs": 8169,
+            "inclusivePct": 6.6107743726278825
+          },
+          {
+            "phase": "ejson-decode",
+            "selfUs": 5038,
+            "selfPct": 4.077008359566565,
+            "inclusiveUs": 6955,
+            "inclusivePct": 5.628343219687467
+          },
+          {
+            "phase": "transport-ws",
+            "selfUs": 10328,
+            "selfPct": 8.357948062247615,
+            "inclusiveUs": 67202,
+            "inclusivePct": 54.38330999991907
+          },
+          {
+            "phase": "transport-http",
+            "selfUs": 7751,
+            "selfPct": 6.272507303493538,
+            "inclusiveUs": 61992,
+            "inclusivePct": 50.16711040616326
+          },
+          {
+            "phase": "events-and-promises",
+            "selfUs": 250,
+            "selfPct": 0.20231284039135397,
+            "inclusiveUs": 250,
+            "inclusivePct": 0.20231284039135397
+          },
+          {
+            "phase": "gc",
+            "selfUs": 1000,
+            "selfPct": 0.8092513615654159,
+            "inclusiveUs": 1000,
+            "inclusivePct": 0.8092513615654159
+          },
+          {
+            "phase": "node-runtime-other",
+            "selfUs": 82831,
+            "selfPct": 67.03109952982496,
+            "inclusiveUs": 122321,
+            "inclusivePct": 98.98843579804323
+          }
+        ],
+        "topHotspots": [
+          {
+            "functionName": "writev",
+            "location": "writev",
+            "phase": "node-runtime-other",
+            "selfUs": 28702,
+            "selfPct": 23.227132579650565,
+            "inclusiveUs": 28702,
+            "inclusivePct": 23.227132579650565
+          },
+          {
+            "functionName": "(program)",
+            "location": "(program)",
+            "phase": "node-runtime-other",
+            "selfUs": 15002,
+            "selfPct": 12.140388926204368,
+            "inclusiveUs": 15002,
+            "inclusivePct": 12.140388926204368
+          },
+          {
+            "functionName": "onStreamRead",
+            "location": "node:internal/stream_base_commons:166",
+            "phase": "node-runtime-other",
+            "selfUs": 4082,
+            "selfPct": 3.3033640579100276,
+            "inclusiveUs": 34661,
+            "inclusivePct": 28.049461443218878
+          },
+          {
+            "functionName": "handleMessage",
+            "location": "typeferry-ts/dist/client/client-socket.js:266",
+            "phase": "transport-ws",
+            "selfUs": 3832,
+            "selfPct": 3.1010512175186733,
+            "inclusiveUs": 12537,
+            "inclusivePct": 10.145584319945618
+          },
+          {
+            "functionName": "runMicrotasks",
+            "location": "runMicrotasks",
+            "phase": "node-runtime-other",
+            "selfUs": 3332,
+            "selfPct": 2.6964255367359655,
+            "inclusiveUs": 69493,
+            "inclusivePct": 56.23730486926545
+          },
+          {
+            "functionName": "stringify",
+            "location": "typeferry-ts/dist/ejson/stringify.js:3",
+            "phase": "ejson-encode",
+            "selfUs": 3292,
+            "selfPct": 2.664055482273349,
+            "inclusiveUs": 7919,
+            "inclusivePct": 6.408461532236529
+          },
+          {
+            "functionName": "retryCall",
+            "location": "typeferry-ts/dist/client/client.js:328",
+            "phase": "client-dispatch",
+            "selfUs": 3290,
+            "selfPct": 2.662436979550218,
+            "inclusiveUs": 59580,
+            "inclusivePct": 48.215196122067475
+          },
+          {
+            "functionName": "parse",
+            "location": "typeferry-ts/dist/ejson/parse.js:5",
+            "phase": "ejson-decode",
+            "selfUs": 3249,
+            "selfPct": 2.6292576737260362,
+            "inclusiveUs": 4289,
+            "inclusivePct": 3.4708790897540682
+          },
+          {
+            "functionName": "handleRpcResponse",
+            "location": "typeferry-ts/dist/client/client-socket.js:289",
+            "phase": "transport-ws",
+            "selfUs": 3082,
+            "selfPct": 2.4941126963446116,
+            "inclusiveUs": 4250,
+            "inclusivePct": 3.4393182866530174
+          },
+          {
+            "functionName": "insert",
+            "location": "node:internal/timers:387",
+            "phase": "node-runtime-other",
+            "selfUs": 2460,
+            "selfPct": 1.990758349450923,
+            "inclusiveUs": 3044,
+            "inclusivePct": 2.463361144605126
+          }
+        ],
+        "profilePath": ".benchmarks/profiles/2026-12-13-210045/ws-echo-seq.client.cpuprofile"
+      }
+    },
+    {
+      "id": "http-echo-seq",
+      "title": "HTTP Echo (Sequential)",
+      "transport": "http",
+      "authenticated": false,
+      "clients": 1,
+      "inFlightPerClient": 1,
+      "concurrency": 1,
+      "warmupCalls": 150,
+      "measureCalls": 1500,
+      "profileCalls": 2000,
+      "description": "Sequential minimal RPC over HTTP POST /__h",
+      "durationMs": 3235.765042,
+      "throughputCallsPerSec": 463.5688872739852,
+      "errors": 0,
+      "approxRequestBytes": 111,
+      "approxResponseBytes": 104,
+      "latency": {
+        "count": 1500,
+        "minMs": 0.3126250000004802,
+        "meanMs": 2.15647123800001,
+        "p50Ms": 2.134854000000132,
+        "p90Ms": 2.6367297999999666,
+        "p95Ms": 2.8357805999999526,
+        "p99Ms": 3.7516707400003217,
+        "maxMs": 11.741582999999991
+      },
+      "serverResources": {
+        "cpuUserMs": 269.2149999999999,
+        "cpuSystemMs": 271.04400000000004,
+        "rssDeltaBytes": 262144,
+        "heapUsedDeltaBytes": 369048,
+        "rssEndBytes": 20269320,
+        "heapUsedEndBytes": 2274792
+      },
+      "clientResources": {
+        "cpuUserMs": 1188.148,
+        "cpuSystemMs": 208.827,
+        "rssDeltaBytes": 56639488,
+        "heapUsedDeltaBytes": 40852512,
+        "rssEndBytes": 236863488,
+        "heapUsedEndBytes": 75851608
+      },
+      "serverProfile": {
+        "role": "server",
+        "totalUs": 3610000,
+        "activeUs": 310000,
+        "idleUs": 3300000,
+        "idlePct": 91.41274238227147,
+        "sampleCount": 31,
+        "phases": [
+          {
+            "phase": "transport-ws",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "transport-http",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 260000,
+            "inclusivePct": 83.87096774193549
+          },
+          {
+            "phase": "ejson-decode",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "ejson-encode",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "auth-and-context",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 20000,
+            "inclusivePct": 6.451612903225806
+          },
+          {
+            "phase": "schema-validation",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "middleware-and-dispatch",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 20000,
+            "inclusivePct": 6.451612903225806
+          },
+          {
+            "phase": "method-cache",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "telemetry-and-events",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "handler-work",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "gc",
+            "selfUs": 10000,
+            "selfPct": 3.225806451612903,
+            "inclusiveUs": 20000,
+            "inclusivePct": 6.451612903225806
+          },
+          {
+            "phase": "node-runtime-other",
+            "selfUs": 300000,
+            "selfPct": 96.7741935483871,
+            "inclusiveUs": 300000,
+            "inclusivePct": 96.7741935483871
+          }
+        ],
+        "topHotspots": [
+          {
+            "functionName": "syscall.rawsyscalln",
+            "location": "syscall.rawsyscalln",
+            "phase": "node-runtime-other",
+            "selfUs": 250000,
+            "selfPct": 80.64516129032258,
+            "inclusiveUs": 250000,
+            "inclusivePct": 80.64516129032258
+          },
+          {
+            "functionName": "net.(*conn).Read",
+            "location": "net.(*conn).Read",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 3.225806451612903,
+            "inclusiveUs": 90000,
+            "inclusivePct": 29.03225806451613
+          },
+          {
+            "functionName": "runtime.(*unwinder).initAt",
+            "location": "runtime.(*unwinder).initAt",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 3.225806451612903,
+            "inclusiveUs": 10000,
+            "inclusivePct": 3.225806451612903
+          },
+          {
+            "functionName": "runtime.getMCache",
+            "location": "runtime.getMCache",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 3.225806451612903,
+            "inclusiveUs": 10000,
+            "inclusivePct": 3.225806451612903
+          },
+          {
+            "functionName": "runtime.pidleput",
+            "location": "runtime.pidleput",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 3.225806451612903,
+            "inclusiveUs": 10000,
+            "inclusivePct": 3.225806451612903
+          },
+          {
+            "functionName": "runtime.scanObject",
+            "location": "runtime.scanObject",
+            "phase": "gc",
+            "selfUs": 10000,
+            "selfPct": 3.225806451612903,
+            "inclusiveUs": 10000,
+            "inclusivePct": 3.225806451612903
+          },
+          {
+            "functionName": "runtime.sellock",
+            "location": "runtime.sellock",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 3.225806451612903,
+            "inclusiveUs": 10000,
+            "inclusivePct": 3.225806451612903
+          }
+        ],
+        "profilePath": ".benchmarks/profiles/2026-12-13-210045/http-echo-seq.server.pprof"
+      },
+      "clientProfile": {
+        "role": "client",
+        "totalUs": 3409375,
+        "activeUs": 653905,
+        "idleUs": 2755470,
+        "idlePct": 80.82038496791935,
+        "sampleCount": 6033,
+        "phases": [
+          {
+            "phase": "client-dispatch",
+            "selfUs": 3333,
+            "selfPct": 0.509707067540392,
+            "inclusiveUs": 149799,
+            "inclusivePct": 22.908373540499003
+          },
+          {
+            "phase": "ejson-encode",
+            "selfUs": 12629,
+            "selfPct": 1.931320298820165,
+            "inclusiveUs": 12629,
+            "inclusivePct": 1.931320298820165
+          },
+          {
+            "phase": "ejson-decode",
+            "selfUs": 23830,
+            "selfPct": 3.644260251871449,
+            "inclusiveUs": 26247,
+            "inclusivePct": 4.01388580910071
+          },
+          {
+            "phase": "transport-ws",
+            "selfUs": 2833,
+            "selfPct": 0.433243361038683,
+            "inclusiveUs": 16336,
+            "inclusivePct": 2.498222218823835
+          },
+          {
+            "phase": "transport-http",
+            "selfUs": 293070,
+            "selfPct": 44.818436928911694,
+            "inclusiveUs": 517160,
+            "inclusivePct": 79.08794090884761
+          },
+          {
+            "phase": "events-and-promises",
+            "selfUs": 1416,
+            "selfPct": 0.21654521681283978,
+            "inclusiveUs": 1416,
+            "inclusivePct": 0.21654521681283978
+          },
+          {
+            "phase": "gc",
+            "selfUs": 31334,
+            "selfPct": 4.791827559049097,
+            "inclusiveUs": 31334,
+            "inclusivePct": 4.791827559049097
+          },
+          {
+            "phase": "node-runtime-other",
+            "selfUs": 285460,
+            "selfPct": 43.654659315955676,
+            "inclusiveUs": 619281,
+            "inclusivePct": 94.70504125216965
+          }
+        ],
+        "topHotspots": [
+          {
+            "functionName": "(garbage collector)",
+            "location": "(garbage collector)",
+            "phase": "gc",
+            "selfUs": 31334,
+            "selfPct": 4.791827559049097,
+            "inclusiveUs": 31334,
+            "inclusivePct": 4.791827559049097
+          },
+          {
+            "functionName": "(program)",
+            "location": "(program)",
+            "phase": "node-runtime-other",
+            "selfUs": 23666,
+            "selfPct": 3.619180156138889,
+            "inclusiveUs": 23666,
+            "inclusivePct": 3.619180156138889
+          },
+          {
+            "functionName": "search",
+            "location": "node:internal/deps/undici/undici:1155",
+            "phase": "transport-http",
+            "selfUs": 18957,
+            "selfPct": 2.8990449683057937,
+            "inclusiveUs": 18957,
+            "inclusivePct": 2.8990449683057937
+          },
+          {
+            "functionName": "runMicrotasks",
+            "location": "runMicrotasks",
+            "phase": "node-runtime-other",
+            "selfUs": 18665,
+            "selfPct": 2.8543901637087954,
+            "inclusiveUs": 358871,
+            "inclusivePct": 54.8812136319496
+          },
+          {
+            "functionName": "append",
+            "location": "node:internal/deps/undici/undici:11210",
+            "phase": "transport-http",
+            "selfUs": 17622,
+            "selfPct": 2.6948868719462307,
+            "inclusiveUs": 17622,
+            "inclusivePct": 2.6948868719462307
+          },
+          {
+            "functionName": "makeResponse",
+            "location": "node:internal/deps/undici/undici:11784",
+            "phase": "transport-http",
+            "selfUs": 16371,
+            "selfPct": 2.5035746782789547,
+            "inclusiveUs": 16371,
+            "inclusivePct": 2.5035746782789547
+          },
+          {
+            "functionName": "set filename",
+            "location": "set filename",
+            "phase": "node-runtime-other",
+            "selfUs": 15250,
+            "selfPct": 2.3321430483021235,
+            "inclusiveUs": 15250,
+            "inclusivePct": 2.3321430483021235
+          },
+          {
+            "functionName": "decode",
+            "location": "typeferry-ts/dist/utils/presentation.js:24",
+            "phase": "ejson-decode",
+            "selfUs": 13204,
+            "selfPct": 2.0192535612971305,
+            "inclusiveUs": 14997,
+            "inclusivePct": 2.293452412812259
+          },
+          {
+            "functionName": "httpNetworkFetch",
+            "location": "node:internal/deps/undici/undici:13688",
+            "phase": "transport-http",
+            "selfUs": 13168,
+            "selfPct": 2.0137481744290073,
+            "inclusiveUs": 93371,
+            "inclusivePct": 14.278985479542136
+          },
+          {
+            "functionName": "onHeaders",
+            "location": "node:internal/deps/undici/undici:13883",
+            "phase": "transport-http",
+            "selfUs": 12623,
+            "selfPct": 1.9304027343421446,
+            "inclusiveUs": 65696,
+            "inclusivePct": 10.046719324672544
+          }
+        ],
+        "profilePath": ".benchmarks/profiles/2026-12-13-210045/http-echo-seq.client.cpuprofile"
+      }
+    },
+    {
+      "id": "ws-crud-auth-seq",
+      "title": "WS Auth + Zod + Middleware CRUD (Sequential)",
+      "transport": "ws",
+      "authenticated": true,
+      "clients": 1,
+      "inFlightPerClient": 1,
+      "concurrency": 1,
+      "warmupCalls": 500,
+      "measureCalls": 5000,
+      "profileCalls": 10000,
+      "description": "Authenticated WS RPC with Zod schema validation, 2 middlewares, and Map state update",
+      "durationMs": 317.5620000000017,
+      "throughputCallsPerSec": 15744.956890307949,
+      "errors": 0,
+      "approxRequestBytes": 197,
+      "approxResponseBytes": 222,
+      "latency": {
+        "count": 5000,
+        "minMs": 0.034166999999797554,
+        "meanMs": 0.06344176339999066,
+        "p50Ms": 0.05758400000013353,
+        "p90Ms": 0.08541609999992943,
+        "p95Ms": 0.09680354999991328,
+        "p99Ms": 0.16872398999958055,
+        "maxMs": 1.7559579999997368
+      },
+      "serverResources": {
+        "cpuUserMs": 127.54399999999987,
+        "cpuSystemMs": 146.914,
+        "rssDeltaBytes": 0,
+        "heapUsedDeltaBytes": 1312400,
+        "rssEndBytes": 20269320,
+        "heapUsedEndBytes": 3052240
+      },
+      "clientResources": {
+        "cpuUserMs": 121.74,
+        "cpuSystemMs": 70.708,
+        "rssDeltaBytes": 11288576,
+        "heapUsedDeltaBytes": 11717448,
+        "rssEndBytes": 318210048,
+        "heapUsedEndBytes": 86326328
+      },
+      "serverProfile": {
+        "role": "server",
+        "totalUs": 702420,
+        "activeUs": 150000,
+        "idleUs": 552420,
+        "idlePct": 78.64525497565559,
+        "sampleCount": 15,
+        "phases": [
+          {
+            "phase": "transport-ws",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 110000,
+            "inclusivePct": 73.33333333333333
+          },
+          {
+            "phase": "transport-http",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "ejson-decode",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "ejson-encode",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "auth-and-context",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "schema-validation",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "middleware-and-dispatch",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "method-cache",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "telemetry-and-events",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "handler-work",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "gc",
+            "selfUs": 10000,
+            "selfPct": 6.666666666666667,
+            "inclusiveUs": 20000,
+            "inclusivePct": 13.333333333333334
+          },
+          {
+            "phase": "node-runtime-other",
+            "selfUs": 140000,
+            "selfPct": 93.33333333333333,
+            "inclusiveUs": 150000,
+            "inclusivePct": 100
+          }
+        ],
+        "topHotspots": [
+          {
+            "functionName": "syscall.rawsyscalln",
+            "location": "syscall.rawsyscalln",
+            "phase": "node-runtime-other",
+            "selfUs": 130000,
+            "selfPct": 86.66666666666667,
+            "inclusiveUs": 130000,
+            "inclusivePct": 86.66666666666667
+          },
+          {
+            "functionName": "runtime.(*timers).wakeTime",
+            "location": "runtime.(*timers).wakeTime",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 6.666666666666667,
+            "inclusiveUs": 10000,
+            "inclusivePct": 6.666666666666667
+          },
+          {
+            "functionName": "runtime.scanObjectSmall",
+            "location": "runtime.scanObjectSmall",
+            "phase": "gc",
+            "selfUs": 10000,
+            "selfPct": 6.666666666666667,
+            "inclusiveUs": 10000,
+            "inclusivePct": 6.666666666666667
+          }
+        ],
+        "profilePath": ".benchmarks/profiles/2026-12-13-210045/ws-crud-auth-seq.server.pprof"
+      },
+      "clientProfile": {
+        "role": "client",
+        "totalUs": 550791,
+        "activeUs": 97249,
+        "idleUs": 453542,
+        "idlePct": 82.34375652470719,
+        "sampleCount": 2074,
+        "phases": [
+          {
+            "phase": "client-dispatch",
+            "selfUs": 2292,
+            "selfPct": 2.356836574155004,
+            "inclusiveUs": 50294,
+            "inclusivePct": 51.71672716428961
+          },
+          {
+            "phase": "ejson-encode",
+            "selfUs": 8293,
+            "selfPct": 8.527594114078294,
+            "inclusiveUs": 8293,
+            "inclusivePct": 8.527594114078294
+          },
+          {
+            "phase": "ejson-decode",
+            "selfUs": 7793,
+            "selfPct": 8.013450009768738,
+            "inclusiveUs": 9417,
+            "inclusivePct": 9.683390060566175
+          },
+          {
+            "phase": "transport-ws",
+            "selfUs": 5792,
+            "selfPct": 5.955845304321896,
+            "inclusiveUs": 58337,
+            "inclusivePct": 59.98724922621312
+          },
+          {
+            "phase": "transport-http",
+            "selfUs": 8375,
+            "selfPct": 8.611913747185062,
+            "inclusiveUs": 53126,
+            "inclusivePct": 54.628839371098934
+          },
+          {
+            "phase": "events-and-promises",
+            "selfUs": 166,
+            "selfPct": 0.17069584263077256,
+            "inclusiveUs": 166,
+            "inclusivePct": 0.17069584263077256
+          },
+          {
+            "phase": "gc",
+            "selfUs": 417,
+            "selfPct": 0.4287961829941696,
+            "inclusiveUs": 417,
+            "inclusivePct": 0.4287961829941696
+          },
+          {
+            "phase": "node-runtime-other",
+            "selfUs": 64121,
+            "selfPct": 65.93486822486607,
+            "inclusiveUs": 96832,
+            "inclusivePct": 99.57120381700582
+          }
+        ],
+        "topHotspots": [
+          {
+            "functionName": "writev",
+            "location": "writev",
+            "phase": "node-runtime-other",
+            "selfUs": 22582,
+            "selfPct": 23.22080432703678,
+            "inclusiveUs": 22582,
+            "inclusivePct": 23.22080432703678
+          },
+          {
+            "functionName": "(program)",
+            "location": "(program)",
+            "phase": "node-runtime-other",
+            "selfUs": 13333,
+            "selfPct": 13.710166685518619,
+            "inclusiveUs": 13333,
+            "inclusivePct": 13.710166685518619
+          },
+          {
+            "functionName": "stringify",
+            "location": "typeferry-ts/dist/ejson/stringify.js:3",
+            "phase": "ejson-encode",
+            "selfUs": 4626,
+            "selfPct": 4.756861253072011,
+            "inclusiveUs": 8293,
+            "inclusivePct": 8.527594114078294
+          },
+          {
+            "functionName": "parse",
+            "location": "typeferry-ts/dist/ejson/parse.js:5",
+            "phase": "ejson-decode",
+            "selfUs": 3834,
+            "selfPct": 3.942456991845675,
+            "inclusiveUs": 4501,
+            "inclusivePct": 4.6283252269946225
+          },
+          {
+            "functionName": "handleMessage",
+            "location": "typeferry-ts/dist/client/client-socket.js:266",
+            "phase": "transport-ws",
+            "selfUs": 3500,
+            "selfPct": 3.599008730166891,
+            "inclusiveUs": 10084,
+            "inclusivePct": 10.369258295715122
+          },
+          {
+            "functionName": "runMicrotasks",
+            "location": "runMicrotasks",
+            "phase": "node-runtime-other",
+            "selfUs": 3251,
+            "selfPct": 3.342964966220732,
+            "inclusiveUs": 56333,
+            "inclusivePct": 57.92655965614042
+          },
+          {
+            "functionName": "randomUuidV4",
+            "location": "typeferry-ts/dist/utils/presentation.js:10",
+            "phase": "ejson-decode",
+            "selfUs": 2709,
+            "selfPct": 2.7856327571491737,
+            "inclusiveUs": 4333,
+            "inclusivePct": 4.455572807946611
+          },
+          {
+            "functionName": "decodeUTF8",
+            "location": "decodeUTF8",
+            "phase": "node-runtime-other",
+            "selfUs": 2375,
+            "selfPct": 2.4421844954703906,
+            "inclusiveUs": 2375,
+            "inclusivePct": 2.4421844954703906
+          },
+          {
+            "functionName": "executeSingleOperation",
+            "location": "scripts/benchmarks/client-worker.ts:92",
+            "phase": "node-runtime-other",
+            "selfUs": 1873,
+            "selfPct": 1.9259838147435964,
+            "inclusiveUs": 51583,
+            "inclusivePct": 53.04219066519964
+          },
+          {
+            "functionName": "retryCall",
+            "location": "typeferry-ts/dist/client/client.js:328",
+            "phase": "client-dispatch",
+            "selfUs": 1834,
+            "selfPct": 1.885880574607451,
+            "inclusiveUs": 50294,
+            "inclusivePct": 51.71672716428961
+          }
+        ],
+        "profilePath": ".benchmarks/profiles/2026-12-13-210045/ws-crud-auth-seq.client.cpuprofile"
+      }
+    },
+    {
+      "id": "http-crud-auth-seq",
+      "title": "HTTP Auth + Zod + Middleware CRUD (Sequential)",
+      "transport": "http",
+      "authenticated": true,
+      "clients": 1,
+      "inFlightPerClient": 1,
+      "concurrency": 1,
+      "warmupCalls": 150,
+      "measureCalls": 1500,
+      "profileCalls": 2000,
+      "description": "Per-request JWT verification + Zod schema + 2 middlewares over HTTP POST /__h",
+      "durationMs": 3159.854000000001,
+      "throughputCallsPerSec": 474.70547689861604,
+      "errors": 0,
+      "approxRequestBytes": 197,
+      "approxResponseBytes": 222,
+      "latency": {
+        "count": 1500,
+        "minMs": 0.3798339999993914,
+        "meanMs": 2.106029270666677,
+        "p50Ms": 2.0861249999989013,
+        "p90Ms": 2.5667503000009675,
+        "p95Ms": 2.7278326999993623,
+        "p99Ms": 3.4273646699990596,
+        "maxMs": 10.935332999999446
+      },
+      "serverResources": {
+        "cpuUserMs": 327.212,
+        "cpuSystemMs": 263.0659999999998,
+        "rssDeltaBytes": 0,
+        "heapUsedDeltaBytes": 1253936,
+        "rssEndBytes": 20269320,
+        "heapUsedEndBytes": 3221536
+      },
+      "clientResources": {
+        "cpuUserMs": 953.468,
+        "cpuSystemMs": 174.105,
+        "rssDeltaBytes": 17252352,
+        "heapUsedDeltaBytes": 39063960,
+        "rssEndBytes": 338214912,
+        "heapUsedEndBytes": 137881024
+      },
+      "serverProfile": {
+        "role": "server",
+        "totalUs": 3510000,
+        "activeUs": 280000,
+        "idleUs": 3230000,
+        "idlePct": 92.02279202279202,
+        "sampleCount": 28,
+        "phases": [
+          {
+            "phase": "transport-ws",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "transport-http",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 230000,
+            "inclusivePct": 82.14285714285714
+          },
+          {
+            "phase": "ejson-decode",
+            "selfUs": 20000,
+            "selfPct": 7.142857142857142,
+            "inclusiveUs": 20000,
+            "inclusivePct": 7.142857142857142
+          },
+          {
+            "phase": "ejson-encode",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "auth-and-context",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 40000,
+            "inclusivePct": 14.285714285714285
+          },
+          {
+            "phase": "schema-validation",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "middleware-and-dispatch",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 50000,
+            "inclusivePct": 17.857142857142858
+          },
+          {
+            "phase": "method-cache",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "telemetry-and-events",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "handler-work",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 40000,
+            "inclusivePct": 14.285714285714285
+          },
+          {
+            "phase": "gc",
+            "selfUs": 10000,
+            "selfPct": 3.571428571428571,
+            "inclusiveUs": 30000,
+            "inclusivePct": 10.714285714285714
+          },
+          {
+            "phase": "node-runtime-other",
+            "selfUs": 250000,
+            "selfPct": 89.28571428571429,
+            "inclusiveUs": 250000,
+            "inclusivePct": 89.28571428571429
+          }
+        ],
+        "topHotspots": [
+          {
+            "functionName": "syscall.rawsyscalln",
+            "location": "syscall.rawsyscalln",
+            "phase": "node-runtime-other",
+            "selfUs": 170000,
+            "selfPct": 60.71428571428571,
+            "inclusiveUs": 170000,
+            "inclusivePct": 60.71428571428571
+          },
+          {
+            "functionName": "encoding/base64.(*Encoding).DecodeString",
+            "location": "encoding/base64.(*Encoding).DecodeString",
+            "phase": "ejson-decode",
+            "selfUs": 10000,
+            "selfPct": 3.571428571428571,
+            "inclusiveUs": 10000,
+            "inclusivePct": 3.571428571428571
+          },
+          {
+            "functionName": "encoding/json/internal/jsonwire.ConsumeSimpleString",
+            "location": "encoding/json/internal/jsonwire.ConsumeSimpleString",
+            "phase": "ejson-decode",
+            "selfUs": 10000,
+            "selfPct": 3.571428571428571,
+            "inclusiveUs": 10000,
+            "inclusivePct": 3.571428571428571
+          },
+          {
+            "functionName": "internal/runtime/maps.(*Iter).Next",
+            "location": "internal/runtime/maps.(*Iter).Next",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 3.571428571428571,
+            "inclusiveUs": 10000,
+            "inclusivePct": 3.571428571428571
+          },
+          {
+            "functionName": "runtime.(*pageCache).alloc",
+            "location": "runtime.(*pageCache).alloc",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 3.571428571428571,
+            "inclusiveUs": 10000,
+            "inclusivePct": 3.571428571428571
+          },
+          {
+            "functionName": "runtime.chanrecv",
+            "location": "runtime.chanrecv",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 3.571428571428571,
+            "inclusiveUs": 10000,
+            "inclusivePct": 3.571428571428571
+          },
+          {
+            "functionName": "runtime.mapaccess2_faststr",
+            "location": "runtime.mapaccess2_faststr",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 3.571428571428571,
+            "inclusiveUs": 10000,
+            "inclusivePct": 3.571428571428571
+          },
+          {
+            "functionName": "runtime.pcvalue",
+            "location": "runtime.pcvalue",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 3.571428571428571,
+            "inclusiveUs": 10000,
+            "inclusivePct": 3.571428571428571
+          },
+          {
+            "functionName": "runtime.pidlegetSpinning",
+            "location": "runtime.pidlegetSpinning",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 3.571428571428571,
+            "inclusiveUs": 10000,
+            "inclusivePct": 3.571428571428571
+          },
+          {
+            "functionName": "runtime.scanObject",
+            "location": "runtime.scanObject",
+            "phase": "gc",
+            "selfUs": 10000,
+            "selfPct": 3.571428571428571,
+            "inclusiveUs": 10000,
+            "inclusivePct": 3.571428571428571
+          }
+        ],
+        "profilePath": ".benchmarks/profiles/2026-12-13-210045/http-crud-auth-seq.server.pprof"
+      },
+      "clientProfile": {
+        "role": "client",
+        "totalUs": 3238500,
+        "activeUs": 535169,
+        "idleUs": 2703331,
+        "idlePct": 83.47478771035973,
+        "sampleCount": 5784,
+        "phases": [
+          {
+            "phase": "client-dispatch",
+            "selfUs": 5293,
+            "selfPct": 0.9890333707669914,
+            "inclusiveUs": 116112,
+            "inclusivePct": 21.696323964953127
+          },
+          {
+            "phase": "ejson-encode",
+            "selfUs": 15961,
+            "selfPct": 2.982422374988088,
+            "inclusiveUs": 15961,
+            "inclusivePct": 2.982422374988088
+          },
+          {
+            "phase": "ejson-decode",
+            "selfUs": 20745,
+            "selfPct": 3.876345602977751,
+            "inclusiveUs": 23993,
+            "inclusivePct": 4.483256690877088
+          },
+          {
+            "phase": "transport-ws",
+            "selfUs": 125,
+            "selfPct": 0.02335710775474663,
+            "inclusiveUs": 10457,
+            "inclusivePct": 1.9539622063310842
+          },
+          {
+            "phase": "transport-http",
+            "selfUs": 222871,
+            "selfPct": 41.64497569926509,
+            "inclusiveUs": 418161,
+            "inclusivePct": 78.13625228666085
+          },
+          {
+            "phase": "events-and-promises",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "gc",
+            "selfUs": 46628,
+            "selfPct": 8.712761763106608,
+            "inclusiveUs": 46628,
+            "inclusivePct": 8.712761763106608
+          },
+          {
+            "phase": "node-runtime-other",
+            "selfUs": 223546,
+            "selfPct": 41.77110408114073,
+            "inclusiveUs": 486166,
+            "inclusivePct": 90.8434531895532
+          }
+        ],
+        "topHotspots": [
+          {
+            "functionName": "(garbage collector)",
+            "location": "(garbage collector)",
+            "phase": "gc",
+            "selfUs": 46628,
+            "selfPct": 8.712761763106608,
+            "inclusiveUs": 46628,
+            "inclusivePct": 8.712761763106608
+          },
+          {
+            "functionName": "onHeaders",
+            "location": "node:internal/deps/undici/undici:13883",
+            "phase": "transport-http",
+            "selfUs": 24912,
+            "selfPct": 4.6549781470899845,
+            "inclusiveUs": 48964,
+            "inclusivePct": 9.149259392827313
+          },
+          {
+            "functionName": "(program)",
+            "location": "(program)",
+            "phase": "node-runtime-other",
+            "selfUs": 14165,
+            "selfPct": 2.646827450767888,
+            "inclusiveUs": 14165,
+            "inclusivePct": 2.646827450767888
+          },
+          {
+            "functionName": "set filename",
+            "location": "set filename",
+            "phase": "node-runtime-other",
+            "selfUs": 12541,
+            "selfPct": 2.34337190681822,
+            "inclusiveUs": 12541,
+            "inclusivePct": 2.34337190681822
+          },
+          {
+            "functionName": "createReadableStreamState",
+            "location": "node:internal/webstreams/readablestream:1388",
+            "phase": "node-runtime-other",
+            "selfUs": 11792,
+            "selfPct": 2.2034161171517783,
+            "inclusiveUs": 11792,
+            "inclusivePct": 2.2034161171517783
+          },
+          {
+            "functionName": "makeResponse",
+            "location": "node:internal/deps/undici/undici:11784",
+            "phase": "transport-http",
+            "selfUs": 11543,
+            "selfPct": 2.1568887585043233,
+            "inclusiveUs": 11543,
+            "inclusivePct": 2.1568887585043233
+          },
+          {
+            "functionName": "runMicrotasks",
+            "location": "runMicrotasks",
+            "phase": "node-runtime-other",
+            "selfUs": 11004,
+            "selfPct": 2.0561729098658557,
+            "inclusiveUs": 286825,
+            "inclusivePct": 53.59521945404162
+          },
+          {
+            "functionName": "httpNetworkFetch",
+            "location": "node:internal/deps/undici/undici:13688",
+            "phase": "transport-http",
+            "selfUs": 11000,
+            "selfPct": 2.0554254824177036,
+            "inclusiveUs": 74084,
+            "inclusivePct": 13.843103767221196
+          },
+          {
+            "functionName": "stringify",
+            "location": "typeferry-ts/dist/ejson/stringify.js:3",
+            "phase": "ejson-encode",
+            "selfUs": 9793,
+            "selfPct": 1.8298892499378703,
+            "inclusiveUs": 15961,
+            "inclusivePct": 2.982422374988088
+          },
+          {
+            "functionName": "decode",
+            "location": "typeferry-ts/dist/utils/presentation.js:24",
+            "phase": "ejson-decode",
+            "selfUs": 9164,
+            "selfPct": 1.7123562837159851,
+            "inclusiveUs": 13039,
+            "inclusivePct": 2.4364266241131305
+          }
+        ],
+        "profilePath": ".benchmarks/profiles/2026-12-13-210045/http-crud-auth-seq.client.cpuprofile"
+      }
+    },
+    {
+      "id": "ws-large-ejson-seq",
+      "title": "WS Large Nested EJSON (Sequential)",
+      "transport": "ws",
+      "authenticated": false,
+      "clients": 1,
+      "inFlightPerClient": 1,
+      "concurrency": 1,
+      "warmupCalls": 150,
+      "measureCalls": 1000,
+      "profileCalls": 1500,
+      "description": "Sequential ~30 KB EJSON payload with Date, Uint8Array, and RegExp over WebSocket",
+      "durationMs": 476.5119159999995,
+      "throughputCallsPerSec": 2098.583406673929,
+      "errors": 0,
+      "approxRequestBytes": 19954,
+      "approxResponseBytes": 19999,
+      "latency": {
+        "count": 1000,
+        "minMs": 0.3730840000025637,
+        "meanMs": 0.47642379600006096,
+        "p50Ms": 0.4280834999990475,
+        "p90Ms": 0.668208699999741,
+        "p95Ms": 0.7105857000005926,
+        "p99Ms": 0.8019125000009808,
+        "maxMs": 1.7346250000009604
+      },
+      "serverResources": {
+        "cpuUserMs": 317.46399999999994,
+        "cpuSystemMs": 139.7260000000001,
+        "rssDeltaBytes": 0,
+        "heapUsedDeltaBytes": -364128,
+        "rssEndBytes": 20269320,
+        "heapUsedEndBytes": 2988952
+      },
+      "clientResources": {
+        "cpuUserMs": 218.841,
+        "cpuSystemMs": 28.347,
+        "rssDeltaBytes": 3260416,
+        "heapUsedDeltaBytes": -514400,
+        "rssEndBytes": 370081792,
+        "heapUsedEndBytes": 99040048
+      },
+      "serverProfile": {
+        "role": "server",
+        "totalUs": 904800,
+        "activeUs": 140000,
+        "idleUs": 764800,
+        "idlePct": 84.52696728558797,
+        "sampleCount": 14,
+        "phases": [
+          {
+            "phase": "transport-ws",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 30000,
+            "inclusivePct": 21.428571428571427
+          },
+          {
+            "phase": "transport-http",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 10000,
+            "inclusivePct": 7.142857142857142
+          },
+          {
+            "phase": "ejson-decode",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 10000,
+            "inclusivePct": 7.142857142857142
+          },
+          {
+            "phase": "ejson-encode",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "auth-and-context",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "schema-validation",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "middleware-and-dispatch",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "method-cache",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "telemetry-and-events",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "handler-work",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "gc",
+            "selfUs": 30000,
+            "selfPct": 21.428571428571427,
+            "inclusiveUs": 120000,
+            "inclusivePct": 85.71428571428571
+          },
+          {
+            "phase": "node-runtime-other",
+            "selfUs": 110000,
+            "selfPct": 78.57142857142857,
+            "inclusiveUs": 140000,
+            "inclusivePct": 100
+          }
+        ],
+        "topHotspots": [
+          {
+            "functionName": "syscall.rawsyscalln",
+            "location": "syscall.rawsyscalln",
+            "phase": "node-runtime-other",
+            "selfUs": 50000,
+            "selfPct": 35.714285714285715,
+            "inclusiveUs": 50000,
+            "inclusivePct": 35.714285714285715
+          },
+          {
+            "functionName": "runtime.scanObject",
+            "location": "runtime.scanObject",
+            "phase": "gc",
+            "selfUs": 20000,
+            "selfPct": 14.285714285714285,
+            "inclusiveUs": 50000,
+            "inclusivePct": 35.714285714285715
+          },
+          {
+            "functionName": "runtime.typePointers.next",
+            "location": "runtime.typePointers.next",
+            "phase": "node-runtime-other",
+            "selfUs": 20000,
+            "selfPct": 14.285714285714285,
+            "inclusiveUs": 20000,
+            "inclusivePct": 14.285714285714285
+          },
+          {
+            "functionName": "runtime.(*lfstack).push",
+            "location": "runtime.(*lfstack).push",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 7.142857142857142,
+            "inclusiveUs": 10000,
+            "inclusivePct": 7.142857142857142
+          },
+          {
+            "functionName": "runtime.deductAssistCredit",
+            "location": "runtime.deductAssistCredit",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 7.142857142857142,
+            "inclusiveUs": 10000,
+            "inclusivePct": 7.142857142857142
+          },
+          {
+            "functionName": "runtime.gcDrain",
+            "location": "runtime.gcDrain",
+            "phase": "gc",
+            "selfUs": 10000,
+            "selfPct": 7.142857142857142,
+            "inclusiveUs": 110000,
+            "inclusivePct": 78.57142857142857
+          },
+          {
+            "functionName": "runtime.pthread_cond_timedwait_relative_np",
+            "location": "runtime.pthread_cond_timedwait_relative_np",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 7.142857142857142,
+            "inclusiveUs": 10000,
+            "inclusivePct": 7.142857142857142
+          },
+          {
+            "functionName": "runtime.typePointers.nextFast",
+            "location": "runtime.typePointers.nextFast",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 7.142857142857142,
+            "inclusiveUs": 10000,
+            "inclusivePct": 7.142857142857142
+          }
+        ],
+        "profilePath": ".benchmarks/profiles/2026-12-13-210045/ws-large-ejson-seq.server.pprof"
+      },
+      "clientProfile": {
+        "role": "client",
+        "totalUs": 669208,
+        "activeUs": 268121,
+        "idleUs": 401087,
+        "idlePct": 59.93457938339052,
+        "sampleCount": 1611,
+        "phases": [
+          {
+            "phase": "client-dispatch",
+            "selfUs": 1416,
+            "selfPct": 0.5281197668216961,
+            "inclusiveUs": 84414,
+            "inclusivePct": 31.483546607688318
+          },
+          {
+            "phase": "ejson-encode",
+            "selfUs": 59704,
+            "selfPct": 22.267558303900103,
+            "inclusiveUs": 65662,
+            "inclusivePct": 24.489689356671054
+          },
+          {
+            "phase": "ejson-decode",
+            "selfUs": 164249,
+            "selfPct": 61.25928218975761,
+            "inclusiveUs": 167374,
+            "inclusivePct": 62.42480074294815
+          },
+          {
+            "phase": "transport-ws",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 249330,
+            "inclusivePct": 92.99159707743891
+          },
+          {
+            "phase": "transport-http",
+            "selfUs": 8668,
+            "selfPct": 3.2328687420977844,
+            "inclusiveUs": 192293,
+            "inclusivePct": 71.71873892757374
+          },
+          {
+            "phase": "events-and-promises",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "gc",
+            "selfUs": 2751,
+            "selfPct": 1.0260292927446937,
+            "inclusiveUs": 2751,
+            "inclusivePct": 1.0260292927446937
+          },
+          {
+            "phase": "node-runtime-other",
+            "selfUs": 31333,
+            "selfPct": 11.686141704678112,
+            "inclusiveUs": 263911,
+            "inclusivePct": 98.42981340514172
+          }
+        ],
+        "topHotspots": [
+          {
+            "functionName": "parse",
+            "location": "typeferry-ts/dist/ejson/parse.js:5",
+            "phase": "ejson-decode",
+            "selfUs": 131666,
+            "selfPct": 49.10693306380328,
+            "inclusiveUs": 166332,
+            "inclusivePct": 62.036170236572296
+          },
+          {
+            "functionName": "stringify",
+            "location": "typeferry-ts/dist/ejson/stringify.js:3",
+            "phase": "ejson-encode",
+            "selfUs": 21832,
+            "selfPct": 8.142592337041858,
+            "inclusiveUs": 65120,
+            "inclusivePct": 24.28754181880569
+          },
+          {
+            "functionName": "decodeBase64",
+            "location": "typeferry-ts/dist/ejson/base64.js:61",
+            "phase": "ejson-decode",
+            "selfUs": 10875,
+            "selfPct": 4.056004565103069,
+            "inclusiveUs": 13667,
+            "inclusivePct": 5.097325461265623
+          },
+          {
+            "functionName": "fromJSONValue",
+            "location": "typeferry-ts/dist/ejson/built-in-converters.js:41",
+            "phase": "ejson-decode",
+            "selfUs": 6747,
+            "selfPct": 2.516401177080497,
+            "inclusiveUs": 6747,
+            "inclusivePct": 2.516401177080497
+          },
+          {
+            "functionName": "createFastTextFrame",
+            "location": "node:internal/deps/undici/undici:14641",
+            "phase": "transport-http",
+            "selfUs": 6586,
+            "selfPct": 2.456353661220121,
+            "inclusiveUs": 6586,
+            "inclusivePct": 2.456353661220121
+          },
+          {
+            "functionName": "writev",
+            "location": "writev",
+            "phase": "node-runtime-other",
+            "selfUs": 6166,
+            "selfPct": 2.2997079676713126,
+            "inclusiveUs": 6166,
+            "inclusivePct": 2.2997079676713126
+          },
+          {
+            "functionName": "defineOwnProperty",
+            "location": "typeferry-ts/dist/ejson/utils.js:14",
+            "phase": "ejson-encode",
+            "selfUs": 5042,
+            "selfPct": 1.8804942544597403,
+            "inclusiveUs": 5042,
+            "inclusivePct": 1.8804942544597403
+          },
+          {
+            "functionName": "encodeArray",
+            "location": "typeferry-ts/dist/ejson/to-json-value.js:12",
+            "phase": "ejson-encode",
+            "selfUs": 4706,
+            "selfPct": 1.7551776996206938,
+            "inclusiveUs": 41121,
+            "inclusivePct": 15.336732296239383
+          },
+          {
+            "functionName": "(anonymous)",
+            "location": "(anonymous)",
+            "phase": "node-runtime-other",
+            "selfUs": 4084,
+            "selfPct": 1.523192886793649,
+            "inclusiveUs": 4084,
+            "inclusivePct": 1.523192886793649
+          },
+          {
+            "functionName": "(program)",
+            "location": "(program)",
+            "phase": "node-runtime-other",
+            "selfUs": 3583,
+            "selfPct": 1.3363369523461421,
+            "inclusiveUs": 3583,
+            "inclusivePct": 1.3363369523461421
+          }
+        ],
+        "profilePath": ".benchmarks/profiles/2026-12-13-210045/ws-large-ejson-seq.client.cpuprofile"
+      }
+    },
+    {
+      "id": "http-large-ejson-seq",
+      "title": "HTTP Large Nested EJSON (Sequential)",
+      "transport": "http",
+      "authenticated": false,
+      "clients": 1,
+      "inFlightPerClient": 1,
+      "concurrency": 1,
+      "warmupCalls": 150,
+      "measureCalls": 1000,
+      "profileCalls": 1500,
+      "description": "Sequential ~30 KB EJSON payload with Date, Uint8Array, and RegExp over HTTP",
+      "durationMs": 3475.106499999998,
+      "throughputCallsPerSec": 287.76096502366204,
+      "errors": 0,
+      "approxRequestBytes": 19954,
+      "approxResponseBytes": 19999,
+      "latency": {
+        "count": 1000,
+        "minMs": 1.1414169999989099,
+        "meanMs": 3.47463836800012,
+        "p50Ms": 3.4046670000006998,
+        "p90Ms": 4.420841399996789,
+        "p95Ms": 4.7840100999999775,
+        "p99Ms": 5.57670466999898,
+        "maxMs": 16.074083999999857
+      },
+      "serverResources": {
+        "cpuUserMs": 1029.0789999999997,
+        "cpuSystemMs": 417.2510000000002,
+        "rssDeltaBytes": 0,
+        "heapUsedDeltaBytes": 1105736,
+        "rssEndBytes": 20269320,
+        "heapUsedEndBytes": 2462664
+      },
+      "clientResources": {
+        "cpuUserMs": 1403.293,
+        "cpuSystemMs": 155.915,
+        "rssDeltaBytes": 24952832,
+        "heapUsedDeltaBytes": -3784520,
+        "rssEndBytes": 403652608,
+        "heapUsedEndBytes": 70650560
+      },
+      "serverProfile": {
+        "role": "server",
+        "totalUs": 4110000.0000000005,
+        "activeUs": 710000,
+        "idleUs": 3400000.0000000005,
+        "idlePct": 82.7250608272506,
+        "sampleCount": 71,
+        "phases": [
+          {
+            "phase": "transport-ws",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "transport-http",
+            "selfUs": 10000,
+            "selfPct": 1.4084507042253522,
+            "inclusiveUs": 480000,
+            "inclusivePct": 67.6056338028169
+          },
+          {
+            "phase": "ejson-decode",
+            "selfUs": 50000,
+            "selfPct": 7.042253521126761,
+            "inclusiveUs": 70000,
+            "inclusivePct": 9.859154929577464
+          },
+          {
+            "phase": "ejson-encode",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 10000,
+            "inclusivePct": 1.4084507042253522
+          },
+          {
+            "phase": "auth-and-context",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "schema-validation",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "middleware-and-dispatch",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "method-cache",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "telemetry-and-events",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "handler-work",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "gc",
+            "selfUs": 100000,
+            "selfPct": 14.084507042253522,
+            "inclusiveUs": 100000,
+            "inclusivePct": 14.084507042253522
+          },
+          {
+            "phase": "node-runtime-other",
+            "selfUs": 550000,
+            "selfPct": 77.46478873239437,
+            "inclusiveUs": 550000,
+            "inclusivePct": 77.46478873239437
+          }
+        ],
+        "topHotspots": [
+          {
+            "functionName": "syscall.rawsyscalln",
+            "location": "syscall.rawsyscalln",
+            "phase": "node-runtime-other",
+            "selfUs": 340000,
+            "selfPct": 47.88732394366197,
+            "inclusiveUs": 340000,
+            "inclusivePct": 47.88732394366197
+          },
+          {
+            "functionName": "runtime.pthread_cond_timedwait_relative_np",
+            "location": "runtime.pthread_cond_timedwait_relative_np",
+            "phase": "node-runtime-other",
+            "selfUs": 50000,
+            "selfPct": 7.042253521126761,
+            "inclusiveUs": 50000,
+            "inclusivePct": 7.042253521126761
+          },
+          {
+            "functionName": "runtime.typePointers.next",
+            "location": "runtime.typePointers.next",
+            "phase": "node-runtime-other",
+            "selfUs": 50000,
+            "selfPct": 7.042253521126761,
+            "inclusiveUs": 50000,
+            "inclusivePct": 7.042253521126761
+          },
+          {
+            "functionName": "runtime.scanObject",
+            "location": "runtime.scanObject",
+            "phase": "gc",
+            "selfUs": 40000,
+            "selfPct": 5.633802816901409,
+            "inclusiveUs": 100000,
+            "inclusivePct": 14.084507042253522
+          },
+          {
+            "functionName": "runtime.scanObjectsSmall",
+            "location": "runtime.scanObjectsSmall",
+            "phase": "gc",
+            "selfUs": 30000,
+            "selfPct": 4.225352112676056,
+            "inclusiveUs": 50000,
+            "inclusivePct": 7.042253521126761
+          },
+          {
+            "functionName": "runtime.wbBufFlush1",
+            "location": "runtime.wbBufFlush1",
+            "phase": "gc",
+            "selfUs": 20000,
+            "selfPct": 2.8169014084507045,
+            "inclusiveUs": 20000,
+            "inclusivePct": 2.8169014084507045
+          },
+          {
+            "functionName": "bytes.(*Buffer).WriteString",
+            "location": "bytes.(*Buffer).WriteString",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 1.4084507042253522,
+            "inclusiveUs": 10000,
+            "inclusivePct": 1.4084507042253522
+          },
+          {
+            "functionName": "github.com/leonardoventurini/typeferry/typeferry-go/ejson.(*Codec).decodeObject",
+            "location": "github.com/leonardoventurini/typeferry/typeferry-go/ejson.(*Codec).decodeObject",
+            "phase": "ejson-decode",
+            "selfUs": 10000,
+            "selfPct": 1.4084507042253522,
+            "inclusiveUs": 20000,
+            "inclusivePct": 2.8169014084507045
+          },
+          {
+            "functionName": "github.com/leonardoventurini/typeferry/typeferry-go/ejson.(*jsonParser).parseObject",
+            "location": "github.com/leonardoventurini/typeferry/typeferry-go/ejson.(*jsonParser).parseObject",
+            "phase": "ejson-decode",
+            "selfUs": 10000,
+            "selfPct": 1.4084507042253522,
+            "inclusiveUs": 70000,
+            "inclusivePct": 9.859154929577464
+          },
+          {
+            "functionName": "github.com/leonardoventurini/typeferry/typeferry-go/ejson.(*jsonParser).parseString",
+            "location": "github.com/leonardoventurini/typeferry/typeferry-go/ejson.(*jsonParser).parseString",
+            "phase": "ejson-decode",
+            "selfUs": 10000,
+            "selfPct": 1.4084507042253522,
+            "inclusiveUs": 10000,
+            "inclusivePct": 1.4084507042253522
+          }
+        ],
+        "profilePath": ".benchmarks/profiles/2026-12-13-210045/http-large-ejson-seq.server.pprof"
+      },
+      "clientProfile": {
+        "role": "client",
+        "totalUs": 3856667,
+        "activeUs": 1173313,
+        "idleUs": 2683354,
+        "idlePct": 69.57702077985991,
+        "sampleCount": 7134,
+        "phases": [
+          {
+            "phase": "client-dispatch",
+            "selfUs": 3417,
+            "selfPct": 0.2912266377343471,
+            "inclusiveUs": 461053,
+            "inclusivePct": 39.29497073670879
+          },
+          {
+            "phase": "ejson-encode",
+            "selfUs": 241756,
+            "selfPct": 20.60456161314159,
+            "inclusiveUs": 255424,
+            "inclusivePct": 21.76946816407898
+          },
+          {
+            "phase": "ejson-decode",
+            "selfUs": 260844,
+            "selfPct": 22.231407987467968,
+            "inclusiveUs": 280340,
+            "inclusivePct": 23.893027691673066
+          },
+          {
+            "phase": "transport-ws",
+            "selfUs": 1751,
+            "selfPct": 0.14923554072954107,
+            "inclusiveUs": 18337,
+            "inclusivePct": 1.5628395832995972
+          },
+          {
+            "phase": "transport-http",
+            "selfUs": 288669,
+            "selfPct": 24.602897947947394,
+            "inclusiveUs": 1025481,
+            "inclusivePct": 87.40046347394087
+          },
+          {
+            "phase": "events-and-promises",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "gc",
+            "selfUs": 51872,
+            "selfPct": 4.420985704581812,
+            "inclusiveUs": 51872,
+            "inclusivePct": 4.420985704581812
+          },
+          {
+            "phase": "node-runtime-other",
+            "selfUs": 325004,
+            "selfPct": 27.69968456839735,
+            "inclusiveUs": 1118691,
+            "inclusivePct": 95.34463523373559
+          }
+        ],
+        "topHotspots": [
+          {
+            "functionName": "decode",
+            "location": "typeferry-ts/dist/utils/presentation.js:24",
+            "phase": "ejson-decode",
+            "selfUs": 144806,
+            "selfPct": 12.34163432945855,
+            "inclusiveUs": 269634,
+            "inclusivePct": 22.980568697355267
+          },
+          {
+            "functionName": "stringify",
+            "location": "typeferry-ts/dist/ejson/stringify.js:3",
+            "phase": "ejson-encode",
+            "selfUs": 115589,
+            "selfPct": 9.851505949392873,
+            "inclusiveUs": 254507,
+            "inclusivePct": 21.691313400601544
+          },
+          {
+            "functionName": "(garbage collector)",
+            "location": "(garbage collector)",
+            "phase": "gc",
+            "selfUs": 51872,
+            "selfPct": 4.420985704581812,
+            "inclusiveUs": 51872,
+            "inclusivePct": 4.420985704581812
+          },
+          {
+            "functionName": "decodeBase64",
+            "location": "typeferry-ts/dist/ejson/base64.js:61",
+            "phase": "ejson-decode",
+            "selfUs": 26247,
+            "selfPct": 2.236998993448466,
+            "inclusiveUs": 43285,
+            "inclusivePct": 3.689126430884172
+          },
+          {
+            "functionName": "(program)",
+            "location": "(program)",
+            "phase": "node-runtime-other",
+            "selfUs": 24292,
+            "selfPct": 2.0703767877795607,
+            "inclusiveUs": 24292,
+            "inclusivePct": 2.0703767877795607
+          },
+          {
+            "functionName": "onHeaders",
+            "location": "node:internal/deps/undici/undici:13883",
+            "phase": "transport-http",
+            "selfUs": 23708,
+            "selfPct": 2.0206031979531462,
+            "inclusiveUs": 45411,
+            "inclusivePct": 3.8703227527522492
+          },
+          {
+            "functionName": "fromJSONValue",
+            "location": "typeferry-ts/dist/ejson/built-in-converters.js:41",
+            "phase": "ejson-decode",
+            "selfUs": 21212,
+            "selfPct": 1.8078722386950457,
+            "inclusiveUs": 21212,
+            "inclusivePct": 1.8078722386950457
+          },
+          {
+            "functionName": "Request",
+            "location": "node:internal/deps/undici/undici:2892",
+            "phase": "transport-http",
+            "selfUs": 16916,
+            "selfPct": 1.4417295299719683,
+            "inclusiveUs": 21749,
+            "inclusivePct": 1.8536400772854302
+          },
+          {
+            "functionName": "parse",
+            "location": "typeferry-ts/dist/ejson/parse.js:5",
+            "phase": "ejson-decode",
+            "selfUs": 16666,
+            "selfPct": 1.4204223425462772,
+            "inclusiveUs": 28001,
+            "inclusivePct": 2.3864902204271154
+          },
+          {
+            "functionName": "runMicrotasks",
+            "location": "runMicrotasks",
+            "phase": "node-runtime-other",
+            "selfUs": 15585,
+            "selfPct": 1.3282900641175883,
+            "inclusiveUs": 885323,
+            "inclusivePct": 75.45497237310079
+          }
+        ],
+        "profilePath": ".benchmarks/profiles/2026-12-13-210045/http-large-ejson-seq.client.cpuprofile"
+      }
+    },
+    {
+      "id": "ws-cache-hit-seq",
+      "title": "WS Anonymous Cache Hit (Sequential)",
+      "transport": "ws",
+      "authenticated": false,
+      "clients": 1,
+      "inFlightPerClient": 1,
+      "concurrency": 1,
+      "warmupCalls": 500,
+      "measureCalls": 5000,
+      "profileCalls": 10000,
+      "description": "Anonymous cached method with constant parameters hitting server memoization",
+      "durationMs": 232.00329200000124,
+      "throughputCallsPerSec": 21551.418330736327,
+      "errors": 0,
+      "approxRequestBytes": 128,
+      "approxResponseBytes": 118,
+      "latency": {
+        "count": 5000,
+        "minMs": 0.026874999999563443,
+        "meanMs": 0.04636280420000839,
+        "p50Ms": 0.043375000001105946,
+        "p90Ms": 0.05996220000160976,
+        "p95Ms": 0.06916904999798136,
+        "p99Ms": 0.09167199999697925,
+        "maxMs": 0.8445830000018759
+      },
+      "serverResources": {
+        "cpuUserMs": 79.40399999999954,
+        "cpuSystemMs": 108.60800000000017,
+        "rssDeltaBytes": 0,
+        "heapUsedDeltaBytes": 625016,
+        "rssEndBytes": 20269320,
+        "heapUsedEndBytes": 2171016
+      },
+      "clientResources": {
+        "cpuUserMs": 66.683,
+        "cpuSystemMs": 56.553,
+        "rssDeltaBytes": -65536,
+        "heapUsedDeltaBytes": -880512,
+        "rssEndBytes": 417529856,
+        "heapUsedEndBytes": 70250384
+      },
+      "serverProfile": {
+        "role": "server",
+        "totalUs": 703570,
+        "activeUs": 110000,
+        "idleUs": 593570,
+        "idlePct": 84.36545048822434,
+        "sampleCount": 11,
+        "phases": [
+          {
+            "phase": "transport-ws",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 90000,
+            "inclusivePct": 81.81818181818183
+          },
+          {
+            "phase": "transport-http",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "ejson-decode",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "ejson-encode",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "auth-and-context",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "schema-validation",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "middleware-and-dispatch",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "method-cache",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "telemetry-and-events",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "handler-work",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "gc",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 20000,
+            "inclusivePct": 18.181818181818183
+          },
+          {
+            "phase": "node-runtime-other",
+            "selfUs": 110000,
+            "selfPct": 100,
+            "inclusiveUs": 110000,
+            "inclusivePct": 100
+          }
+        ],
+        "topHotspots": [
+          {
+            "functionName": "syscall.rawsyscalln",
+            "location": "syscall.rawsyscalln",
+            "phase": "node-runtime-other",
+            "selfUs": 100000,
+            "selfPct": 90.9090909090909,
+            "inclusiveUs": 100000,
+            "inclusivePct": 90.9090909090909
+          },
+          {
+            "functionName": "runtime.(*sweepLocked).sweep",
+            "location": "runtime.(*sweepLocked).sweep",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 9.090909090909092,
+            "inclusiveUs": 10000,
+            "inclusivePct": 9.090909090909092
+          }
+        ],
+        "profilePath": ".benchmarks/profiles/2026-12-13-210045/ws-cache-hit-seq.server.pprof"
+      },
+      "clientProfile": {
+        "role": "client",
+        "totalUs": 480375,
+        "activeUs": 121088,
+        "idleUs": 359287,
+        "idlePct": 74.79302628155087,
+        "sampleCount": 1966,
+        "phases": [
+          {
+            "phase": "client-dispatch",
+            "selfUs": 2835,
+            "selfPct": 2.341272463002114,
+            "inclusiveUs": 68963,
+            "inclusivePct": 56.95279466173362
+          },
+          {
+            "phase": "ejson-encode",
+            "selfUs": 13334,
+            "selfPct": 11.011826109936575,
+            "inclusiveUs": 13334,
+            "inclusivePct": 11.011826109936575
+          },
+          {
+            "phase": "ejson-decode",
+            "selfUs": 7248,
+            "selfPct": 5.985729386892177,
+            "inclusiveUs": 8622,
+            "inclusivePct": 7.120441331923891
+          },
+          {
+            "phase": "transport-ws",
+            "selfUs": 6791,
+            "selfPct": 5.608317917547569,
+            "inclusiveUs": 78708,
+            "inclusivePct": 65.00066067653277
+          },
+          {
+            "phase": "transport-http",
+            "selfUs": 11000,
+            "selfPct": 9.084302325581394,
+            "inclusiveUs": 67040,
+            "inclusivePct": 55.3646934460888
+          },
+          {
+            "phase": "events-and-promises",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "gc",
+            "selfUs": 625,
+            "selfPct": 0.5161535412262157,
+            "inclusiveUs": 625,
+            "inclusivePct": 0.5161535412262157
+          },
+          {
+            "phase": "node-runtime-other",
+            "selfUs": 79255,
+            "selfPct": 65.45239825581395,
+            "inclusiveUs": 120463,
+            "inclusivePct": 99.48384645877378
+          }
+        ],
+        "topHotspots": [
+          {
+            "functionName": "writev",
+            "location": "writev",
+            "phase": "node-runtime-other",
+            "selfUs": 31293,
+            "selfPct": 25.843188424947144,
+            "inclusiveUs": 31293,
+            "inclusivePct": 25.843188424947144
+          },
+          {
+            "functionName": "(program)",
+            "location": "(program)",
+            "phase": "node-runtime-other",
+            "selfUs": 16129,
+            "selfPct": 13.320064746300211,
+            "inclusiveUs": 16129,
+            "inclusivePct": 13.320064746300211
+          },
+          {
+            "functionName": "parse",
+            "location": "typeferry-ts/dist/ejson/parse.js:5",
+            "phase": "ejson-decode",
+            "selfUs": 5832,
+            "selfPct": 4.816331923890063,
+            "inclusiveUs": 7248,
+            "inclusivePct": 5.985729386892177
+          },
+          {
+            "functionName": "stringify",
+            "location": "typeferry-ts/dist/ejson/stringify.js:3",
+            "phase": "ejson-encode",
+            "selfUs": 5207,
+            "selfPct": 4.300178382663847,
+            "inclusiveUs": 13334,
+            "inclusivePct": 11.011826109936575
+          },
+          {
+            "functionName": "encodeNode",
+            "location": "typeferry-ts/dist/ejson/to-json-value.js:126",
+            "phase": "ejson-encode",
+            "selfUs": 4459,
+            "selfPct": 3.682445824524313,
+            "inclusiveUs": 7793,
+            "inclusivePct": 6.4358152748414374
+          },
+          {
+            "functionName": "(anonymous)",
+            "location": "typeferry-ts/dist/client/client-socket.js:240",
+            "phase": "transport-ws",
+            "selfUs": 2792,
+            "selfPct": 2.3057610993657507,
+            "inclusiveUs": 65212,
+            "inclusivePct": 53.855047568710354
+          },
+          {
+            "functionName": "FastBuffer",
+            "location": "node:internal/buffer:960",
+            "phase": "node-runtime-other",
+            "selfUs": 2667,
+            "selfPct": 2.2025303911205074,
+            "inclusiveUs": 2667,
+            "inclusivePct": 2.2025303911205074
+          },
+          {
+            "functionName": "runMicrotasks",
+            "location": "runMicrotasks",
+            "phase": "node-runtime-other",
+            "selfUs": 2417,
+            "selfPct": 1.9960689746300213,
+            "inclusiveUs": 73171,
+            "inclusivePct": 60.427953224101486
+          },
+          {
+            "functionName": "handleRpcResponse",
+            "location": "typeferry-ts/dist/client/client-socket.js:289",
+            "phase": "transport-ws",
+            "selfUs": 2332,
+            "selfPct": 1.9258720930232558,
+            "inclusiveUs": 3456,
+            "inclusivePct": 2.854122621564482
+          },
+          {
+            "functionName": "decodeUTF8",
+            "location": "decodeUTF8",
+            "phase": "node-runtime-other",
+            "selfUs": 2209,
+            "selfPct": 1.8242930761099365,
+            "inclusiveUs": 2209,
+            "inclusivePct": 1.8242930761099365
+          }
+        ],
+        "profilePath": ".benchmarks/profiles/2026-12-13-210045/ws-cache-hit-seq.client.cpuprofile"
+      }
+    },
+    {
+      "id": "ws-cache-miss-seq",
+      "title": "WS Anonymous Cache Miss (Sequential)",
+      "transport": "ws",
+      "authenticated": false,
+      "clients": 1,
+      "inFlightPerClient": 1,
+      "concurrency": 1,
+      "warmupCalls": 500,
+      "measureCalls": 5000,
+      "profileCalls": 10000,
+      "description": "Anonymous cached method with unique parameters missing and populating LRU cache",
+      "durationMs": 359.27308300000004,
+      "throughputCallsPerSec": 13916.990268931444,
+      "errors": 0,
+      "approxRequestBytes": 126,
+      "approxResponseBytes": 116,
+      "latency": {
+        "count": 5000,
+        "minMs": 0.0305000000007567,
+        "meanMs": 0.0718172607999717,
+        "p50Ms": 0.06850000000122236,
+        "p90Ms": 0.0883371999996598,
+        "p95Ms": 0.09741905000082625,
+        "p99Ms": 0.12849107999954937,
+        "maxMs": 0.48504200000024866
+      },
+      "serverResources": {
+        "cpuUserMs": 196.78700000000026,
+        "cpuSystemMs": 159.3989999999999,
+        "rssDeltaBytes": 0,
+        "heapUsedDeltaBytes": 2034400,
+        "rssEndBytes": 20269320,
+        "heapUsedEndBytes": 4510472
+      },
+      "clientResources": {
+        "cpuUserMs": 68.037,
+        "cpuSystemMs": 60.05,
+        "rssDeltaBytes": 16384,
+        "heapUsedDeltaBytes": -7235696,
+        "rssEndBytes": 418398208,
+        "heapUsedEndBytes": 53987032
+      },
+      "serverProfile": {
+        "role": "server",
+        "totalUs": 902680,
+        "activeUs": 120000,
+        "idleUs": 782680,
+        "idlePct": 86.70625249257766,
+        "sampleCount": 12,
+        "phases": [
+          {
+            "phase": "transport-ws",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 60000,
+            "inclusivePct": 50
+          },
+          {
+            "phase": "transport-http",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "ejson-decode",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "ejson-encode",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "auth-and-context",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "schema-validation",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "middleware-and-dispatch",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "method-cache",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "telemetry-and-events",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "handler-work",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "gc",
+            "selfUs": 10000,
+            "selfPct": 8.333333333333332,
+            "inclusiveUs": 10000,
+            "inclusivePct": 8.333333333333332
+          },
+          {
+            "phase": "node-runtime-other",
+            "selfUs": 110000,
+            "selfPct": 91.66666666666666,
+            "inclusiveUs": 120000,
+            "inclusivePct": 100
+          }
+        ],
+        "topHotspots": [
+          {
+            "functionName": "syscall.rawsyscalln",
+            "location": "syscall.rawsyscalln",
+            "phase": "node-runtime-other",
+            "selfUs": 110000,
+            "selfPct": 91.66666666666666,
+            "inclusiveUs": 110000,
+            "inclusivePct": 91.66666666666666
+          },
+          {
+            "functionName": "runtime.scanObjectsSmall",
+            "location": "runtime.scanObjectsSmall",
+            "phase": "gc",
+            "selfUs": 10000,
+            "selfPct": 8.333333333333332,
+            "inclusiveUs": 10000,
+            "inclusivePct": 8.333333333333332
+          }
+        ],
+        "profilePath": ".benchmarks/profiles/2026-12-13-210045/ws-cache-miss-seq.server.pprof"
+      },
+      "clientProfile": {
+        "role": "client",
+        "totalUs": 680667,
+        "activeUs": 25167,
+        "idleUs": 655500,
+        "idlePct": 96.30259730529025,
+        "sampleCount": 2760,
+        "phases": [
+          {
+            "phase": "client-dispatch",
+            "selfUs": 1292,
+            "selfPct": 5.133706838320022,
+            "inclusiveUs": 19916,
+            "inclusivePct": 79.13537569038822
+          },
+          {
+            "phase": "ejson-encode",
+            "selfUs": 3209,
+            "selfPct": 12.75082449239083,
+            "inclusiveUs": 3209,
+            "inclusivePct": 12.75082449239083
+          },
+          {
+            "phase": "ejson-decode",
+            "selfUs": 167,
+            "selfPct": 0.6635673699686098,
+            "inclusiveUs": 167,
+            "inclusivePct": 0.6635673699686098
+          },
+          {
+            "phase": "transport-ws",
+            "selfUs": 1375,
+            "selfPct": 5.463503794651727,
+            "inclusiveUs": 18958,
+            "inclusivePct": 75.3288035920054
+          },
+          {
+            "phase": "transport-http",
+            "selfUs": 416,
+            "selfPct": 1.6529582389637223,
+            "inclusiveUs": 14709,
+            "inclusivePct": 58.44558350220527
+          },
+          {
+            "phase": "events-and-promises",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "gc",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "node-runtime-other",
+            "selfUs": 18708,
+            "selfPct": 74.33543926570509,
+            "inclusiveUs": 25167,
+            "inclusivePct": 100
+          }
+        ],
+        "topHotspots": [
+          {
+            "functionName": "writev",
+            "location": "writev",
+            "phase": "node-runtime-other",
+            "selfUs": 10500,
+            "selfPct": 41.72130170461318,
+            "inclusiveUs": 10500,
+            "inclusivePct": 41.72130170461318
+          },
+          {
+            "functionName": "(program)",
+            "location": "(program)",
+            "phase": "node-runtime-other",
+            "selfUs": 2791,
+            "selfPct": 11.089919338816705,
+            "inclusiveUs": 2791,
+            "inclusivePct": 11.089919338816705
+          },
+          {
+            "functionName": "call",
+            "location": "typeferry-ts/dist/client/client.js:445",
+            "phase": "client-dispatch",
+            "selfUs": 1292,
+            "selfPct": 5.133706838320022,
+            "inclusiveUs": 19916,
+            "inclusivePct": 79.13537569038822
+          },
+          {
+            "functionName": "stringify",
+            "location": "typeferry-ts/dist/ejson/stringify.js:3",
+            "phase": "ejson-encode",
+            "selfUs": 1250,
+            "selfPct": 4.96682163150157,
+            "inclusiveUs": 3209,
+            "inclusivePct": 12.75082449239083
+          },
+          {
+            "functionName": "(anonymous)",
+            "location": "typeferry-ts/dist/client/client-socket.js:240",
+            "phase": "transport-ws",
+            "selfUs": 1208,
+            "selfPct": 4.799936424683117,
+            "inclusiveUs": 18624,
+            "inclusivePct": 74.00166885206818
+          },
+          {
+            "functionName": "encodeNode",
+            "location": "typeferry-ts/dist/ejson/to-json-value.js:126",
+            "phase": "ejson-encode",
+            "selfUs": 1042,
+            "selfPct": 4.140342512019708,
+            "inclusiveUs": 1959,
+            "inclusivePct": 7.7840028608892595
+          },
+          {
+            "functionName": "runMicrotasks",
+            "location": "runMicrotasks",
+            "phase": "node-runtime-other",
+            "selfUs": 917,
+            "selfPct": 3.643660348869551,
+            "inclusiveUs": 20958,
+            "inclusivePct": 83.27571820240792
+          },
+          {
+            "functionName": "decodeUTF8",
+            "location": "decodeUTF8",
+            "phase": "node-runtime-other",
+            "selfUs": 917,
+            "selfPct": 3.643660348869551,
+            "inclusiveUs": 917,
+            "inclusivePct": 3.643660348869551
+          },
+          {
+            "functionName": "encodePlainObject",
+            "location": "typeferry-ts/dist/ejson/to-json-value.js:66",
+            "phase": "ejson-encode",
+            "selfUs": 917,
+            "selfPct": 3.643660348869551,
+            "inclusiveUs": 917,
+            "inclusivePct": 3.643660348869551
+          },
+          {
+            "functionName": "insert",
+            "location": "node:internal/timers:387",
+            "phase": "node-runtime-other",
+            "selfUs": 916,
+            "selfPct": 3.6396868915643505,
+            "inclusiveUs": 916,
+            "inclusivePct": 3.6396868915643505
+          }
+        ],
+        "profilePath": ".benchmarks/profiles/2026-12-13-210045/ws-cache-miss-seq.client.cpuprofile"
+      }
+    },
+    {
+      "id": "ws-void-burst",
+      "title": "WS Fire-and-Forget Void Burst",
+      "transport": "ws",
+      "authenticated": false,
+      "clients": 1,
+      "inFlightPerClient": 32,
+      "concurrency": 32,
+      "warmupCalls": 640,
+      "measureCalls": 12800,
+      "profileCalls": 25600,
+      "description": "Batches of 32 WS client.void() calls drained via barrier RPC to confirm zero drops",
+      "durationMs": 102.83441599999787,
+      "throughputCallsPerSec": 124471.94721269449,
+      "errors": 0,
+      "approxRequestBytes": 115,
+      "approxResponseBytes": 0,
+      "latency": {
+        "count": 400,
+        "minMs": 0.14574999999967986,
+        "meanMs": 0.2570004100000278,
+        "p50Ms": 0.24697899999955553,
+        "p90Ms": 0.32304199999816785,
+        "p95Ms": 0.38122324999803736,
+        "p99Ms": 0.5704520799983944,
+        "maxMs": 0.81683300000077
+      },
+      "serverResources": {
+        "cpuUserMs": 119.86200000000008,
+        "cpuSystemMs": 87.2539999999999,
+        "rssDeltaBytes": 16384,
+        "heapUsedDeltaBytes": -201072,
+        "rssEndBytes": 24512776,
+        "heapUsedEndBytes": 3020112
+      },
+      "clientResources": {
+        "cpuUserMs": 41.627,
+        "cpuSystemMs": 43.803,
+        "rssDeltaBytes": 196608,
+        "heapUsedDeltaBytes": -12842560,
+        "rssEndBytes": 419069952,
+        "heapUsedEndBytes": 83916968
+      },
+      "serverProfile": {
+        "role": "server",
+        "totalUs": 404270,
+        "activeUs": 130000,
+        "idleUs": 274270,
+        "idlePct": 67.8432730600836,
+        "sampleCount": 13,
+        "phases": [
+          {
+            "phase": "transport-ws",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 70000,
+            "inclusivePct": 53.84615384615385
+          },
+          {
+            "phase": "transport-http",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "ejson-decode",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "ejson-encode",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "auth-and-context",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 30000,
+            "inclusivePct": 23.076923076923077
+          },
+          {
+            "phase": "schema-validation",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "middleware-and-dispatch",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 30000,
+            "inclusivePct": 23.076923076923077
+          },
+          {
+            "phase": "method-cache",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "telemetry-and-events",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "handler-work",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "gc",
+            "selfUs": 10000,
+            "selfPct": 7.6923076923076925,
+            "inclusiveUs": 20000,
+            "inclusivePct": 15.384615384615385
+          },
+          {
+            "phase": "node-runtime-other",
+            "selfUs": 120000,
+            "selfPct": 92.3076923076923,
+            "inclusiveUs": 130000,
+            "inclusivePct": 100
+          }
+        ],
+        "topHotspots": [
+          {
+            "functionName": "syscall.rawsyscalln",
+            "location": "syscall.rawsyscalln",
+            "phase": "node-runtime-other",
+            "selfUs": 110000,
+            "selfPct": 84.61538461538461,
+            "inclusiveUs": 110000,
+            "inclusivePct": 84.61538461538461
+          },
+          {
+            "functionName": "runtime.greyobject",
+            "location": "runtime.greyobject",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 7.6923076923076925,
+            "inclusiveUs": 10000,
+            "inclusivePct": 7.6923076923076925
+          },
+          {
+            "functionName": "runtime.scanObject",
+            "location": "runtime.scanObject",
+            "phase": "gc",
+            "selfUs": 10000,
+            "selfPct": 7.6923076923076925,
+            "inclusiveUs": 20000,
+            "inclusivePct": 15.384615384615385
+          }
+        ],
+        "profilePath": ".benchmarks/profiles/2026-12-13-210045/ws-void-burst.server.pprof"
+      },
+      "clientProfile": {
+        "role": "client",
+        "totalUs": 181250,
+        "activeUs": 109962,
+        "idleUs": 71288,
+        "idlePct": 39.331310344827585,
+        "sampleCount": 702,
+        "phases": [
+          {
+            "phase": "client-dispatch",
+            "selfUs": 4294,
+            "selfPct": 3.904985358578418,
+            "inclusiveUs": 101876,
+            "inclusivePct": 92.6465506265801
+          },
+          {
+            "phase": "ejson-encode",
+            "selfUs": 10999,
+            "selfPct": 10.002546334188175,
+            "inclusiveUs": 10999,
+            "inclusivePct": 10.002546334188175
+          },
+          {
+            "phase": "ejson-decode",
+            "selfUs": 1126,
+            "selfPct": 1.0239901056728689,
+            "inclusiveUs": 1501,
+            "inclusivePct": 1.3650170058747568
+          },
+          {
+            "phase": "transport-ws",
+            "selfUs": 1293,
+            "selfPct": 1.1758607518961095,
+            "inclusiveUs": 98499,
+            "inclusivePct": 89.57548971462869
+          },
+          {
+            "phase": "transport-http",
+            "selfUs": 4082,
+            "selfPct": 3.7121914843309503,
+            "inclusiveUs": 86331,
+            "inclusivePct": 78.50984885687782
+          },
+          {
+            "phase": "events-and-promises",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "gc",
+            "selfUs": 417,
+            "selfPct": 0.37922191302449937,
+            "inclusiveUs": 417,
+            "inclusivePct": 0.37922191302449937
+          },
+          {
+            "phase": "node-runtime-other",
+            "selfUs": 87751,
+            "selfPct": 79.80120405230899,
+            "inclusiveUs": 109545,
+            "inclusivePct": 99.6207780869755
+          }
+        ],
+        "topHotspots": [
+          {
+            "functionName": "writev",
+            "location": "writev",
+            "phase": "node-runtime-other",
+            "selfUs": 70918,
+            "selfPct": 64.49318855604663,
+            "inclusiveUs": 70918,
+            "inclusivePct": 64.49318855604663
+          },
+          {
+            "functionName": "stringify",
+            "location": "typeferry-ts/dist/ejson/stringify.js:3",
+            "phase": "ejson-encode",
+            "selfUs": 4626,
+            "selfPct": 4.206907840890489,
+            "inclusiveUs": 10999,
+            "inclusivePct": 10.002546334188175
+          },
+          {
+            "functionName": "void",
+            "location": "typeferry-ts/dist/client/client.js:254",
+            "phase": "client-dispatch",
+            "selfUs": 4002,
+            "selfPct": 3.6394390789545477,
+            "inclusiveUs": 95458,
+            "inclusivePct": 86.80998890525818
+          },
+          {
+            "functionName": "encodePlainObject",
+            "location": "typeferry-ts/dist/ejson/to-json-value.js:66",
+            "phase": "ejson-encode",
+            "selfUs": 3457,
+            "selfPct": 3.1438133173278047,
+            "inclusiveUs": 5333,
+            "inclusivePct": 4.849857223404449
+          },
+          {
+            "functionName": "createFastTextFrame",
+            "location": "node:internal/deps/undici/undici:14641",
+            "phase": "transport-http",
+            "selfUs": 2915,
+            "selfPct": 2.6509157709026754,
+            "inclusiveUs": 4372,
+            "inclusivePct": 3.9759189538204107
+          },
+          {
+            "functionName": "(program)",
+            "location": "(program)",
+            "phase": "node-runtime-other",
+            "selfUs": 2168,
+            "selfPct": 1.971590185700515,
+            "inclusiveUs": 2168,
+            "inclusivePct": 1.971590185700515
+          },
+          {
+            "functionName": "FastBuffer",
+            "location": "node:internal/buffer:960",
+            "phase": "node-runtime-other",
+            "selfUs": 1915,
+            "selfPct": 1.7415107036976412,
+            "inclusiveUs": 1915,
+            "inclusivePct": 1.7415107036976412
+          },
+          {
+            "functionName": "afterWriteTick",
+            "location": "node:internal/streams/writable:691",
+            "phase": "node-runtime-other",
+            "selfUs": 1668,
+            "selfPct": 1.5168876520979975,
+            "inclusiveUs": 1876,
+            "inclusivePct": 1.7060439060766448
+          },
+          {
+            "functionName": "nextTick",
+            "location": "node:internal/process/task_queues:113",
+            "phase": "node-runtime-other",
+            "selfUs": 1667,
+            "selfPct": 1.5159782470307925,
+            "inclusiveUs": 1667,
+            "inclusivePct": 1.5159782470307925
+          },
+          {
+            "functionName": "createWriteWrap",
+            "location": "node:internal/stream_base_commons:108",
+            "phase": "node-runtime-other",
+            "selfUs": 1584,
+            "selfPct": 1.4404976264527745,
+            "inclusiveUs": 2460,
+            "inclusivePct": 2.237136465324385
+          }
+        ],
+        "profilePath": ".benchmarks/profiles/2026-12-13-210045/ws-void-burst.client.cpuprofile"
+      }
+    },
+    {
+      "id": "http-void-burst",
+      "title": "HTTP Fire-and-Forget Void Burst",
+      "transport": "http",
+      "authenticated": false,
+      "clients": 1,
+      "inFlightPerClient": 8,
+      "concurrency": 8,
+      "warmupCalls": 150,
+      "measureCalls": 1500,
+      "profileCalls": 2000,
+      "description": "8 concurrent HTTP client.void(..., { http: true, signal }) calls",
+      "durationMs": 292.476749999998,
+      "throughputCallsPerSec": 5128.612787170297,
+      "errors": 0,
+      "approxRequestBytes": 117,
+      "approxResponseBytes": 0,
+      "latency": {
+        "count": 1500,
+        "minMs": 0.2755830000023707,
+        "meanMs": 1.559153288000028,
+        "p50Ms": 1.8011665000012727,
+        "p90Ms": 1.9699208999987605,
+        "p95Ms": 2.028168750000623,
+        "p99Ms": 2.638692169999922,
+        "maxMs": 4.313665999998193
+      },
+      "serverResources": {
+        "cpuUserMs": 69.00799999999981,
+        "cpuSystemMs": 56.11999999999989,
+        "rssDeltaBytes": 0,
+        "heapUsedDeltaBytes": 56144,
+        "rssEndBytes": 24512776,
+        "heapUsedEndBytes": 4174536
+      },
+      "clientResources": {
+        "cpuUserMs": 167.822,
+        "cpuSystemMs": 21.124,
+        "rssDeltaBytes": 1245184,
+        "heapUsedDeltaBytes": 31783800,
+        "rssEndBytes": 421806080,
+        "heapUsedEndBytes": 102386792
+      },
+      "serverProfile": {
+        "role": "server",
+        "totalUs": 504900,
+        "activeUs": 60000,
+        "idleUs": 444900,
+        "idlePct": 88.116458704694,
+        "sampleCount": 6,
+        "phases": [
+          {
+            "phase": "transport-ws",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "transport-http",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 60000,
+            "inclusivePct": 100
+          },
+          {
+            "phase": "ejson-decode",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "ejson-encode",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "auth-and-context",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "schema-validation",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "middleware-and-dispatch",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "method-cache",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "telemetry-and-events",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "handler-work",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "gc",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 10000,
+            "inclusivePct": 16.666666666666664
+          },
+          {
+            "phase": "node-runtime-other",
+            "selfUs": 60000,
+            "selfPct": 100,
+            "inclusiveUs": 60000,
+            "inclusivePct": 100
+          }
+        ],
+        "topHotspots": [
+          {
+            "functionName": "syscall.rawsyscalln",
+            "location": "syscall.rawsyscalln",
+            "phase": "node-runtime-other",
+            "selfUs": 60000,
+            "selfPct": 100,
+            "inclusiveUs": 60000,
+            "inclusivePct": 100
+          }
+        ],
+        "profilePath": ".benchmarks/profiles/2026-12-13-210045/http-void-burst.server.pprof"
+      },
+      "clientProfile": {
+        "role": "client",
+        "totalUs": 311834,
+        "activeUs": 40579,
+        "idleUs": 271255,
+        "idlePct": 86.98698666598254,
+        "sampleCount": 535,
+        "phases": [
+          {
+            "phase": "client-dispatch",
+            "selfUs": 209,
+            "selfPct": 0.5150447275684468,
+            "inclusiveUs": 9915,
+            "inclusivePct": 24.433820449000716
+          },
+          {
+            "phase": "ejson-encode",
+            "selfUs": 625,
+            "selfPct": 1.5402055250252595,
+            "inclusiveUs": 625,
+            "inclusivePct": 1.5402055250252595
+          },
+          {
+            "phase": "ejson-decode",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "transport-ws",
+            "selfUs": 375,
+            "selfPct": 0.9241233150151555,
+            "inclusiveUs": 3041,
+            "inclusivePct": 7.4940240025629015
+          },
+          {
+            "phase": "transport-http",
+            "selfUs": 13166,
+            "selfPct": 32.4453535079721,
+            "inclusiveUs": 23579,
+            "inclusivePct": 58.10640971931294
+          },
+          {
+            "phase": "events-and-promises",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 459,
+            "inclusivePct": 1.1311269375785507
+          },
+          {
+            "phase": "gc",
+            "selfUs": 10001,
+            "selfPct": 24.64575272924419,
+            "inclusiveUs": 10001,
+            "inclusivePct": 24.64575272924419
+          },
+          {
+            "phase": "node-runtime-other",
+            "selfUs": 16203,
+            "selfPct": 39.929520195174845,
+            "inclusiveUs": 30328,
+            "inclusivePct": 74.73816506074571
+          }
+        ],
+        "topHotspots": [
+          {
+            "functionName": "(garbage collector)",
+            "location": "(garbage collector)",
+            "phase": "gc",
+            "selfUs": 10001,
+            "selfPct": 24.64575272924419,
+            "inclusiveUs": 10001,
+            "inclusivePct": 24.64575272924419
+          },
+          {
+            "functionName": "(program)",
+            "location": "(program)",
+            "phase": "node-runtime-other",
+            "selfUs": 2748,
+            "selfPct": 6.77197565243106,
+            "inclusiveUs": 2748,
+            "inclusivePct": 6.77197565243106
+          },
+          {
+            "functionName": "writev",
+            "location": "writev",
+            "phase": "node-runtime-other",
+            "selfUs": 2416,
+            "selfPct": 5.953818477537642,
+            "inclusiveUs": 2416,
+            "inclusivePct": 5.953818477537642
+          },
+          {
+            "functionName": "_resume",
+            "location": "node:internal/deps/undici/undici:9598",
+            "phase": "transport-http",
+            "selfUs": 1583,
+            "selfPct": 3.901032553783977,
+            "inclusiveUs": 3333,
+            "inclusivePct": 8.213608023854704
+          },
+          {
+            "functionName": "createReadableStreamState",
+            "location": "node:internal/webstreams/readablestream:1388",
+            "phase": "node-runtime-other",
+            "selfUs": 1000,
+            "selfPct": 2.464328840040415,
+            "inclusiveUs": 1000,
+            "inclusivePct": 2.464328840040415
+          },
+          {
+            "functionName": "_Request",
+            "location": "node:internal/deps/undici/undici:12055",
+            "phase": "transport-http",
+            "selfUs": 917,
+            "selfPct": 2.2597895463170605,
+            "inclusiveUs": 1499,
+            "inclusivePct": 3.694028931220582
+          },
+          {
+            "functionName": "onHeaders",
+            "location": "node:internal/deps/undici/undici:3068",
+            "phase": "transport-http",
+            "selfUs": 917,
+            "selfPct": 2.2597895463170605,
+            "inclusiveUs": 1542,
+            "inclusivePct": 3.79999507134232
+          },
+          {
+            "functionName": "throwIfAborted",
+            "location": "typeferry-ts/dist/utils/abort.js:11",
+            "phase": "node-runtime-other",
+            "selfUs": 916,
+            "selfPct": 2.25732521747702,
+            "inclusiveUs": 916,
+            "inclusivePct": 2.25732521747702
+          },
+          {
+            "functionName": "isStream",
+            "location": "node:internal/deps/undici/undici:1274",
+            "phase": "transport-http",
+            "selfUs": 875,
+            "selfPct": 2.156287735035363,
+            "inclusiveUs": 875,
+            "inclusivePct": 2.156287735035363
+          },
+          {
+            "functionName": "onMessageComplete",
+            "location": "node:internal/deps/undici/undici:7660",
+            "phase": "transport-http",
+            "selfUs": 875,
+            "selfPct": 2.156287735035363,
+            "inclusiveUs": 875,
+            "inclusivePct": 2.156287735035363
+          }
+        ],
+        "profilePath": ".benchmarks/profiles/2026-12-13-210045/http-void-burst.client.cpuprofile"
+      }
+    },
+    {
+      "id": "ws-crud-concurrent",
+      "title": "WS Auth + Zod + Middleware CRUD (16 Clients x 4 In-Flight)",
+      "transport": "ws",
+      "authenticated": true,
+      "clients": 16,
+      "inFlightPerClient": 4,
+      "concurrency": 64,
+      "warmupCalls": 640,
+      "measureCalls": 12800,
+      "profileCalls": 25600,
+      "description": "64 concurrent authenticated WS CRUD calls across 16 client sockets",
+      "durationMs": 226.47145799999998,
+      "throughputCallsPerSec": 56519.2634561482,
+      "errors": 0,
+      "approxRequestBytes": 197,
+      "approxResponseBytes": 222,
+      "latency": {
+        "count": 12800,
+        "minMs": 0.07424999999784632,
+        "meanMs": 1.1298107932812405,
+        "p50Ms": 0.8913329999995767,
+        "p90Ms": 2.1380250000001984,
+        "p95Ms": 2.6010690999984942,
+        "p99Ms": 3.655154580001109,
+        "maxMs": 6.340457999998762
+      },
+      "serverResources": {
+        "cpuUserMs": 1150.7330000000002,
+        "cpuSystemMs": 602.0219999999999,
+        "rssDeltaBytes": 622592,
+        "heapUsedDeltaBytes": 667184,
+        "rssEndBytes": 34687240,
+        "heapUsedEndBytes": 4599704
+      },
+      "clientResources": {
+        "cpuUserMs": 115.885,
+        "cpuSystemMs": 89.524,
+        "rssDeltaBytes": 1064960,
+        "heapUsedDeltaBytes": 35772584,
+        "rssEndBytes": 407830528,
+        "heapUsedEndBytes": 92918032
+      },
+      "serverProfile": {
+        "role": "server",
+        "totalUs": 1980000,
+        "activeUs": 860000,
+        "idleUs": 1120000,
+        "idlePct": 56.56565656565656,
+        "sampleCount": 86,
+        "phases": [
+          {
+            "phase": "transport-ws",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 450000,
+            "inclusivePct": 52.32558139534884
+          },
+          {
+            "phase": "transport-http",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 20000,
+            "inclusivePct": 2.3255813953488373
+          },
+          {
+            "phase": "ejson-decode",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 40000,
+            "inclusivePct": 4.651162790697675
+          },
+          {
+            "phase": "ejson-encode",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "auth-and-context",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 40000,
+            "inclusivePct": 4.651162790697675
+          },
+          {
+            "phase": "schema-validation",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 10000,
+            "inclusivePct": 1.1627906976744187
+          },
+          {
+            "phase": "middleware-and-dispatch",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 130000,
+            "inclusivePct": 15.11627906976744
+          },
+          {
+            "phase": "method-cache",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "telemetry-and-events",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "handler-work",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 40000,
+            "inclusivePct": 4.651162790697675
+          },
+          {
+            "phase": "gc",
+            "selfUs": 50000,
+            "selfPct": 5.813953488372093,
+            "inclusiveUs": 50000,
+            "inclusivePct": 5.813953488372093
+          },
+          {
+            "phase": "node-runtime-other",
+            "selfUs": 810000,
+            "selfPct": 94.18604651162791,
+            "inclusiveUs": 810000,
+            "inclusivePct": 94.18604651162791
+          }
+        ],
+        "topHotspots": [
+          {
+            "functionName": "syscall.rawsyscalln",
+            "location": "syscall.rawsyscalln",
+            "phase": "node-runtime-other",
+            "selfUs": 610000,
+            "selfPct": 70.93023255813954,
+            "inclusiveUs": 610000,
+            "inclusivePct": 70.93023255813954
+          },
+          {
+            "functionName": "runtime.typePointers.next",
+            "location": "runtime.typePointers.next",
+            "phase": "node-runtime-other",
+            "selfUs": 40000,
+            "selfPct": 4.651162790697675,
+            "inclusiveUs": 40000,
+            "inclusivePct": 4.651162790697675
+          },
+          {
+            "functionName": "runtime.memclrNoHeapPointers",
+            "location": "runtime.memclrNoHeapPointers",
+            "phase": "node-runtime-other",
+            "selfUs": 20000,
+            "selfPct": 2.3255813953488373,
+            "inclusiveUs": 20000,
+            "inclusivePct": 2.3255813953488373
+          },
+          {
+            "functionName": "runtime.scanObjectsSmall",
+            "location": "runtime.scanObjectsSmall",
+            "phase": "gc",
+            "selfUs": 20000,
+            "selfPct": 2.3255813953488373,
+            "inclusiveUs": 30000,
+            "inclusivePct": 3.488372093023256
+          },
+          {
+            "functionName": "internal/runtime/atomic.(*Uint32).CompareAndSwap",
+            "location": "internal/runtime/atomic.(*Uint32).CompareAndSwap",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 1.1627906976744187,
+            "inclusiveUs": 10000,
+            "inclusivePct": 1.1627906976744187
+          },
+          {
+            "functionName": "internal/runtime/atomic.(*Uint64).CompareAndSwap",
+            "location": "internal/runtime/atomic.(*Uint64).CompareAndSwap",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 1.1627906976744187,
+            "inclusiveUs": 10000,
+            "inclusivePct": 1.1627906976744187
+          },
+          {
+            "functionName": "runtime.(*lfstack).push",
+            "location": "runtime.(*lfstack).push",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 1.1627906976744187,
+            "inclusiveUs": 10000,
+            "inclusivePct": 1.1627906976744187
+          },
+          {
+            "functionName": "runtime.(*mspan).typePointersOfType",
+            "location": "runtime.(*mspan).typePointersOfType",
+            "phase": "gc",
+            "selfUs": 10000,
+            "selfPct": 1.1627906976744187,
+            "inclusiveUs": 10000,
+            "inclusivePct": 1.1627906976744187
+          },
+          {
+            "functionName": "runtime.cheaprand",
+            "location": "runtime.cheaprand",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 1.1627906976744187,
+            "inclusiveUs": 10000,
+            "inclusivePct": 1.1627906976744187
+          },
+          {
+            "functionName": "runtime.extractHeapBitsSmall",
+            "location": "runtime.extractHeapBitsSmall",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 1.1627906976744187,
+            "inclusiveUs": 10000,
+            "inclusivePct": 1.1627906976744187
+          }
+        ],
+        "profilePath": ".benchmarks/profiles/2026-12-13-210045/ws-crud-concurrent.server.pprof"
+      },
+      "clientProfile": {
+        "role": "client",
+        "totalUs": 339125,
+        "activeUs": 290704,
+        "idleUs": 48421,
+        "idlePct": 14.278215997051236,
+        "sampleCount": 983,
+        "phases": [
+          {
+            "phase": "client-dispatch",
+            "selfUs": 5542,
+            "selfPct": 1.9064065165941988,
+            "inclusiveUs": 213532,
+            "inclusivePct": 73.45340965380593
+          },
+          {
+            "phase": "ejson-encode",
+            "selfUs": 23495,
+            "selfPct": 8.082104133414058,
+            "inclusiveUs": 23495,
+            "inclusivePct": 8.082104133414058
+          },
+          {
+            "phase": "ejson-decode",
+            "selfUs": 26712,
+            "selfPct": 9.18872805327756,
+            "inclusiveUs": 30378,
+            "inclusivePct": 10.449804612251636
+          },
+          {
+            "phase": "transport-ws",
+            "selfUs": 15544,
+            "selfPct": 5.3470196488524415,
+            "inclusiveUs": 240827,
+            "inclusivePct": 82.84268534316693
+          },
+          {
+            "phase": "transport-http",
+            "selfUs": 19416,
+            "selfPct": 6.67895866585943,
+            "inclusiveUs": 222039,
+            "inclusivePct": 76.37975397655346
+          },
+          {
+            "phase": "events-and-promises",
+            "selfUs": 167,
+            "selfPct": 0.0574467499587209,
+            "inclusiveUs": 167,
+            "inclusivePct": 0.0574467499587209
+          },
+          {
+            "phase": "gc",
+            "selfUs": 2792,
+            "selfPct": 0.9604271011062799,
+            "inclusiveUs": 2792,
+            "inclusivePct": 0.9604271011062799
+          },
+          {
+            "phase": "node-runtime-other",
+            "selfUs": 197036,
+            "selfPct": 67.77890913093731,
+            "inclusiveUs": 286246,
+            "inclusivePct": 98.4664813693654
+          }
+        ],
+        "topHotspots": [
+          {
+            "functionName": "writev",
+            "location": "writev",
+            "phase": "node-runtime-other",
+            "selfUs": 145574,
+            "selfPct": 50.07636633826847,
+            "inclusiveUs": 145574,
+            "inclusivePct": 50.07636633826847
+          },
+          {
+            "functionName": "parse",
+            "location": "typeferry-ts/dist/ejson/parse.js:5",
+            "phase": "ejson-decode",
+            "selfUs": 21379,
+            "selfPct": 7.354215972260443,
+            "inclusiveUs": 26587,
+            "inclusivePct": 9.1457289889372
+          },
+          {
+            "functionName": "stringify",
+            "location": "typeferry-ts/dist/ejson/stringify.js:3",
+            "phase": "ejson-encode",
+            "selfUs": 11289,
+            "selfPct": 3.883331498706588,
+            "inclusiveUs": 22662,
+            "inclusivePct": 7.795558368649898
+          },
+          {
+            "functionName": "(anonymous)",
+            "location": "typeferry-ts/dist/client/client-socket.js:240",
+            "phase": "transport-ws",
+            "selfUs": 8045,
+            "selfPct": 2.7674197809455667,
+            "inclusiveUs": 205282,
+            "inclusivePct": 70.61547140734218
+          },
+          {
+            "functionName": "createFastTextFrame",
+            "location": "node:internal/deps/undici/undici:14641",
+            "phase": "transport-http",
+            "selfUs": 6875,
+            "selfPct": 2.3649485387197973,
+            "inclusiveUs": 8167,
+            "inclusivePct": 2.809386867741758
+          },
+          {
+            "functionName": "handleRpcResponse",
+            "location": "typeferry-ts/dist/client/client-socket.js:289",
+            "phase": "transport-ws",
+            "selfUs": 5458,
+            "selfPct": 1.8775111453574769,
+            "inclusiveUs": 7375,
+            "inclusivePct": 2.5369447960812375
+          },
+          {
+            "functionName": "(program)",
+            "location": "(program)",
+            "phase": "node-runtime-other",
+            "selfUs": 5167,
+            "selfPct": 1.777409323573119,
+            "inclusiveUs": 5167,
+            "inclusivePct": 1.777409323573119
+          },
+          {
+            "functionName": "FastBuffer",
+            "location": "node:internal/buffer:960",
+            "phase": "node-runtime-other",
+            "selfUs": 5165,
+            "selfPct": 1.776721338543673,
+            "inclusiveUs": 5165,
+            "inclusivePct": 1.776721338543673
+          },
+          {
+            "functionName": "encodeNode",
+            "location": "typeferry-ts/dist/ejson/to-json-value.js:126",
+            "phase": "ejson-encode",
+            "selfUs": 4955,
+            "selfPct": 1.7044829104518686,
+            "inclusiveUs": 10623,
+            "inclusivePct": 3.65423248390115
+          },
+          {
+            "functionName": "runMicrotasks",
+            "location": "runMicrotasks",
+            "phase": "node-runtime-other",
+            "selfUs": 4542,
+            "selfPct": 1.5624140018713193,
+            "inclusiveUs": 220950,
+            "inclusivePct": 76.00514612802026
+          }
+        ],
+        "profilePath": ".benchmarks/profiles/2026-12-13-210045/ws-crud-concurrent.client.cpuprofile"
+      }
+    },
+    {
+      "id": "http-crud-concurrent",
+      "title": "HTTP Auth + Zod + Middleware CRUD (16 Concurrent Workers)",
+      "transport": "http",
+      "authenticated": true,
+      "clients": 16,
+      "inFlightPerClient": 1,
+      "concurrency": 16,
+      "warmupCalls": 150,
+      "measureCalls": 1500,
+      "profileCalls": 2000,
+      "description": "16 concurrent HTTP authenticated CRUD workers hitting Hono + JWT verify",
+      "durationMs": 169.00841700000092,
+      "throughputCallsPerSec": 8875.297613135988,
+      "errors": 0,
+      "approxRequestBytes": 197,
+      "approxResponseBytes": 222,
+      "latency": {
+        "count": 1500,
+        "minMs": 0.7038750000028813,
+        "meanMs": 1.7927171166666642,
+        "p50Ms": 1.7577914999983477,
+        "p90Ms": 2.627516699998887,
+        "p95Ms": 2.728403550000803,
+        "p99Ms": 3.899870659999833,
+        "maxMs": 4.339916999997513
+      },
+      "serverResources": {
+        "cpuUserMs": 131.79800000000068,
+        "cpuSystemMs": 59.52800000000025,
+        "rssDeltaBytes": 0,
+        "heapUsedDeltaBytes": -303976,
+        "rssEndBytes": 38881544,
+        "heapUsedEndBytes": 5210880
+      },
+      "clientResources": {
+        "cpuUserMs": 144.412,
+        "cpuSystemMs": 19.735,
+        "rssDeltaBytes": 0,
+        "heapUsedDeltaBytes": 26605248,
+        "rssEndBytes": 408387584,
+        "heapUsedEndBytes": 115978584
+      },
+      "serverProfile": {
+        "role": "server",
+        "totalUs": 403510,
+        "activeUs": 100000,
+        "idleUs": 303510,
+        "idlePct": 75.21746672944909,
+        "sampleCount": 10,
+        "phases": [
+          {
+            "phase": "transport-ws",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "transport-http",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 40000,
+            "inclusivePct": 40
+          },
+          {
+            "phase": "ejson-decode",
+            "selfUs": 10000,
+            "selfPct": 10,
+            "inclusiveUs": 10000,
+            "inclusivePct": 10
+          },
+          {
+            "phase": "ejson-encode",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "auth-and-context",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 10000,
+            "inclusivePct": 10
+          },
+          {
+            "phase": "schema-validation",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "middleware-and-dispatch",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 10000,
+            "inclusivePct": 10
+          },
+          {
+            "phase": "method-cache",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "telemetry-and-events",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 0,
+            "inclusivePct": 0
+          },
+          {
+            "phase": "handler-work",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 10000,
+            "inclusivePct": 10
+          },
+          {
+            "phase": "gc",
+            "selfUs": 20000,
+            "selfPct": 20,
+            "inclusiveUs": 40000,
+            "inclusivePct": 40
+          },
+          {
+            "phase": "node-runtime-other",
+            "selfUs": 70000,
+            "selfPct": 70,
+            "inclusiveUs": 90000,
+            "inclusivePct": 90
+          }
+        ],
+        "topHotspots": [
+          {
+            "functionName": "syscall.rawsyscalln",
+            "location": "syscall.rawsyscalln",
+            "phase": "node-runtime-other",
+            "selfUs": 40000,
+            "selfPct": 40,
+            "inclusiveUs": 40000,
+            "inclusivePct": 40
+          },
+          {
+            "functionName": "encoding/base64.(*Encoding).Decode",
+            "location": "encoding/base64.(*Encoding).Decode",
+            "phase": "ejson-decode",
+            "selfUs": 10000,
+            "selfPct": 10,
+            "inclusiveUs": 10000,
+            "inclusivePct": 10
+          },
+          {
+            "functionName": "runtime.(*sweepLocked).sweep",
+            "location": "runtime.(*sweepLocked).sweep",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 10,
+            "inclusiveUs": 10000,
+            "inclusivePct": 10
+          },
+          {
+            "functionName": "runtime.execute",
+            "location": "runtime.execute",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 10,
+            "inclusiveUs": 10000,
+            "inclusivePct": 10
+          },
+          {
+            "functionName": "runtime.gcDrain",
+            "location": "runtime.gcDrain",
+            "phase": "gc",
+            "selfUs": 10000,
+            "selfPct": 10,
+            "inclusiveUs": 40000,
+            "inclusivePct": 40
+          },
+          {
+            "functionName": "runtime.procyieldAsm",
+            "location": "runtime.procyieldAsm",
+            "phase": "node-runtime-other",
+            "selfUs": 10000,
+            "selfPct": 10,
+            "inclusiveUs": 10000,
+            "inclusivePct": 10
+          },
+          {
+            "functionName": "runtime.scanObject",
+            "location": "runtime.scanObject",
+            "phase": "gc",
+            "selfUs": 10000,
+            "selfPct": 10,
+            "inclusiveUs": 10000,
+            "inclusivePct": 10
+          }
+        ],
+        "profilePath": ".benchmarks/profiles/2026-12-13-210045/http-crud-concurrent.server.pprof"
+      },
+      "clientProfile": {
+        "role": "client",
+        "totalUs": 182000,
+        "activeUs": 138041,
+        "idleUs": 43959,
+        "idlePct": 24.153296703296704,
+        "sampleCount": 412,
+        "phases": [
+          {
+            "phase": "client-dispatch",
+            "selfUs": 916,
+            "selfPct": 0.6635709680457256,
+            "inclusiveUs": 33164,
+            "inclusivePct": 24.024746271035415
+          },
+          {
+            "phase": "ejson-encode",
+            "selfUs": 3041,
+            "selfPct": 2.2029686832173048,
+            "inclusiveUs": 3041,
+            "inclusivePct": 2.2029686832173048
+          },
+          {
+            "phase": "ejson-decode",
+            "selfUs": 9457,
+            "selfPct": 6.850863149354177,
+            "inclusiveUs": 10957,
+            "inclusivePct": 7.937496830651764
+          },
+          {
+            "phase": "transport-ws",
+            "selfUs": 0,
+            "selfPct": 0,
+            "inclusiveUs": 32381,
+            "inclusivePct": 23.457523489398078
+          },
+          {
+            "phase": "transport-http",
+            "selfUs": 43788,
+            "selfPct": 31.72101042443912,
+            "inclusiveUs": 112166,
+            "inclusivePct": 81.25556899761665
+          },
+          {
+            "phase": "events-and-promises",
+            "selfUs": 125,
+            "selfPct": 0.0905528067747988,
+            "inclusiveUs": 125,
+            "inclusivePct": 0.0905528067747988
+          },
+          {
+            "phase": "gc",
+            "selfUs": 12290,
+            "selfPct": 8.903151962098217,
+            "inclusiveUs": 12290,
+            "inclusivePct": 8.903151962098217
+          },
+          {
+            "phase": "node-runtime-other",
+            "selfUs": 68424,
+            "selfPct": 49.56788200607066,
+            "inclusiveUs": 125542,
+            "inclusivePct": 90.94544374497431
+          }
+        ],
+        "topHotspots": [
+          {
+            "functionName": "writev",
+            "location": "writev",
+            "phase": "node-runtime-other",
+            "selfUs": 29089,
+            "selfPct": 21.072724770176976,
+            "inclusiveUs": 29089,
+            "inclusivePct": 21.072724770176976
+          },
+          {
+            "functionName": "(garbage collector)",
+            "location": "(garbage collector)",
+            "phase": "gc",
+            "selfUs": 12290,
+            "selfPct": 8.903151962098217,
+            "inclusiveUs": 12290,
+            "inclusivePct": 8.903151962098217
+          },
+          {
+            "functionName": "parse",
+            "location": "typeferry-ts/dist/ejson/parse.js:5",
+            "phase": "ejson-decode",
+            "selfUs": 5875,
+            "selfPct": 4.255981918415543,
+            "inclusiveUs": 6416,
+            "inclusivePct": 4.647894466136872
+          },
+          {
+            "functionName": "set TextDecoder",
+            "location": "set TextDecoder",
+            "phase": "node-runtime-other",
+            "selfUs": 4459,
+            "selfPct": 3.2301997232706228,
+            "inclusiveUs": 4459,
+            "inclusivePct": 3.2301997232706228
+          },
+          {
+            "functionName": "pullWithDefaultReader",
+            "location": "node:internal/webstreams/readablestream:1878",
+            "phase": "node-runtime-other",
+            "selfUs": 4207,
+            "selfPct": 3.0476452648126284,
+            "inclusiveUs": 5917,
+            "inclusivePct": 4.286407661491875
+          },
+          {
+            "functionName": "(anonymous)",
+            "location": "node:internal/deps/undici/undici:13717",
+            "phase": "transport-http",
+            "selfUs": 3168,
+            "selfPct": 2.294970334900501,
+            "inclusiveUs": 3168,
+            "inclusivePct": 2.294970334900501
+          },
+          {
+            "functionName": "parse",
+            "location": "parse",
+            "phase": "ejson-decode",
+            "selfUs": 3041,
+            "selfPct": 2.2029686832173048,
+            "inclusiveUs": 3041,
+            "inclusivePct": 2.2029686832173048
+          },
+          {
+            "functionName": "(anonymous)",
+            "location": "node:internal/deps/undici/undici:13742",
+            "phase": "transport-http",
+            "selfUs": 2665,
+            "selfPct": 1.9305858404387102,
+            "inclusiveUs": 12082,
+            "inclusivePct": 8.752472091624952
+          },
+          {
+            "functionName": "__name",
+            "location": "node:internal/deps/undici/undici:4",
+            "phase": "transport-http",
+            "selfUs": 2541,
+            "selfPct": 1.8407574561181097,
+            "inclusiveUs": 6792,
+            "inclusivePct": 4.920277308915467
+          },
+          {
+            "functionName": "write",
+            "location": "node:internal/deps/undici/undici:7757",
+            "phase": "transport-http",
+            "selfUs": 2417,
+            "selfPct": 1.7509290717975092,
+            "inclusiveUs": 8956,
+            "inclusivePct": 6.487927499800785
+          }
+        ],
+        "profilePath": ".benchmarks/profiles/2026-12-13-210045/http-crud-concurrent.client.cpuprofile"
+      }
+    }
+  ],
+  "notes": [
+    "Go server (typeferry-go) and TypeScript client (typeferry-ts) ran in separate processes; Go CPU profiles were collected via runtime/pprof and attributed via go tool pprof.",
+    "http-void-burst passes an AbortController signal so client.void() awaits HTTP POST completion instead of resolving before the fetch completes."
+  ]
+}

@@ -3,10 +3,8 @@ package ejson
 import (
 	"bytes"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"slices"
 	"sort"
@@ -14,11 +12,13 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf16"
+	"unicode/utf8"
 )
 
 const (
 	validRegexFlags = "gimuy"
 	maxEJSONDepth   = 128
+	hexDigits       = "0123456789abcdef"
 )
 
 type TypeFactory func(Value) (Value, error)
@@ -48,99 +48,429 @@ func (codec *Codec) RegisterType(name string, factory TypeFactory) error {
 	return nil
 }
 
-// Parse decodes one complete EJSON document, preserving object key order.
+// Parse decodes one complete EJSON document in a single pass, preserving object key order.
 func (codec *Codec) Parse(source string) (Value, error) {
-	decoder := json.NewDecoder(strings.NewReader(source))
-	decoder.UseNumber()
-	value, err := codec.readValue(decoder, 0)
+	parser := jsonParser{codec: codec, src: source}
+	value, err := parser.parseValue(0, false)
 	if err != nil {
 		return Value{}, err
 	}
-	if _, err := decoder.Token(); err != io.EOF {
-		if err == nil {
-			return Value{}, errors.New("EJSON contains trailing data")
-		}
-		return Value{}, err
+	parser.skipWhitespace()
+	if parser.pos != len(parser.src) {
+		return Value{}, errors.New("EJSON contains trailing data")
 	}
-	return codec.decodeValue(value, 0)
+	return value, nil
 }
 
-func (codec *Codec) readValue(decoder *json.Decoder, depth int) (Value, error) {
-	token, err := decoder.Token()
-	if err != nil {
-		return Value{}, err
-	}
-	switch item := token.(type) {
-	case nil:
-		return Null(), nil
-	case bool:
-		return Bool(item), nil
-	case string:
-		return String(item), nil
-	case json.Number:
-		if !strings.ContainsAny(string(item), ".eE") {
-			if integer, err := item.Int64(); err == nil {
-				value := Int(integer)
-				value.numberText = string(item)
-				return value, nil
-			}
-		}
-		number, err := item.Float64()
-		if err != nil || math.IsInf(number, 0) {
-			return Value{}, fmt.Errorf("invalid EJSON number %s", item)
-		}
-		value := Float(number)
-		value.numberText = string(item)
-		return value, nil
-	case json.Delim:
-		if depth >= maxEJSONDepth {
-			return Value{}, errors.New("EJSON nesting depth exceeds maximum")
-		}
-		switch item {
-		case '[':
-			var items []Value
-			for decoder.More() {
-				value, err := codec.readValue(decoder, depth+1)
-				if err != nil {
-					return Value{}, err
-				}
-				items = append(items, value)
-			}
-			_, err := decoder.Token()
-			return Value{kind: KindArray, items: items}, err
-		case '{':
-			var fields []Field
-			positions := make(map[string]int)
-			for decoder.More() {
-				keyToken, err := decoder.Token()
-				if err != nil {
-					return Value{}, err
-				}
-				key, ok := keyToken.(string)
-				if !ok {
-					return Value{}, errors.New("EJSON object key must be a string")
-				}
-				value, err := codec.readValue(decoder, depth+1)
-				if err != nil {
-					return Value{}, err
-				}
-				// JSON.parse keeps the first insertion position on duplicate keys.
-				if position, found := positions[key]; found {
-					fields[position].Value = value
-				} else {
-					positions[key] = len(fields)
-					fields = append(fields, Field{key, value})
-				}
-			}
-			if _, err := decoder.Token(); err != nil {
-				return Value{}, err
-			}
-			return Value{kind: KindObject, fields: fields}, nil
-		}
-	}
-	return Value{}, fmt.Errorf("unsupported EJSON token %v", token)
+type jsonParser struct {
+	codec *Codec
+	src   string
+	pos   int
 }
 
+func (p *jsonParser) skipWhitespace() {
+	for p.pos < len(p.src) {
+		switch p.src[p.pos] {
+		case ' ', '\t', '\n', '\r':
+			p.pos++
+		default:
+			return
+		}
+	}
+}
+
+func (p *jsonParser) parseValue(depth int, skipTag bool) (Value, error) {
+	p.skipWhitespace()
+	if p.pos >= len(p.src) {
+		return Value{}, errors.New("unexpected end of EJSON input")
+	}
+	switch p.src[p.pos] {
+	case 'n':
+		if p.pos+4 <= len(p.src) && p.src[p.pos:p.pos+4] == "null" {
+			p.pos += 4
+			return Null(), nil
+		}
+		return Value{}, errors.New("invalid literal in EJSON")
+	case 't':
+		if p.pos+4 <= len(p.src) && p.src[p.pos:p.pos+4] == "true" {
+			p.pos += 4
+			return Bool(true), nil
+		}
+		return Value{}, errors.New("invalid literal in EJSON")
+	case 'f':
+		if p.pos+5 <= len(p.src) && p.src[p.pos:p.pos+5] == "false" {
+			p.pos += 5
+			return Bool(false), nil
+		}
+		return Value{}, errors.New("invalid literal in EJSON")
+	case '"':
+		text, err := p.parseString()
+		if err != nil {
+			return Value{}, err
+		}
+		return String(text), nil
+	case '[':
+		return p.parseArray(depth)
+	case '{':
+		return p.parseObject(depth, skipTag)
+	case '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+		return p.parseNumber()
+	default:
+		return Value{}, fmt.Errorf("unexpected character %q in EJSON", p.src[p.pos])
+	}
+}
+
+func (p *jsonParser) parseArray(depth int) (Value, error) {
+	if depth >= maxEJSONDepth {
+		return Value{}, errors.New("EJSON nesting depth exceeds maximum")
+	}
+	p.pos++ // skip '['
+	p.skipWhitespace()
+	if p.pos < len(p.src) && p.src[p.pos] == ']' {
+		p.pos++
+		return Value{kind: KindArray}, nil
+	}
+
+	items := make([]Value, 0, 4)
+	for {
+		item, err := p.parseValue(depth+1, false)
+		if err != nil {
+			return Value{}, err
+		}
+		items = append(items, item)
+
+		p.skipWhitespace()
+		if p.pos >= len(p.src) {
+			return Value{}, errors.New("unterminated array in EJSON")
+		}
+		switch p.src[p.pos] {
+		case ',':
+			p.pos++
+		case ']':
+			p.pos++
+			return Value{kind: KindArray, items: items}, nil
+		default:
+			return Value{}, fmt.Errorf("expected ',' or ']' in EJSON array, got %q", p.src[p.pos])
+		}
+	}
+}
+
+func (p *jsonParser) parseObject(depth int, skipTag bool) (Value, error) {
+	if depth >= maxEJSONDepth {
+		return Value{}, errors.New("EJSON nesting depth exceeds maximum")
+	}
+	p.pos++ // skip '{'
+	p.skipWhitespace()
+	if p.pos < len(p.src) && p.src[p.pos] == '}' {
+		p.pos++
+		return Value{kind: KindObject}, nil
+	}
+
+	fields := make([]Field, 0, 4)
+	var positions map[string]int
+	firstValStart := -1
+	firstWasEscape := false
+
+	for {
+		p.skipWhitespace()
+		if p.pos >= len(p.src) || p.src[p.pos] != '"' {
+			return Value{}, errors.New("EJSON object key must be a string")
+		}
+		key, err := p.parseString()
+		if err != nil {
+			return Value{}, err
+		}
+
+		p.skipWhitespace()
+		if p.pos >= len(p.src) || p.src[p.pos] != ':' {
+			return Value{}, errors.New("expected ':' after EJSON object key")
+		}
+		p.pos++ // skip ':'
+
+		isFirstEscape := !skipTag && len(fields) == 0 && key == "$escape"
+		valStart := p.pos
+		val, err := p.parseValue(depth+1, isFirstEscape)
+		if err != nil {
+			return Value{}, err
+		}
+		if isFirstEscape {
+			firstWasEscape = true
+			firstValStart = valStart
+		}
+
+		// JSON.parse keeps the first insertion position on duplicate keys.
+		duplicateIdx := -1
+		if positions != nil {
+			if idx, ok := positions[key]; ok {
+				duplicateIdx = idx
+			}
+		} else {
+			for i := range fields {
+				if fields[i].Key == key {
+					duplicateIdx = i
+					break
+				}
+			}
+		}
+
+		if duplicateIdx >= 0 {
+			fields[duplicateIdx].Value = val
+		} else {
+			if positions != nil {
+				positions[key] = len(fields)
+			} else if len(fields) == 8 {
+				positions = make(map[string]int, 16)
+				for i, existing := range fields {
+					positions[existing.Key] = i
+				}
+				positions[key] = len(fields)
+			}
+			fields = append(fields, Field{Key: key, Value: val})
+		}
+
+		p.skipWhitespace()
+		if p.pos >= len(p.src) {
+			return Value{}, errors.New("unterminated object in EJSON")
+		}
+		switch p.src[p.pos] {
+		case ',':
+			if firstWasEscape && len(fields) == 1 {
+				// Not a single-key $escape wrapper: re-parse the first value with tag decoding enabled.
+				savedPos := p.pos
+				p.pos = firstValStart
+				decodedFirst, err := p.parseValue(depth+1, false)
+				if err != nil {
+					return Value{}, err
+				}
+				fields[0].Value = decodedFirst
+				firstWasEscape = false
+				p.pos = savedPos
+			}
+			p.pos++
+		case '}':
+			p.pos++
+			if firstWasEscape && len(fields) == 1 {
+				if depth+1 >= maxEJSONDepth {
+					return Value{}, errors.New("EJSON nesting depth exceeds maximum")
+				}
+				if fields[0].Value.kind != KindObject {
+					return Value{}, errors.New("$escape value must be an object")
+				}
+				return fields[0].Value, nil
+			}
+			if skipTag {
+				return Value{kind: KindObject, fields: fields}, nil
+			}
+			return p.codec.decodeObject(fields)
+		default:
+			return Value{}, fmt.Errorf("expected ',' or '}' in EJSON object, got %q", p.src[p.pos])
+		}
+	}
+}
+
+func (p *jsonParser) parseString() (string, error) {
+	p.pos++ // skip opening '"'
+	start := p.pos
+	for p.pos < len(p.src) {
+		b := p.src[p.pos]
+		if b == '"' {
+			text := p.src[start:p.pos]
+			p.pos++
+			return text, nil
+		}
+		if b == '\\' || b >= utf8.RuneSelf {
+			return p.parseStringSlow(start)
+		}
+		if b < 0x20 {
+			return "", errors.New("unescaped control character in EJSON string")
+		}
+		p.pos++
+	}
+	return "", errors.New("unterminated EJSON string")
+}
+
+func (p *jsonParser) parseStringSlow(start int) (string, error) {
+	var builder strings.Builder
+	builder.Grow(len(p.src[start:]) / 2)
+	builder.WriteString(p.src[start:p.pos])
+
+	for p.pos < len(p.src) {
+		b := p.src[p.pos]
+		if b == '"' {
+			p.pos++
+			return builder.String(), nil
+		}
+		if b < 0x20 {
+			return "", errors.New("unescaped control character in EJSON string")
+		}
+		if b >= utf8.RuneSelf {
+			r, size := utf8.DecodeRuneInString(p.src[p.pos:])
+			if r == utf8.RuneError && size == 1 {
+				builder.WriteRune(utf8.RuneError)
+				p.pos++
+			} else {
+				builder.WriteString(p.src[p.pos : p.pos+size])
+				p.pos += size
+			}
+			continue
+		}
+		if b != '\\' {
+			chunkStart := p.pos
+			p.pos++
+			for p.pos < len(p.src) {
+				next := p.src[p.pos]
+				if next < 0x20 || next == '"' || next == '\\' || next >= utf8.RuneSelf {
+					break
+				}
+				p.pos++
+			}
+			builder.WriteString(p.src[chunkStart:p.pos])
+			continue
+		}
+
+		// Handle escape sequence
+		p.pos++ // skip '\\'
+		if p.pos >= len(p.src) {
+			return "", errors.New("unterminated escape sequence in EJSON string")
+		}
+		switch p.src[p.pos] {
+		case '"', '\\', '/':
+			builder.WriteByte(p.src[p.pos])
+			p.pos++
+		case 'b':
+			builder.WriteByte('\b')
+			p.pos++
+		case 'f':
+			builder.WriteByte('\f')
+			p.pos++
+		case 'n':
+			builder.WriteByte('\n')
+			p.pos++
+		case 'r':
+			builder.WriteByte('\r')
+			p.pos++
+		case 't':
+			builder.WriteByte('\t')
+			p.pos++
+		case 'u':
+			r1, ok := p.parseHex4()
+			if !ok {
+				return "", errors.New("invalid \\u escape in EJSON string")
+			}
+			if utf16.IsSurrogate(r1) {
+				if p.pos+6 <= len(p.src) && p.src[p.pos] == '\\' && p.src[p.pos+1] == 'u' {
+					saved := p.pos
+					p.pos += 1 // parseHex4 expects p.pos at 'u'
+					if r2, ok2 := p.parseHex4(); ok2 {
+						combined := utf16.DecodeRune(r1, r2)
+						if combined != utf8.RuneError {
+							builder.WriteRune(combined)
+							continue
+						}
+					}
+					p.pos = saved
+				}
+				builder.WriteRune(utf8.RuneError)
+				continue
+			}
+			builder.WriteRune(r1)
+		default:
+			return "", fmt.Errorf("invalid escape \\%c in EJSON string", p.src[p.pos])
+		}
+	}
+	return "", errors.New("unterminated EJSON string")
+}
+
+// parseHex4 expects p.src[p.pos] == 'u' and advances past the 4 hex digits.
+func (p *jsonParser) parseHex4() (rune, bool) {
+	if p.pos+5 > len(p.src) {
+		return 0, false
+	}
+	var value rune
+	for i := 1; i <= 4; i++ {
+		c := p.src[p.pos+i]
+		var digit rune
+		switch {
+		case c >= '0' && c <= '9':
+			digit = rune(c - '0')
+		case c >= 'a' && c <= 'f':
+			digit = rune(c-'a') + 10
+		case c >= 'A' && c <= 'F':
+			digit = rune(c-'A') + 10
+		default:
+			return 0, false
+		}
+		value = (value << 4) | digit
+	}
+	p.pos += 5
+	return value, true
+}
+
+func (p *jsonParser) parseNumber() (Value, error) {
+	start := p.pos
+	if p.src[p.pos] == '-' {
+		p.pos++
+		if p.pos >= len(p.src) {
+			return Value{}, errors.New("invalid EJSON number '-'")
+		}
+	}
+	if p.src[p.pos] == '0' {
+		p.pos++
+		if p.pos < len(p.src) && p.src[p.pos] >= '0' && p.src[p.pos] <= '9' {
+			return Value{}, errors.New("leading zero in EJSON number")
+		}
+	} else if p.src[p.pos] >= '1' && p.src[p.pos] <= '9' {
+		p.pos++
+		for p.pos < len(p.src) && p.src[p.pos] >= '0' && p.src[p.pos] <= '9' {
+			p.pos++
+		}
+	} else {
+		return Value{}, errors.New("invalid EJSON number")
+	}
+
+	isFloat := false
+	if p.pos < len(p.src) && p.src[p.pos] == '.' {
+		isFloat = true
+		p.pos++
+		if p.pos >= len(p.src) || p.src[p.pos] < '0' || p.src[p.pos] > '9' {
+			return Value{}, errors.New("invalid fraction in EJSON number")
+		}
+		for p.pos < len(p.src) && p.src[p.pos] >= '0' && p.src[p.pos] <= '9' {
+			p.pos++
+		}
+	}
+	if p.pos < len(p.src) && (p.src[p.pos] == 'e' || p.src[p.pos] == 'E') {
+		isFloat = true
+		p.pos++
+		if p.pos < len(p.src) && (p.src[p.pos] == '+' || p.src[p.pos] == '-') {
+			p.pos++
+		}
+		if p.pos >= len(p.src) || p.src[p.pos] < '0' || p.src[p.pos] > '9' {
+			return Value{}, errors.New("invalid exponent in EJSON number")
+		}
+		for p.pos < len(p.src) && p.src[p.pos] >= '0' && p.src[p.pos] <= '9' {
+			p.pos++
+		}
+	}
+
+	raw := p.src[start:p.pos]
+	if !isFloat {
+		if integer, err := strconv.ParseInt(raw, 10, 64); err == nil {
+			value := Int(integer)
+			value.numberText = raw
+			return value, nil
+		}
+	}
+	number, err := strconv.ParseFloat(raw, 64)
+	if err != nil || math.IsInf(number, 0) {
+		return Value{}, fmt.Errorf("invalid EJSON number %s", raw)
+	}
+	value := Float(number)
+	value.numberText = raw
+	return value, nil
+}
+
+// decodeValue walks an in-memory AST constructed without Parse (retained for security tests).
 func (codec *Codec) decodeValue(value Value, depth int) (Value, error) {
 	switch value.kind {
 	case KindArray:
@@ -160,7 +490,7 @@ func (codec *Codec) decodeValue(value Value, depth int) (Value, error) {
 		if depth >= maxEJSONDepth {
 			return Value{}, errors.New("EJSON nesting depth exceeds maximum")
 		}
-		if hasKeys(value.fields, "$escape") {
+		if len(value.fields) == 1 && value.fields[0].Key == "$escape" {
 			if depth+1 >= maxEJSONDepth {
 				return Value{}, errors.New("EJSON nesting depth exceeds maximum")
 			}
@@ -198,87 +528,103 @@ func (codec *Codec) decodeObject(fields []Field) (Value, error) {
 		return object, nil
 	}
 
-	lookup := func(key string) Value { value, _ := object.Lookup(key); return value }
-	switch {
-	case hasKeys(fields, "$date"):
-		millis, ok := lookup("$date").Integer()
-		if !ok {
-			return Value{}, errors.New("$date must be integer milliseconds")
+	switch len(fields) {
+	case 1:
+		switch fields[0].Key {
+		case "$date":
+			millis, ok := fields[0].Value.Integer()
+			if !ok {
+				return Value{}, errors.New("$date must be integer milliseconds")
+			}
+			return Date(millis), nil
+		case "$InfNaN":
+			sign, ok := fields[0].Value.Number()
+			if !ok {
+				return Value{}, errors.New("$InfNaN must be a number")
+			}
+			switch sign {
+			case 0:
+				return Float(math.NaN()), nil
+			case 1:
+				return Float(math.Inf(1)), nil
+			default:
+				return Float(math.Inf(-1)), nil
+			}
+		case "$binary":
+			encoded, ok := fields[0].Value.Text()
+			if !ok {
+				return Value{}, errors.New("$binary must be a string")
+			}
+			if len(encoded)%4 != 0 {
+				return Value{}, errors.New("invalid base64 length")
+			}
+			if strings.ContainsAny(encoded, "-_") {
+				encoded = strings.NewReplacer("-", "+", "_", "/").Replace(encoded)
+			}
+			data, err := base64.StdEncoding.DecodeString(encoded)
+			if err != nil {
+				return Value{}, err
+			}
+			return Binary(data), nil
 		}
-		return Date(millis), nil
-	case hasKeys(fields, "$regexp", "$flags"):
-		source, sourceOK := lookup("$regexp").Text()
-		flags, flagsOK := lookup("$flags").Text()
-		if !sourceOK || !flagsOK {
-			return Value{}, errors.New("$regexp and $flags must be strings")
+	case 2:
+		if hasKeys2(fields, "$regexp", "$flags") {
+			sourceVal, _ := fieldLookup2(fields, "$regexp")
+			flagsVal, _ := fieldLookup2(fields, "$flags")
+			source, sourceOK := sourceVal.Text()
+			flags, flagsOK := flagsVal.Text()
+			if !sourceOK || !flagsOK {
+				return Value{}, errors.New("$regexp and $flags must be strings")
+			}
+			return Regex(source, sanitizeFlags(flags)), nil
 		}
-		return Regex(source, sanitizeFlags(flags)), nil
-	case hasKeys(fields, "$InfNaN"):
-		sign, ok := lookup("$InfNaN").Number()
-		if !ok {
-			return Value{}, errors.New("$InfNaN must be a number")
+		if hasKeys2(fields, "$type", "$value") {
+			typeVal, _ := fieldLookup2(fields, "$type")
+			valueVal, _ := fieldLookup2(fields, "$value")
+			name, ok := typeVal.Text()
+			if !ok {
+				return Value{}, errors.New("$type must be a string")
+			}
+			codec.mu.RLock()
+			factory := codec.factories[name]
+			codec.mu.RUnlock()
+			if factory == nil {
+				return Value{}, fmt.Errorf("Custom EJSON type %s is not defined", name)
+			}
+			return factory(valueVal)
 		}
-		switch sign {
-		case 0:
-			return Float(math.NaN()), nil
-		case 1:
-			return Float(math.Inf(1)), nil
-		default:
-			return Float(math.Inf(-1)), nil
-		}
-	case hasKeys(fields, "$binary"):
-		encoded, ok := lookup("$binary").Text()
-		if !ok {
-			return Value{}, errors.New("$binary must be a string")
-		}
-		if len(encoded)%4 != 0 {
-			return Value{}, errors.New("invalid base64 length")
-		}
-		encoded = strings.NewReplacer("-", "+", "_", "/").Replace(encoded)
-		data, err := base64.StdEncoding.DecodeString(encoded)
-		if err != nil {
-			return Value{}, err
-		}
-		return Binary(data), nil
-	case hasKeys(fields, "$type", "$value"):
-		name, ok := lookup("$type").Text()
-		if !ok {
-			return Value{}, errors.New("$type must be a string")
-		}
-		codec.mu.RLock()
-		factory := codec.factories[name]
-		codec.mu.RUnlock()
-		if factory == nil {
-			return Value{}, fmt.Errorf("Custom EJSON type %s is not defined", name)
-		}
-		return factory(lookup("$value"))
 	}
 	return object, nil
 }
 
-func hasKeys(fields []Field, names ...string) bool {
-	if len(fields) != len(names) {
-		return false
+func hasKeys2(fields []Field, a, b string) bool {
+	return (fields[0].Key == a && fields[1].Key == b) || (fields[0].Key == b && fields[1].Key == a)
+}
+
+func fieldLookup2(fields []Field, key string) (Value, bool) {
+	if fields[0].Key == key {
+		return fields[0].Value, true
 	}
-	for _, name := range names {
-		found := false
-		for _, field := range fields {
-			if field.Key == name {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return false
-		}
+	if fields[1].Key == key {
+		return fields[1].Value, true
 	}
-	return true
+	return Value{}, false
 }
 
 func tagShape(fields []Field) bool {
-	return hasKeys(fields, "$date") || hasKeys(fields, "$regexp", "$flags") ||
-		hasKeys(fields, "$InfNaN") || hasKeys(fields, "$binary") ||
-		hasKeys(fields, "$escape") || hasKeys(fields, "$type", "$value")
+	switch len(fields) {
+	case 1:
+		k := fields[0].Key
+		return len(k) > 1 && k[0] == '$' && (k == "$date" || k == "$InfNaN" || k == "$binary" || k == "$escape")
+	case 2:
+		k0, k1 := fields[0].Key, fields[1].Key
+		if len(k0) == 0 || len(k1) == 0 || k0[0] != '$' || k1[0] != '$' {
+			return false
+		}
+		return hasKeys2(fields, "$regexp", "$flags") || hasKeys2(fields, "$type", "$value")
+	default:
+		return false
+	}
 }
 
 func sanitizeFlags(source string) string {
@@ -304,6 +650,7 @@ func sanitizeFlags(source string) string {
 // order. Both modes emit JavaScript array-index keys numerically first.
 func (codec *Codec) Stringify(value Value, canonical bool) (string, error) {
 	var output bytes.Buffer
+	output.Grow(128)
 	if err := writeValue(&output, value, canonical, false, 0); err != nil {
 		return "", err
 	}
@@ -315,26 +662,36 @@ func writeValue(output *bytes.Buffer, value Value, canonical, escaped bool, dept
 	case KindNull:
 		output.WriteString("null")
 	case KindBool:
-		output.WriteString(strconv.FormatBool(value.bool))
+		if value.bool {
+			output.WriteString("true")
+		} else {
+			output.WriteString("false")
+		}
 	case KindInt:
-		output.WriteString(strconv.FormatInt(value.int, 10))
+		var scratch [24]byte
+		output.Write(strconv.AppendInt(scratch[:0], value.int, 10))
 	case KindFloat:
 		switch {
 		case math.IsNaN(value.float):
-			return writeTag(output, canonical, depth, Field{Key: "$InfNaN", Value: Int(0)})
-		case math.IsInf(value.float, 1):
-			return writeTag(output, canonical, depth, Field{Key: "$InfNaN", Value: Int(1)})
-		case math.IsInf(value.float, -1):
-			return writeTag(output, canonical, depth, Field{Key: "$InfNaN", Value: Int(-1)})
-		default:
-			encoded, err := json.Marshal(value.float)
-			if err != nil {
-				return err
+			if depth >= maxEJSONDepth {
+				return errors.New("EJSON nesting depth exceeds maximum")
 			}
-			output.Write(encoded)
+			output.WriteString(`{"$InfNaN":0}`)
+		case math.IsInf(value.float, 1):
+			if depth >= maxEJSONDepth {
+				return errors.New("EJSON nesting depth exceeds maximum")
+			}
+			output.WriteString(`{"$InfNaN":1}`)
+		case math.IsInf(value.float, -1):
+			if depth >= maxEJSONDepth {
+				return errors.New("EJSON nesting depth exceeds maximum")
+			}
+			output.WriteString(`{"$InfNaN":-1}`)
+		default:
+			writeFloat(output, value.float)
 		}
 	case KindString:
-		return writeString(output, value.text)
+		writeString(output, value.text)
 	case KindArray:
 		if depth >= maxEJSONDepth {
 			return errors.New("EJSON nesting depth exceeds maximum")
@@ -367,9 +724,7 @@ func writeValue(output *bytes.Buffer, value Value, canonical, escaped bool, dept
 			if index > 0 {
 				output.WriteByte(',')
 			}
-			if err := writeString(output, field.Key); err != nil {
-				return err
-			}
+			writeString(output, field.Key)
 			output.WriteByte(':')
 			if err := writeValue(output, field.Value, canonical, false, depth+1); err != nil {
 				return err
@@ -377,44 +732,175 @@ func writeValue(output *bytes.Buffer, value Value, canonical, escaped bool, dept
 		}
 		output.WriteByte('}')
 	case KindDate:
-		return writeTag(output, canonical, depth, Field{Key: "$date", Value: Int(value.int)})
+		if depth >= maxEJSONDepth {
+			return errors.New("EJSON nesting depth exceeds maximum")
+		}
+		output.WriteString(`{"$date":`)
+		var scratch [24]byte
+		output.Write(strconv.AppendInt(scratch[:0], value.int, 10))
+		output.WriteByte('}')
 	case KindBinary:
-		return writeTag(output, canonical, depth,
-			Field{Key: "$binary", Value: String(base64.StdEncoding.EncodeToString(value.bytes))})
+		if depth >= maxEJSONDepth {
+			return errors.New("EJSON nesting depth exceeds maximum")
+		}
+		output.WriteString(`{"$binary":"`)
+		encLen := base64.StdEncoding.EncodedLen(len(value.bytes))
+		var stackBuf [128]byte
+		var buf []byte
+		if encLen <= len(stackBuf) {
+			buf = stackBuf[:encLen]
+		} else {
+			buf = make([]byte, encLen)
+		}
+		base64.StdEncoding.Encode(buf, value.bytes)
+		output.Write(buf)
+		output.WriteString(`"}`)
 	case KindRegex:
-		return writeTag(output, canonical, depth,
-			Field{Key: "$regexp", Value: String(value.text)},
-			Field{Key: "$flags", Value: String(value.flags)})
+		if depth >= maxEJSONDepth {
+			return errors.New("EJSON nesting depth exceeds maximum")
+		}
+		if canonical {
+			output.WriteString(`{"$flags":`)
+			writeString(output, value.flags)
+			output.WriteString(`,"$regexp":`)
+			writeString(output, value.text)
+		} else {
+			output.WriteString(`{"$regexp":`)
+			writeString(output, value.text)
+			output.WriteString(`,"$flags":`)
+			writeString(output, value.flags)
+		}
+		output.WriteByte('}')
 	case KindCustom:
+		if depth >= maxEJSONDepth {
+			return errors.New("EJSON nesting depth exceeds maximum")
+		}
 		if value.inner == nil {
 			return errors.New("custom EJSON value has no inner value")
 		}
-		return writeTag(output, canonical, depth,
-			Field{Key: "$type", Value: String(value.text)},
-			Field{Key: "$value", Value: *value.inner})
+		output.WriteString(`{"$type":`)
+		writeString(output, value.text)
+		output.WriteString(`,"$value":`)
+		if err := writeValue(output, *value.inner, canonical, false, depth+1); err != nil {
+			return err
+		}
+		output.WriteByte('}')
 	default:
 		return fmt.Errorf("unsupported EJSON kind %d", value.kind)
 	}
 	return nil
 }
 
-func writeTag(output *bytes.Buffer, canonical bool, depth int, fields ...Field) error {
-	return writeValue(output, Value{kind: KindObject, fields: fields}, canonical, true, depth)
+func writeFloat(output *bytes.Buffer, f float64) {
+	var scratch [64]byte
+	abs := math.Abs(f)
+	fmtByte := byte('f')
+	if abs != 0 && (abs < 1e-6 || abs >= 1e21) {
+		fmtByte = 'e'
+	}
+	b := strconv.AppendFloat(scratch[:0], f, fmtByte, -1, 64)
+	if fmtByte == 'e' {
+		// Match Go encoding/json: shorten e-09 -> e-9.
+		n := len(b)
+		if n >= 4 && b[n-4] == 'e' && b[n-3] == '-' && b[n-2] == '0' {
+			b[n-2] = b[n-1]
+			b = b[:n-1]
+		}
+	}
+	output.Write(b)
 }
 
-func writeString(output *bytes.Buffer, value string) error {
-	encoder := json.NewEncoder(output)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(value); err != nil {
-		return err
+func writeString(output *bytes.Buffer, value string) {
+	output.WriteByte('"')
+	start := 0
+	for i := 0; i < len(value); {
+		b := value[i]
+		if b < utf8.RuneSelf {
+			if b >= 0x20 && b != '"' && b != '\\' {
+				i++
+				continue
+			}
+			if start < i {
+				output.WriteString(value[start:i])
+			}
+			switch b {
+			case '"':
+				output.WriteString(`\"`)
+			case '\\':
+				output.WriteString(`\\`)
+			case '\b':
+				output.WriteString(`\b`)
+			case '\f':
+				output.WriteString(`\f`)
+			case '\n':
+				output.WriteString(`\n`)
+			case '\r':
+				output.WriteString(`\r`)
+			case '\t':
+				output.WriteString(`\t`)
+			default:
+				output.WriteString(`\u00`)
+				output.WriteByte(hexDigits[b>>4])
+				output.WriteByte(hexDigits[b&0x0f])
+			}
+			i++
+			start = i
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(value[i:])
+		if r == utf8.RuneError && size == 1 {
+			if start < i {
+				output.WriteString(value[start:i])
+			}
+			output.WriteString("\ufffd")
+			i += size
+			start = i
+			continue
+		}
+		if r == '\u2028' || r == '\u2029' {
+			if start < i {
+				output.WriteString(value[start:i])
+			}
+			if r == '\u2028' {
+				output.WriteString(`\u2028`)
+			} else {
+				output.WriteString(`\u2029`)
+			}
+			i += size
+			start = i
+			continue
+		}
+		i += size
 	}
-	output.Truncate(output.Len() - 1)
-	return nil
+	if start < len(value) {
+		output.WriteString(value[start:])
+	}
+	output.WriteByte('"')
 }
 
 // JavaScript always enumerates array-index properties before other string
 // properties. Canonical mode only changes the order of the remaining keys.
 func orderedFields(source []Field, canonical bool) []Field {
+	if len(source) <= 1 {
+		return source
+	}
+
+	if !canonical {
+		hasIndex := false
+		for i := range source {
+			key := source[i].Key
+			if len(key) > 0 && key[0] >= '0' && key[0] <= '9' {
+				if _, ok := arrayIndex(key); ok {
+					hasIndex = true
+					break
+				}
+			}
+		}
+		if !hasIndex {
+			return source
+		}
+	}
+
 	fields := slices.Clone(source)
 	sort.SliceStable(fields, func(i, j int) bool {
 		left, leftIndex := arrayIndex(fields[i].Key)
@@ -426,16 +912,45 @@ func orderedFields(source []Field, canonical bool) []Field {
 			return left < right
 		}
 		if canonical {
-			return slices.Compare(utf16.Encode([]rune(fields[i].Key)), utf16.Encode([]rune(fields[j].Key))) < 0
+			return compareCanonicalKeys(fields[i].Key, fields[j].Key) < 0
 		}
 		return false
 	})
 	return fields
 }
 
+func isASCIIString(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+func compareCanonicalKeys(a, b string) int {
+	if isASCIIString(a) && isASCIIString(b) {
+		return strings.Compare(a, b)
+	}
+	return slices.Compare(utf16.Encode([]rune(a)), utf16.Encode([]rune(b)))
+}
+
 func arrayIndex(key string) (uint64, bool) {
 	const reservedIndex = uint64(1<<32 - 1)
-
-	index, err := strconv.ParseUint(key, 10, 32)
-	return index, err == nil && index < reservedIndex && strconv.FormatUint(index, 10) == key
+	n := len(key)
+	if n == 0 || n > 10 || key[0] < '0' || key[0] > '9' {
+		return 0, false
+	}
+	if n > 1 && key[0] == '0' {
+		return 0, false
+	}
+	var index uint64
+	for i := 0; i < n; i++ {
+		c := key[i]
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		index = index*10 + uint64(c-'0')
+	}
+	return index, index < reservedIndex
 }

@@ -62,9 +62,9 @@ func TestHTTPMultipleCookieHeadersJoinedAndClientIDValidatedAndErrorFlushesHeade
 
 func TestHTTPLimiterEvictsExpiredEntries(t *testing.T) {
 	limit := &limiter{
-		entries: map[string][]time.Time{
-			"old-1": {time.Now().Add(-5 * time.Second)},
-			"old-2": {time.Now().Add(-5 * time.Second)},
+		entries: map[string]rateWindow{
+			"old-1": {count: 1, resetAt: time.Now().Add(-5 * time.Second)},
+			"old-2": {count: 1, resetAt: time.Now().Add(-5 * time.Second)},
 		},
 		max:    2,
 		window: time.Second,

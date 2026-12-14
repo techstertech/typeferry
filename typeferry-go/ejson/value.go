@@ -59,52 +59,29 @@ func Regex(source, flags string) Value {
 	return Value{kind: KindRegex, text: source, flags: flags}
 }
 func Custom(name string, inner Value) Value {
-	copy := cloneValue(inner)
-	return Value{kind: KindCustom, text: name, inner: &copy}
+	copied := inner
+	return Value{kind: KindCustom, text: name, inner: &copied}
 }
 func Array(items ...Value) Value {
-	copy := make([]Value, len(items))
-	for index, item := range items {
-		copy[index] = cloneValue(item)
-	}
-	return Value{kind: KindArray, items: copy}
+	return Value{kind: KindArray, items: slices.Clone(items)}
 }
 func Object(fields ...Field) Value {
-	copy := make([]Field, len(fields))
-	for index, field := range fields {
-		copy[index] = Field{Key: field.Key, Value: cloneValue(field.Value)}
-	}
-	return Value{kind: KindObject, fields: copy}
+	return Value{kind: KindObject, fields: slices.Clone(fields)}
 }
 
 func (value Value) Kind() Kind { return value.kind }
 
-func (value Value) Fields() []Field { return Object(value.fields...).fields }
+func (value Value) Fields() []Field { return slices.Clone(value.fields) }
 
-func (value Value) Items() []Value { return Array(value.items...).items }
+func (value Value) Items() []Value { return slices.Clone(value.items) }
 
 func (value Value) Lookup(key string) (Value, bool) {
 	for _, field := range value.fields {
 		if field.Key == key {
-			return cloneValue(field.Value), true
+			return field.Value, true
 		}
 	}
 	return Value{}, false
-}
-
-func cloneValue(value Value) Value {
-	value.bytes = slices.Clone(value.bytes)
-	if value.items != nil {
-		value.items = Array(value.items...).items
-	}
-	if value.fields != nil {
-		value.fields = Object(value.fields...).fields
-	}
-	if value.inner != nil {
-		inner := cloneValue(*value.inner)
-		value.inner = &inner
-	}
-	return value
 }
 
 func (value Value) Text() (string, bool) {

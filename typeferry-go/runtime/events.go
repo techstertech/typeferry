@@ -424,11 +424,6 @@ func (server *Server) EmitEvent(ctx context.Context, name, channel string, param
 		server.mu.RUnlock()
 		return fmt.Errorf("event %q is not registered", name)
 	}
-	room := roomName(channel, name)
-	clients := make([]*Client, 0, len(server.rooms[room]))
-	for client := range server.rooms[room] {
-		clients = append(clients, client)
-	}
 	publisher := server.eventPublisher
 	server.mu.RUnlock()
 	fields := []ejson.Field{
@@ -461,10 +456,6 @@ func (server *Server) PropagateEvent(ctx context.Context, name, channel, frame, 
 		return ErrClosed
 	}
 	entry := server.events[name]
-	clients := make([]*Client, 0, len(server.rooms[roomName(channel, name)]))
-	for client := range server.rooms[roomName(channel, name)] {
-		clients = append(clients, client)
-	}
 	server.mu.RUnlock()
 	return server.deliverEvent(ctx, entry, name, channel, frame, exclude)
 }
