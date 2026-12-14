@@ -246,7 +246,7 @@
     "@capacitor/ios": "^8.6.3",
     "@react-oauth/google": "^0.13.5",
     "@simplewebauthn/browser": "^13.3.0",
-    "@simplewebauthn/server": "^13.3.2",
+    "@simplewebauthn/server": "^14.1.0",
     "@testing-library/react": "^16.3.2",
     "@types/node": "^24.19.4",
     "@types/react": "^19.3.3",
