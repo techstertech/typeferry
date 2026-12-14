@@ -41,16 +41,24 @@ just bench-ts-quick
 # Build typeferry-ts and produce a full dated report + JSON baseline under docs/benchmarks/
 just bench-ts
 
+# Build typeferry-go bench server and benchmark Go server with the TS client
+just bench-go
+
+# Fast Go server smoke check (writes to .benchmarks/latest/)
+just bench-go-quick
+
 # Run specific scenarios only
 just bench-ts-quick --scenarios ws-echo-seq,ws-crud-auth-seq
 
 # Compare two JSON snapshots
-just bench-compare docs/benchmarks/2026-12-13-ts-method-call-baseline.json .benchmarks/latest/2026-12-13-ts-method-call-baseline.json
+just bench-compare docs/benchmarks/2026-12-13-ts-method-call-baseline.json docs/benchmarks/2026-12-13-ts-optimized.json
 ```
 
-Raw `.cpuprofile` artifacts written to `.benchmarks/profiles/` can be loaded directly into Chrome DevTools (**Performance -> Load profile...**) or VS Code's JavaScript Profiler for flamegraph inspection.
+Raw `.cpuprofile` and `.pprof` artifacts written to `.benchmarks/profiles/` can be loaded directly into Chrome DevTools (**Performance -> Load profile...**), VS Code's JavaScript Profiler, or `go tool pprof -http=:0 <file.pprof>`.
 
 ## Dated Reference Baselines
 
 - [2026-12-13 TypeScript Method Call Baseline](2026-12-13-ts-method-call-baseline.md) ([JSON](2026-12-13-ts-method-call-baseline.json))
 - [2026-12-13 TypeScript Optimized (Single-Pass EJSON + Node HTTP /__h Fast Path)](2026-12-13-ts-optimized.md) ([JSON](2026-12-13-ts-optimized.json))
+- [2026-12-13 Go Server Baseline (typeferry-go)](2026-12-13-go-server-baseline.md) ([JSON](2026-12-13-go-server-baseline.json))
+- [2026-12-13 TypeScript Optimized vs Go Server Comparison](2026-12-13-ts-vs-go-comparison.md)

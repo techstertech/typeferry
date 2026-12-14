@@ -201,6 +201,9 @@ export function renderMarkdownReport(report: BenchmarkRunReport): string {
     `| OS | \`${env.osPlatform} ${env.osRelease}\` |`,
     `| Node.js | \`${env.nodeVersion}\` |`,
     `| TypeFerry Package | \`typeferry@${env.typeferryVersion}\` |`,
+    ...(env.serverRuntime
+      ? [`| Server Runtime | \`${env.serverRuntime}\` |`]
+      : []),
     '',
     '## Method Call Phase Architecture',
     '',

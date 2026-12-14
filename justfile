@@ -94,3 +94,13 @@ bench-ts-quick *args:
 # Compare two benchmark JSON snapshots and print throughput, latency, and phase deltas.
 bench-compare baseline candidate *args:
     mise exec -- node scripts/benchmarks/compare-benchmarks.ts {{ baseline }} {{ candidate }} {{ args }}
+
+# Build typeferry-ts (if missing) + typeferry-go bench server and run the full Go server benchmark.
+bench-go *args:
+    @if [ ! -f {{ package_dir }}/dist/server/index.js ]; then cd {{ package_dir }} && mise exec -- node "$(mise which npm)" run build; fi
+    mise exec -- node scripts/benchmarks/run-benchmarks.ts --target go {{ args }}
+
+# Run the reduced-iteration Go server benchmark suite (writes to .benchmarks/latest/).
+bench-go-quick *args:
+    @if [ ! -f {{ package_dir }}/dist/server/index.js ]; then cd {{ package_dir }} && mise exec -- node "$(mise which npm)" run build; fi
+    mise exec -- node scripts/benchmarks/run-benchmarks.ts --target go --quick {{ args }}

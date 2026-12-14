@@ -23,6 +23,9 @@ export type ScenarioId = (typeof SCENARIO_IDS)[number]
 export const BENCHMARK_MODES = ['full', 'quick'] as const
 export type BenchmarkMode = (typeof BENCHMARK_MODES)[number]
 
+export const BENCHMARK_TARGETS = ['ts', 'go'] as const
+export type BenchmarkTarget = (typeof BENCHMARK_TARGETS)[number]
+
 export const SERVER_PHASES = [
   'transport-ws',
   'transport-http',
@@ -180,6 +183,7 @@ export interface EnvironmentInfo {
   readonly osRelease: string
   readonly nodeVersion: string
   readonly typeferryVersion: string
+  readonly serverRuntime?: string
 }
 
 export interface BenchmarkRunReport {

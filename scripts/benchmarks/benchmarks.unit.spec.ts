@@ -7,6 +7,7 @@ import {
   type V8CpuProfile,
   type V8ProfileNode,
 } from './profile-analyzer.ts'
+import { parseGoPprofTop } from './pprof-analyzer.ts'
 import {
   compareBenchmarkReports,
   renderComparisonMarkdown,
@@ -351,4 +352,42 @@ test('renderMarkdownReport and compareBenchmarkReports produce structured report
   const diffMd = renderComparisonMarkdown(comparison)
   assert.ok(diffMd.includes('+25.0%'))
   assert.ok(diffMd.includes('-20.0%'))
+})
+
+test('parseGoPprofTop parses go tool pprof -top output and maps Go packages to server phases', () => {
+  const sampleTop = [
+    'File: typeferry-bench-server',
+    'Type: cpu',
+    'Time: 2026-12-13 20:42:00 -04',
+    'Duration: 500ms, Total samples = 100000us (20.00%)',
+    'Showing nodes accounting for 100000us, 100% of 100000us total',
+    '      flat  flat%   sum%        cum   cum%',
+    '   30000us 30.00% 30.00%    40000us 40.00%  github.com/leonardoventurini/typeferry/typeferry-go/ejson.(*Codec).Stringify',
+    '   25000us 25.00% 55.00%    35000us 35.00%  github.com/leonardoventurini/typeferry/typeferry-go/ejson.(*Codec).Parse',
+    '   20000us 20.00% 75.00%    25000us 25.00%  github.com/leonardoventurini/typeferry/typeferry-go/httptransport.(*Handler).ServeHTTP',
+    '   15000us 15.00% 90.00%    15000us 15.00%  github.com/leonardoventurini/typeferry/typeferry-go/auth.VerifyAccessToken',
+    '   10000us 10.00%   100%    10000us 10.00%  runtime.mallocgc',
+    '   50000us 50.00%   100%    50000us 50.00%  runtime.pthread_cond_wait',
+  ].join('\n')
+
+  const summary = parseGoPprofTop(sampleTop, '.benchmarks/profiles/go-sample.pprof')
+  assert.equal(summary.role, 'server')
+  assert.equal(summary.activeUs, 100_000)
+  assert.equal(summary.totalUs, 500_000)
+  assert.ok(Math.abs(summary.idlePct - 80) < 0.01)
+
+  const byPhase = new Map(summary.phases.map((p) => [p.phase, p]))
+  assert.equal(byPhase.get('ejson-encode')?.selfUs, 30_000)
+  assert.equal(byPhase.get('ejson-decode')?.selfUs, 25_000)
+  assert.equal(byPhase.get('transport-http')?.selfUs, 20_000)
+  assert.equal(byPhase.get('auth-and-context')?.selfUs, 15_000)
+  assert.equal(byPhase.get('gc')?.selfUs, 10_000)
+  assert.equal(summary.topHotspots.length, 5)
+
+  const emptySummary = parseGoPprofTop(
+    'Duration: 100ms, Total samples = 0\n',
+    '.benchmarks/profiles/empty.pprof',
+  )
+  assert.equal(emptySummary.activeUs, 0)
+  assert.equal(emptySummary.topHotspots.length, 0)
 })

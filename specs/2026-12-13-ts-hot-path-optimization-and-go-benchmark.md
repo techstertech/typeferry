@@ -1,5 +1,5 @@
 ---
-status: active
+status: implemented
 project: typeferry
 project-root: /Users/leonardo/Repositories/typeferry
 created: 2026-12-13
@@ -9,7 +9,8 @@ decision:
 supersedes:
 superseded-by:
 implementation:
-  commits: []
+  commits:
+    - 2166ef1
   pull-request:
 ---
 
@@ -98,10 +99,30 @@ Authentication, authorization, rate-limiting, origin admission, body-size enforc
 
 ## Execution checklist
 
-- [ ] Wave 1A: Expand EJSON/base64 unit tests, implement single-pass EJSON + `Buffer` Base64 + fast `defineOwnProperty`, verify EJSON suite.
-- [ ] Wave 1B: Expand `NodeHonoTransport` tests, share rate-limiter check, implement `POST /__h` direct Node fast path, verify `typeferry-ts` + conformance + release package, benchmark & compare Wave 1, commit Wave 1.
-- [ ] Wave 2: Implement `typeferry-go/cmd/typeferry-bench-server` + tests, add `pprof-analyzer.ts` and `--target go` runner support + tests, verify Go + TS suites, run `just bench-go` + `just bench-compare`, update this spec, commit Wave 2.
+- [x] Wave 1A: Expand EJSON/base64 unit tests, implement single-pass EJSON + `Buffer` Base64 + fast `defineOwnProperty`, verify EJSON suite.
+- [x] Wave 1B: Expand `NodeHonoTransport` tests, share rate-limiter check, implement `POST /__h` direct Node fast path, verify `typeferry-ts` + conformance + release package, benchmark & compare Wave 1, commit Wave 1.
+- [x] Wave 2: Implement `typeferry-go/cmd/typeferry-bench-server` + tests, add `pprof-analyzer.ts` and `--target go` runner support + tests, verify Go + TS suites, run `just bench-go` + `just bench-compare`, update this spec, commit Wave 2.
 
 ## Verification results
 
-Pending execution of Wave 1 and Wave 2.
+### Wave 1 Verification (`typeferry-ts`, commit `2166ef1`)
+
+- `cd typeferry-ts && mise exec -- node "$(mise which npm)" run typecheck`: Passed (0 errors).
+- `cd typeferry-ts && mise exec -- node "$(mise which npm)" run lint`: Passed (0 errors).
+- `cd typeferry-ts && mise exec -- node "$(mise which npm)" run test:unit`: Passed (222 files, 2,454 tests).
+- `cd typeferry-ts && TYPEFERRY_CONFORMANCE_TARGET=ts mise exec -- node "$(mise which npm)" run test:integration -- src/test/conformance/ir-protocol.integration.spec.ts`: Passed (34 passed, 2 Redis scenarios skipped without Redis daemon).
+- `cd typeferry-ts && mise exec -- node "$(mise which npm)" run build` and `mise exec -- node scripts/verify-release-package.mjs`: Passed (925 allowed package files).
+- `just bench-ts --name 2026-12-13-ts-optimized` & `just bench-compare docs/benchmarks/2026-12-13-ts-method-call-baseline.json docs/benchmarks/2026-12-13-ts-optimized.json`:
+  - `ejson.encode.large`: `194.69` -> `65.54 µs/op` (**-66.3%**, ~3.0x faster); `ejson.decode.large`: `233.21` -> `78.57 µs/op` (**-66.3%**, ~3.0x faster).
+  - `ejson.encode.crud`: `1.61` -> `0.39 µs/op` (**-75.7%**); `ejson.decode.crud`: `1.43` -> `0.37 µs/op` (**-74.0%**).
+  - `ws-large-ejson-seq`: `883` -> `1,928 calls/s` (**+118.4%**, 2.18x); `ws-void-burst`: `122,325` -> `193,085 calls/s` (**+57.8%**); `ws-crud-concurrent`: `63,704` -> `91,558 calls/s` (**+43.7%**).
+  - `http-echo-seq`: `375` -> `463 calls/s` (**+23.6%**, server CPU `916.61` -> `382.87 ms/1k`); `http-crud-auth-seq`: `355` -> `425 calls/s` (**+19.8%**, server CPU `908.31` -> `473.72 ms/1k`); `http-void-burst`: `4,187` -> `5,366 calls/s` (**+28.2%**, server CPU `182.30` -> `52.74 ms/1k`).
+  - Acceptance criterion check: EJSON & WS criteria exceeded; HTTP wall-clock sequential throughput improved +20–24% rather than +40% despite 1.9x–3.5x lower server CPU because client-side `undici` `fetch()` (`~2 ms/req` round-trip) bounds sequential HTTP latency on loopback.
+
+### Wave 2 Verification (`typeferry-go` baseline & TS-vs-Go comparison)
+
+- `just test-benchmarks`: Passed (`tsc` 0 errors, `node --test` 8/8 tests).
+- `cd typeferry-go && env -u GOROOT MISE_GO_SET_GOROOT=false go test -race ./...` and `go vet ./cmd/typeferry-bench-server`: Passed.
+- `just bench-go` & `just bench-compare docs/benchmarks/2026-12-13-ts-optimized.json docs/benchmarks/2026-12-13-go-server-baseline.json --markdown docs/benchmarks/2026-12-13-ts-vs-go-comparison.md`:
+  - All 12 scenarios completed with `0` errors (`docs/benchmarks/2026-12-13-go-server-baseline.{md,json}`).
+  - Unmodified `typeferry-go` matched TS on HTTP (`474` seq echo, `431` seq CRUD, `9,199` concurrent CRUD) and ran 3.1x faster on isolated HS256 JWT verification (`1.16 µs/op`), while optimized `typeferry-ts` outperformed unmodified `typeferry-go` on EJSON (`65.54` vs `268.99 µs/op` large encode) and concurrent WebSocket CRUD (`91,558` vs `30,591 calls/s`) due to `typeferry-go/ejson` defensive `Value` cloning and per-token JSON decoding.

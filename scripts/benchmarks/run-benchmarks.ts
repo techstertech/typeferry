@@ -1,29 +1,33 @@
-import { execFileSync, fork, type ChildProcess } from 'node:child_process'
+import { execFileSync, fork, spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
+import { analyzeGoPprofFile } from './pprof-analyzer.ts'
 import { renderMarkdownReport } from './report-generator.ts'
 import { buildScenarios, parseScenarioFilter } from './scenarios.ts'
 import type {
   BenchmarkMode,
   BenchmarkRunReport,
+  BenchmarkTarget,
   ClientIpcRequest,
   ClientIpcResponse,
   EnvironmentInfo,
+  ProfileSummary,
   ScenarioId,
   ScenarioResult,
   ServerIpcRequest,
   ServerIpcResponse,
 } from './types.ts'
-import { BENCHMARK_SCHEMA_VERSION } from './types.ts'
+import { BENCHMARK_SCHEMA_VERSION, BENCHMARK_TARGETS } from './types.ts'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..')
 const DEFAULT_CONTROL_TIMEOUT_MS = 30_000
 const DEFAULT_RUN_TIMEOUT_MS = 180_000
 
 interface CliOptions {
+  readonly target: BenchmarkTarget
   readonly mode: BenchmarkMode
   readonly scenarioIds: readonly ScenarioId[] | undefined
   readonly outDir: string
@@ -50,11 +54,12 @@ function parseCliArgs(argv: readonly string[]): CliOptions {
   const now = new Date()
   const today = formatLocalDate(now)
 
+  let target: BenchmarkTarget = 'ts'
   let mode: BenchmarkMode = 'full'
   let scenarioCsv: string | undefined
   let outDir: string | undefined
   let profileDir: string | undefined
-  let name = `${today}-ts-method-call-baseline`
+  let name: string | undefined
   let writeReport = true
 
   for (let i = 0; i < argv.length; i++) {
@@ -63,6 +68,15 @@ function parseCliArgs(argv: readonly string[]): CliOptions {
 
     if (arg === '--quick') {
       mode = 'quick'
+    } else if (arg === '--target') {
+      const value = argv[i + 1]
+      if (!value || !(BENCHMARK_TARGETS as readonly string[]).includes(value)) {
+        throw new Error(
+          `Invalid --target "${String(value)}". Expected one of: ${BENCHMARK_TARGETS.join(', ')}`,
+        )
+      }
+      target = value as BenchmarkTarget
+      i += 1
     } else if (arg === '--no-write-report') {
       writeReport = false
     } else if (arg === '--scenarios') {
@@ -75,7 +89,7 @@ function parseCliArgs(argv: readonly string[]): CliOptions {
       profileDir = argv[i + 1]
       i += 1
     } else if (arg === '--name') {
-      name = argv[i + 1] ?? name
+      name = argv[i + 1]
       i += 1
     } else if (arg === '--help' || arg === '-h') {
       console.log(
@@ -83,10 +97,11 @@ function parseCliArgs(argv: readonly string[]): CliOptions {
           'Usage: node scripts/benchmarks/run-benchmarks.ts [options]',
           '',
           'Options:',
+          '  --target <ts|go>        Server runtime to benchmark (default: ts)',
           '  --quick                 Run reduced iteration counts for fast local checks',
           '  --scenarios <csv>       Comma-separated list of scenario IDs',
           '  --out-dir <path>        Output directory for JSON and Markdown reports',
-          '  --profile-dir <path>    Directory for raw .cpuprofile artifacts',
+          '  --profile-dir <path>    Directory for raw .cpuprofile / .pprof artifacts',
           '  --name <slug>           Base filename for generated reports',
           '  --no-write-report       Print summary without writing report files',
         ].join('\n'),
@@ -97,12 +112,18 @@ function parseCliArgs(argv: readonly string[]): CliOptions {
     }
   }
 
+  const defaultSlug =
+    target === 'go'
+      ? `${today}-go-server-baseline`
+      : `${today}-ts-method-call-baseline`
+
   return {
+    target,
     mode,
     scenarioIds: parseScenarioFilter(scenarioCsv),
     outDir: outDir ?? (mode === 'quick' ? '.benchmarks/latest' : 'docs/benchmarks'),
     profileDir: profileDir ?? `.benchmarks/profiles/${formatTimestampSlug(now)}`,
-    name,
+    name: name ?? defaultSlug,
     writeReport,
   }
 }
@@ -242,7 +263,148 @@ function readHostMachine(): string {
   return os.hostname()
 }
 
-async function collectEnvironmentInfo(now: Date): Promise<EnvironmentInfo> {
+interface ServerIpcTransport {
+  call<TExpected extends ServerIpcResponse & { readonly ok: true }>(
+    request: DistributiveOmit<ServerIpcRequest, 'id'>,
+    timeoutMs?: number,
+  ): Promise<TExpected>
+  shutdown(): Promise<void>
+}
+
+class StdioJsonIpcClient implements ServerIpcTransport {
+  private readonly child: ChildProcess
+  private readonly name: string
+  private nextId = 1
+  private buffer = ''
+  private readonly pending = new Map<
+    string,
+    {
+      resolve: (value: ServerIpcResponse) => void
+      reject: (error: Error) => void
+      timer: ReturnType<typeof setTimeout>
+    }
+  >()
+
+  constructor(binaryPath: string, name: string) {
+    this.name = name
+    this.child = spawn(binaryPath, [], {
+      cwd: REPO_ROOT,
+      stdio: ['pipe', 'pipe', 'inherit'],
+    })
+
+    this.child.stdout?.setEncoding('utf8')
+    this.child.stdout?.on('data', (chunk: string) => {
+      this.buffer += chunk
+      let newlineIdx = this.buffer.indexOf('\n')
+      while (newlineIdx !== -1) {
+        const line = this.buffer.slice(0, newlineIdx).trim()
+        this.buffer = this.buffer.slice(newlineIdx + 1)
+        if (line.length > 0) {
+          const response = JSON.parse(line) as ServerIpcResponse
+          const entry = this.pending.get(response.id)
+          if (entry) {
+            clearTimeout(entry.timer)
+            this.pending.delete(response.id)
+            entry.resolve(response)
+          }
+        }
+        newlineIdx = this.buffer.indexOf('\n')
+      }
+    })
+
+    this.child.on('exit', (code, signal) => {
+      for (const [id, entry] of this.pending) {
+        clearTimeout(entry.timer)
+        entry.reject(
+          new Error(
+            `${this.name} exited unexpectedly (code=${String(code)}, signal=${String(signal)})`,
+          ),
+        )
+        this.pending.delete(id)
+      }
+    })
+  }
+
+  async call<TExpected extends ServerIpcResponse & { readonly ok: true }>(
+    request: DistributiveOmit<ServerIpcRequest, 'id'>,
+    timeoutMs = DEFAULT_CONTROL_TIMEOUT_MS,
+  ): Promise<TExpected> {
+    const id = `${this.name}-${this.nextId++}`
+    const fullRequest = { ...request, id } as ServerIpcRequest
+    const stdin = this.child.stdin
+    if (!stdin || stdin.destroyed) {
+      throw new Error(`${this.name} stdin is not writable`)
+    }
+
+    const response = await new Promise<ServerIpcResponse>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id)
+        reject(
+          new Error(
+            `${this.name} stdio timeout after ${timeoutMs}ms for "${request.type}"`,
+          ),
+        )
+      }, timeoutMs)
+
+      this.pending.set(id, { resolve, reject, timer })
+      stdin.write(`${JSON.stringify(fullRequest)}\n`, (error) => {
+        if (error) {
+          clearTimeout(timer)
+          this.pending.delete(id)
+          reject(error)
+        }
+      })
+    })
+
+    if (!response.ok) {
+      throw new Error(`${this.name} "${request.type}" failed: ${response.error}`)
+    }
+
+    return response as unknown as TExpected
+  }
+
+  async shutdown(): Promise<void> {
+    if (this.child.exitCode !== null || this.child.killed) return
+    try {
+      await this.call({ type: 'shutdown' }, 5_000)
+    } catch {
+      this.child.kill('SIGKILL')
+    }
+  }
+}
+
+function buildGoBenchBinary(): { binaryPath: string; goVersion: string } {
+  const binDir = path.join(REPO_ROOT, '.benchmarks', 'bin')
+  const binaryPath = path.join(binDir, 'typeferry-bench-server')
+  const goDir = path.join(REPO_ROOT, 'typeferry-go')
+  const env: NodeJS.ProcessEnv = { ...process.env, MISE_GO_SET_GOROOT: 'false' }
+  delete env.GOROOT
+
+  const goVersion = execFileSync('go', ['version'], {
+    cwd: goDir,
+    env,
+    encoding: 'utf8',
+    timeout: 15_000,
+  }).trim()
+
+  execFileSync(
+    'go',
+    ['build', '-o', binaryPath, './cmd/typeferry-bench-server'],
+    {
+      cwd: goDir,
+      env,
+      stdio: 'inherit',
+      timeout: 60_000,
+    },
+  )
+
+  return { binaryPath, goVersion }
+}
+
+async function collectEnvironmentInfo(
+  now: Date,
+  serverRuntime: string,
+): Promise<EnvironmentInfo> {
   const pkgRaw = await readFile(
     path.join(REPO_ROOT, 'typeferry-ts', 'package.json'),
     'utf8',
@@ -263,6 +425,7 @@ async function collectEnvironmentInfo(now: Date): Promise<EnvironmentInfo> {
     osRelease: os.release(),
     nodeVersion: process.version,
     typeferryVersion: pkg.version ?? 'unknown',
+    serverRuntime,
   }
 }
 
@@ -282,14 +445,25 @@ async function main(): Promise<void> {
   }
 
   const now = new Date()
-  const environment = await collectEnvironmentInfo(now)
-  const serverWorkerPath = path.join(import.meta.dirname, 'server-worker.ts')
+  let serverIpc: ServerIpcTransport
+  let serverRuntime: string
+
+  if (options.target === 'go') {
+    const { binaryPath, goVersion } = buildGoBenchBinary()
+    serverRuntime = `${goVersion} (typeferry-go)`
+    serverIpc = new StdioJsonIpcClient(binaryPath, 'go-server-worker')
+  } else {
+    const serverWorkerPath = path.join(import.meta.dirname, 'server-worker.ts')
+    serverRuntime = `Node.js ${process.version} (typeferry-ts)`
+    serverIpc = new IpcClient<ServerIpcRequest, ServerIpcResponse>(
+      serverWorkerPath,
+      'server-worker',
+    )
+  }
+
+  const environment = await collectEnvironmentInfo(now, serverRuntime)
   const clientWorkerPath = path.join(import.meta.dirname, 'client-worker.ts')
 
-  const serverIpc = new IpcClient<ServerIpcRequest, ServerIpcResponse>(
-    serverWorkerPath,
-    'server-worker',
-  )
   const clientIpc = new IpcClient<ClientIpcRequest, ClientIpcResponse>(
     clientWorkerPath,
     'client-worker',
@@ -297,7 +471,7 @@ async function main(): Promise<void> {
 
   try {
     console.log(
-      `[bench] Starting ${options.mode} run (${scenarios.length} scenarios) on Node ${environment.nodeVersion} (${environment.hostMachine})`,
+      `[bench] Starting ${options.mode} run target=${options.target} (${scenarios.length} scenarios) server=${environment.serverRuntime} client=Node ${environment.nodeVersion} (${environment.hostMachine})`,
     )
 
     const initRes = await serverIpc.call<
@@ -313,7 +487,9 @@ async function main(): Promise<void> {
 
     const results: ScenarioResult[] = []
     const notes: string[] = [
-      'Server and client ran in separate Node.js processes with 100 µs V8 CPU sampling profiles captured in a dedicated second pass after unprofiled throughput/latency measurement.',
+      options.target === 'go'
+        ? 'Go server (typeferry-go) and TypeScript client (typeferry-ts) ran in separate processes; Go CPU profiles were collected via runtime/pprof and attributed via go tool pprof.'
+        : 'Server and client ran in separate Node.js processes with 100 µs V8 CPU sampling profiles captured in a dedicated second pass after unprofiled throughput/latency measurement.',
       'http-void-burst passes an AbortController signal so client.void() awaits HTTP POST completion instead of resolving before the fetch completes.',
     ]
 
@@ -365,8 +541,9 @@ async function main(): Promise<void> {
         }
       }
 
+      const profileExt = options.target === 'go' ? 'pprof' : 'cpuprofile'
       const serverProfilePath = path
-        .join(options.profileDir, `${scenario.id}.server.cpuprofile`)
+        .join(options.profileDir, `${scenario.id}.server.${profileExt}`)
         .replaceAll('\\', '/')
       const clientProfilePath = path
         .join(options.profileDir, `${scenario.id}.client.cpuprofile`)
@@ -391,6 +568,11 @@ async function main(): Promise<void> {
         profilePath: serverProfilePath,
       })
 
+      const serverProfile: ProfileSummary =
+        options.target === 'go'
+          ? await analyzeGoPprofFile(serverProfilePath, REPO_ROOT)
+          : serverProfRes.data
+
       await clientIpc.call({ type: 'releaseScenario' })
 
       const totalErrors = measureErrors + clientProfRes.data.errors
@@ -414,7 +596,7 @@ async function main(): Promise<void> {
         latency: measureRes.data.latency,
         serverResources: serverEndRes.data,
         clientResources: measureRes.data.clientResources,
-        serverProfile: serverProfRes.data,
+        serverProfile,
         clientProfile: clientProfRes.data.profile,
       }
 
