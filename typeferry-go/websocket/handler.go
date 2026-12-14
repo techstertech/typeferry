@@ -291,7 +291,7 @@ func (handler *Handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 		defer close(readDone)
 		defer socket.Close()
 		for {
-			kind, data, readErr := connection.Read(context.Background())
+			kind, data, readErr := connection.Read(socket.ioCtx)
 			if readErr != nil {
 				return
 			}
@@ -406,6 +406,7 @@ func (handler *Handler) Close() error {
 
 type connectionSocket struct {
 	connection   *websocket.Conn
+	ioCtx        context.Context
 	outbound     chan []byte
 	closed       chan struct{}
 	writerDone   chan struct{}
@@ -418,6 +419,7 @@ type connectionSocket struct {
 func newConnectionSocket(ctx context.Context, connection *websocket.Conn, cancel context.CancelFunc) *connectionSocket {
 	socket := &connectionSocket{
 		connection: connection,
+		ioCtx:      context.WithoutCancel(ctx),
 		outbound:   make(chan []byte, outboundQueueSize),
 		closed:     make(chan struct{}),
 		writerDone: make(chan struct{}),
@@ -440,7 +442,7 @@ func (socket *connectionSocket) writeLoop() {
 			return
 		case payload := <-socket.outbound:
 			socket.writingSince.Store(time.Now().UnixNano())
-			err := socket.connection.Write(context.Background(), websocket.MessageText, payload)
+			err := socket.connection.Write(socket.ioCtx, websocket.MessageText, payload)
 			socket.writingSince.Store(0)
 			if err != nil {
 				socket.closeNoWait()

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"math"
 	"testing"
 	"time"
 
@@ -200,5 +201,31 @@ func TestFanoutEventBroadcastSubscription(t *testing.T) {
 		if k, _ := kindVal.Text(); k != kind {
 			t.Fatalf("kind = %q, want %q", k, kind)
 		}
+	}
+}
+
+func TestUint64Delta(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name  string
+		end   uint64
+		start uint64
+		want  int64
+	}{
+		{name: "zero delta", end: 1024, start: 1024, want: 0},
+		{name: "positive delta", end: 4096, start: 1024, want: 3072},
+		{name: "negative delta", end: 1024, start: 4096, want: -3072},
+		{name: "max positive clamp", end: math.MaxUint64, start: 0, want: math.MaxInt64},
+		{name: "max negative clamp", end: 0, start: math.MaxUint64, want: math.MinInt64},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := uint64Delta(tc.end, tc.start); got != tc.want {
+				t.Fatalf("uint64Delta(%d, %d) = %d, want %d", tc.end, tc.start, got, tc.want)
+			}
+		})
 	}
 }

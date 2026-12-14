@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -736,8 +737,8 @@ func (h *benchHarness) handle(req ipcRequest) ipcResponse {
 			Data: resourceDelta{
 				CPUUserMs:          endSnap.userMs - startSnap.userMs,
 				CPUSystemMs:        endSnap.systemMs - startSnap.systemMs,
-				RSSDeltaBytes:      int64(endSnap.sysBytes) - int64(startSnap.sysBytes),
-				HeapUsedDeltaBytes: int64(endSnap.heapUsed) - int64(startSnap.heapUsed),
+				RSSDeltaBytes:      uint64Delta(endSnap.sysBytes, startSnap.sysBytes),
+				HeapUsedDeltaBytes: uint64Delta(endSnap.heapUsed, startSnap.heapUsed),
 				RSSEndBytes:        endSnap.sysBytes,
 				HeapUsedEndBytes:   endSnap.heapUsed,
 			},
@@ -765,10 +766,10 @@ func (h *benchHarness) handle(req ipcRequest) ipcResponse {
 		if !filepath.IsAbs(absOut) {
 			absOut = filepath.Join(h.repoRoot, req.ProfilePath)
 		}
-		if err := os.MkdirAll(filepath.Dir(absOut), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(absOut), 0o750); err != nil {
 			return ipcResponse{ID: req.ID, OK: false, Error: err.Error()}
 		}
-		if err := os.WriteFile(absOut, h.profBuf.Bytes(), 0o644); err != nil {
+		if err := os.WriteFile(absOut, h.profBuf.Bytes(), 0o600); err != nil {
 			return ipcResponse{ID: req.ID, OK: false, Error: err.Error()}
 		}
 		h.profBuf = nil
@@ -831,4 +832,23 @@ func main() {
 	if err := scanner.Err(); err != nil {
 		log.Fatalf("stdin read error: %v", err)
 	}
+}
+
+// uint64Delta computes a signed memory counter difference clamped to int64.
+func uint64Delta(end, start uint64) int64 {
+	if end >= start {
+		diff := end - start
+		if diff > math.MaxInt64 {
+			return math.MaxInt64
+		}
+
+		return int64(diff)
+	}
+
+	diff := start - end
+	if diff > math.MaxInt64 {
+		return math.MinInt64
+	}
+
+	return -int64(diff)
 }
