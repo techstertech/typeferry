@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 project: typeferry
 project-root: /Users/leonardo/Repositories/typeferry
 created: 2026-12-15

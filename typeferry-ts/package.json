@@ -29,6 +29,10 @@
       "types": "./dist/server/transports/index.d.ts",
       "import": "./dist/server/transports/index.js"
     },
+    "./server/http": {
+      "types": "./dist/server/http/index.d.ts",
+      "import": "./dist/server/http/index.js"
+    },
     "./auth": {
       "types": "./dist/auth/index.d.ts",
       "import": "./dist/auth/index.js"

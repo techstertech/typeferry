@@ -118,6 +118,45 @@ export function resetLazyNativePluginsForTesting(): void {
   cachedPlugins.clear()
 }
 
+/**
+ * Creates a lazy Capacitor plugin proxy whose methods return Promises and load
+ * `@capacitor/core` only when a plugin method is first invoked.
+ *
+ * Traps `then`, `catch`, `finally`, and symbol reads so returning or awaiting
+ * the proxy never triggers native registration.
+ */
+export function createLazyNativePlugin<T extends object>(name: string): T {
+  return new Proxy(
+    {},
+    {
+      get(_target, prop) {
+        if (prop === 'then' || prop === 'catch' || prop === 'finally') {
+          return undefined
+        }
+        if (prop === Symbol.toStringTag) {
+          return 'LazyNativePlugin'
+        }
+        if (typeof prop === 'symbol') {
+          return undefined
+        }
+
+        return async (...args: unknown[]) => {
+          const { plugin } = await loadCapacitorPlugin<T>(name)
+          const member = Reflect.get(plugin, prop, plugin)
+
+          if (typeof member !== 'function') {
+            throw new TypeError(
+              `Native plugin "${name}" does not expose method "${prop}".`,
+            )
+          }
+
+          return Reflect.apply(member, plugin, args)
+        }
+      },
+    },
+  ) as T
+}
+
 export const TypeFerryNative: TypeFerryNativePlugin = {
   async request(options) {
     const { plugin } = await loadCapacitorPlugin<TypeFerryNativePlugin>(TYPEFERRY_NATIVE_PLUGIN_NAME)

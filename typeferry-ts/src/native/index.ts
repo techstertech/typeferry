@@ -3,6 +3,7 @@ export {
   TYPEFERRY_PASSKEY_PLUGIN_NAME,
   TypeFerryNative,
   TypeFerryPasskey,
+  createLazyNativePlugin,
   resetLazyNativePluginsForTesting,
 } from './bridge'
 export type {

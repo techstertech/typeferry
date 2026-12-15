@@ -24,6 +24,7 @@ Agents can read the version-specific application guide in
 | `typeferry/server` | Server, methods, events, channels, and runtime types |
 | `typeferry/server/decorators` | Namespace and method decorators |
 | `typeferry/server/transports` | Node HTTP, WebSocket, and Redis transports |
+| `typeferry/server/http` | Private byte-range response helpers, RFC 5987 `Content-Disposition`, and SSRF-safe pinned fetch |
 | `typeferry/client` | Core client and connection APIs |
 | `typeferry/react` | React provider and hooks |
 | `typeferry/auth` | Shared auth, token, session, and cookie helpers |
@@ -32,7 +33,7 @@ Agents can read the version-specific application guide in
 | `typeferry/auth/server/webauthn` | Server WebAuthn RP config, credential schemas, and store-injected ceremony handlers |
 | `typeferry/auth/server/oauth` | Server OAuth providers |
 | `typeferry/auth/client/oauth` | Client OAuth helpers |
-| `typeferry/native` | Lazy iOS Capacitor bridge, platform helpers, and unified Web + iOS passkey API |
+| `typeferry/native` | Lazy iOS Capacitor bridge, `createLazyNativePlugin`, platform helpers, and unified Web + iOS passkey API |
 | `typeferry/ejson` | Extended JSON namespace |
 | `typeferry/minimongo` | Immutable, event-driven local document collections |
 | `typeferry/mongodb` | Native-driver MongoDB extension |

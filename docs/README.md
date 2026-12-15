@@ -21,6 +21,7 @@ Check [release status and verification](../RELEASING.md) before upgrading.
 | Understand the package and local setup | [`typeferry-ts/README.md`](../typeferry-ts/README.md) |
 | Develop, build, test, configure, or migrate an application | [Application framework](typescript/application-framework.md) |
 | Create a server and RPC methods | [Server and RPC](typescript/server-rpc.md) |
+| Serve private byte ranges and SSRF-safe HTTP fetches | [Server HTTP utilities](typescript/server-http.md) |
 | Use the browser or Node client | [Client](typescript/client.md) |
 | Cache reads offline and apply optimistic mutations | [Client local-first sync](typescript/client.md#local-first-sync-and-optimistic-mutations) |
 | Bind TypeFerry to React | [React](typescript/react.md) |

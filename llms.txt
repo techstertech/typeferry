@@ -19,6 +19,7 @@ instructions are separate from application guidance.
 ## TypeScript features
 
 - [Server and RPC](https://github.com/techstertech/typeferry/blob/main/docs/typescript/server-rpc.md): Server lifecycle, namespaces, methods, Zod validation, protection, and caching.
+- [Server HTTP utilities](https://github.com/techstertech/typeferry/blob/main/docs/typescript/server-http.md): Private byte-range responses, RFC 5987 `Content-Disposition`, conditional headers, and SSRF-safe DNS-pinned outbound fetching (`typeferry/server/http`).
 - [Client](https://github.com/techstertech/typeferry/blob/main/docs/typescript/client.md): Framework-agnostic HTTP and WebSocket client, plus local-first caching and optimistic mutations (`typeferry/sync`).
 - [React](https://github.com/techstertech/typeferry/blob/main/docs/typescript/react.md): Provider, hooks (`useRpc`, `useMethod`, `useRemoteEvent`, `useSubscribe`, `useSyncedResource`, `useOptimisticMutation`, `useMongoLivePublication`), RPC state, and subscriptions.
 - [Authentication](https://github.com/techstertech/typeferry/blob/main/docs/typescript/authentication.md): Context, sessions, cookies, OAuth, Web Locks refresh, and security boundaries.

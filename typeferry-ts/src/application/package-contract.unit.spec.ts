@@ -26,6 +26,7 @@ describe('application package contract', () => {
     expect(manifest.exports).toHaveProperty('./auth/client')
     expect(manifest.exports).toHaveProperty('./auth/server')
     expect(manifest.exports).toHaveProperty('./auth/server/webauthn')
+    expect(manifest.exports).toHaveProperty('./server/http')
     expect(manifest.exports).toHaveProperty('./native')
     expect(manifest.exports).toHaveProperty('./config')
     expect(manifest.exports).toHaveProperty('./eslint')
