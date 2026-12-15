@@ -2,7 +2,7 @@
 
 set -euo pipefail
 
-readonly REDIS_IMAGE='redis:7-alpine'
+readonly REDIS_IMAGE='redis:7-alpine@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499'
 readonly REDIS_CONTAINER_PORT='6379'
 readonly REDIS_READY_ATTEMPTS='100'
 readonly REDIS_READY_INTERVAL_SECONDS='0.1'

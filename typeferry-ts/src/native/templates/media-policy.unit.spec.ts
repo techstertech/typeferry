@@ -17,6 +17,8 @@ describe.runIf(process.platform === 'darwin')('native media trust policy', () =>
       ['capacitor://localhost', 'capacitor://localhost.attacker.test', true, false],
       ['capacitor://localhost', 'capacitor://localhost:443', true, false],
       ['capacitor://localhost', 'capacitor://user@localhost', true, false],
+      ['file:///etc/passwd', 'file:///etc/passwd', true, false],
+      ['capacitor://', 'capacitor://', true, false],
       ['https://example.test', 'https://example.test:443', true, true],
     ] as const
     const assertions = cases.map(([local, request, main, expected]) =>

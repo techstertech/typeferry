@@ -30,6 +30,10 @@ describe.runIf(process.platform === 'darwin')('native backend transport', () => 
         }, 200)
         return
       }
+      if (request.url === '/oversized') {
+        response.end('012345678901234567890')
+        return
+      }
       if (request.url === '/set') response.setHeader('Set-Cookie', 'refresh=secret; HttpOnly; Path=/')
       if (request.url === '/redirect') {
         response.statusCode = 302
@@ -80,6 +84,29 @@ if case .success = lateResult { fatalError("A logged-out request must not succee
 let afterLogout = try TypeFerryHTTPSession(backendURL: base)
 assert(String(data: fetch(afterLogout, "check").0, encoding: .utf8) == "")
 assert(String(data: fetch(restored, "check").0, encoding: .utf8) == "")
+let capped = try TypeFerryHTTPSession(backendURL: base, maxResponseBytes: 10, maxDownloadBytes: 10)
+let capSemaphore = DispatchSemaphore(value: 0)
+var capResult: Result<(Data, HTTPURLResponse), Error>?
+capped.request(URLRequest(url: base.appendingPathComponent("oversized"))) {
+    capResult = $0
+    capSemaphore.signal()
+}
+assert(capSemaphore.wait(timeout: .now() + 10) == .success)
+if case .success = capResult { fatalError("Oversized response must be rejected") }
+let dlSemaphore = DispatchSemaphore(value: 0)
+var dlResult: Result<URL, Error>?
+capped.download(URLRequest(url: base.appendingPathComponent("oversized"))) {
+    dlResult = $0
+    dlSemaphore.signal()
+}
+assert(dlSemaphore.wait(timeout: .now() + 10) == .success)
+if case .success = dlResult { fatalError("Oversized download must be rejected") }
+assert(TypeFerryHTTPSession.validateHeader(name: "Content-Type", value: "application/json"))
+assert(!TypeFerryHTTPSession.validateHeader(name: "Host", value: "evil.test"))
+assert(!TypeFerryHTTPSession.validateHeader(name: "Sec-Fetch-Site", value: "same-origin"))
+assert(!TypeFerryHTTPSession.validateHeader(name: "Proxy-Authorization", value: "Basic x"))
+assert(!TypeFerryHTTPSession.validateHeader(name: "X-Test", value: "ok\r\nInjected: 1"))
+assert(!TypeFerryHTTPSession.validateHeader(name: "X Bad", value: "1"))
 `
 
     try {

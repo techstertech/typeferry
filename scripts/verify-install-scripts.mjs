@@ -28,9 +28,97 @@ const ALLOWED_INSTALL_SCRIPTS = {
   ]),
 }
 
+const LIFECYCLE_SCRIPT_KEYS = ['preinstall', 'install', 'postinstall']
+
+function collectInstalledInstallScripts(targetDir, allowlist) {
+  const nodeModulesDir = path.join(targetDir, 'node_modules')
+  if (!fs.existsSync(nodeModulesDir)) {
+    return []
+  }
+
+  const unexpected = []
+  const visitedRealDirs = new Set()
+
+  function inspectPackageDir(pkgDir, normalizedPkgPath) {
+    let realPkgDir
+    try {
+      realPkgDir = fs.realpathSync(pkgDir)
+    } catch {
+      return
+    }
+    if (visitedRealDirs.has(realPkgDir)) {
+      return
+    }
+    visitedRealDirs.add(realPkgDir)
+
+    const manifestPath = path.join(pkgDir, 'package.json')
+    if (fs.existsSync(manifestPath)) {
+      try {
+        const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+        const scripts = manifest?.scripts
+        if (scripts && typeof scripts === 'object') {
+          const hasLifecycleScript = LIFECYCLE_SCRIPT_KEYS.some(
+            key => typeof scripts[key] === 'string' && scripts[key].trim() !== '',
+          )
+          if (hasLifecycleScript && !allowlist.has(normalizedPkgPath)) {
+            unexpected.push(normalizedPkgPath)
+          }
+        }
+      } catch {
+        // Ignore unreadable manifests while scanning nested node_modules.
+      }
+    }
+
+    const nestedNodeModules = path.join(pkgDir, 'node_modules')
+    if (fs.existsSync(nestedNodeModules)) {
+      walkNodeModules(nestedNodeModules, `${normalizedPkgPath}/node_modules`)
+    }
+  }
+
+  function walkNodeModules(dir, relativePrefix) {
+    let entries
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+
+    for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue
+      if (!entry.isDirectory() && !entry.isSymbolicLink()) continue
+
+      const fullPath = path.join(dir, entry.name)
+      const relPath = `${relativePrefix}/${entry.name}`
+
+      if (entry.name.startsWith('@')) {
+        let scopedEntries
+        try {
+          scopedEntries = fs.readdirSync(fullPath, { withFileTypes: true })
+        } catch {
+          continue
+        }
+        for (const scoped of scopedEntries) {
+          if (scoped.name.startsWith('.')) continue
+          if (!scoped.isDirectory() && !scoped.isSymbolicLink()) continue
+          inspectPackageDir(
+            path.join(fullPath, scoped.name),
+            `${relPath}/${scoped.name}`,
+          )
+        }
+        continue
+      }
+
+      inspectPackageDir(fullPath, relPath)
+    }
+  }
+
+  walkNodeModules(nodeModulesDir, 'node_modules')
+  return unexpected
+}
+
 /**
- * Inspect one lockfile and return any package paths with `hasInstallScript`
- * outside the configured allowlist.
+ * Inspect one lockfile and any installed `node_modules` tree for package
+ * lifecycle scripts outside the configured allowlist.
  *
  * @param {string} repoRoot
  * @param {string} target
@@ -43,10 +131,11 @@ function verifyTarget(repoRoot, target) {
     throw new Error(`Unknown install-script verification target: ${target}`)
   }
 
-  const lockfilePath = path.join(repoRoot, target, 'package-lock.json')
+  const targetDir = path.join(repoRoot, target)
+  const lockfilePath = path.join(targetDir, 'package-lock.json')
   const parsed = JSON.parse(fs.readFileSync(lockfilePath, 'utf8'))
   const packages = parsed.packages ?? {}
-  const unexpected = []
+  const unexpected = new Set()
   let checked = 0
 
   for (const [pkgPath, metadata] of Object.entries(packages)) {
@@ -54,12 +143,15 @@ function verifyTarget(repoRoot, target) {
 
     checked += 1
     if (!allowlist.has(pkgPath)) {
-      unexpected.push(pkgPath)
+      unexpected.add(pkgPath)
     }
   }
 
-  unexpected.sort()
-  return { target, checked, unexpected }
+  for (const pkgPath of collectInstalledInstallScripts(targetDir, allowlist)) {
+    unexpected.add(pkgPath)
+  }
+
+  return { target, checked, unexpected: Array.from(unexpected).sort() }
 }
 
 function main() {

@@ -7,6 +7,25 @@ import type { Alias, InlineConfig, PluginOption } from "vite";
 import type { ApplicationTarget, ResolvedApplicationConfig } from "./config";
 import { createTypeFerryDevProxy } from "./proxy";
 
+const WILDCARD_DEV_HOSTS = new Set(["0.0.0.0", "::", "::0", "*", "true"]);
+
+function resolveAllowedViteHosts(config: ResolvedApplicationConfig): string[] {
+  const hosts = new Set<string>(["localhost", ".localhost", "127.0.0.1", "::1"]);
+  const configuredHost = config.development.host.trim().toLowerCase();
+  if (configuredHost && !WILDCARD_DEV_HOSTS.has(configuredHost)) {
+    hosts.add(configuredHost);
+  }
+  for (const route of config.development.proxyRoutes) {
+    for (const hostname of route.hostnames ?? []) {
+      hosts.add(hostname.toLowerCase());
+    }
+  }
+  for (const allowedHost of config.development.allowedHosts) {
+    hosts.add(allowedHost.toLowerCase());
+  }
+  return Array.from(hosts);
+}
+
 export function createViteConfig(
   config: ResolvedApplicationConfig,
   command: "develop" | "build",
@@ -27,8 +46,8 @@ export function createViteConfig(
     root: path.join(config.root, config.paths.client),
     plugins,
     server: {
-      allowedHosts: true,
-      host: "0.0.0.0",
+      allowedHosts: resolveAllowedViteHosts(config),
+      host: config.development.host,
       port: config.development.clientPort,
       hmr: { overlay: true },
       watch: {

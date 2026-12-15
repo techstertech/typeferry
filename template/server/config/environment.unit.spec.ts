@@ -54,5 +54,24 @@ describe('parseEnvironment', () => {
     expect(() =>
       parseEnvironment({ ...validEnvironment, PORT: '70000' }),
     ).toThrow()
+    expect(() =>
+      parseEnvironment({
+        ...validEnvironment,
+        CLIENT_ORIGIN: 'javascript:alert(1)',
+      }),
+    ).toThrow()
+    expect(() =>
+      parseEnvironment({
+        ...validEnvironment,
+        CLIENT_ORIGIN: 'file:///tmp/app',
+      }),
+    ).toThrow()
+    expect(() =>
+      parseEnvironment({
+        ...validEnvironment,
+        NODE_ENV: 'production',
+        SAMPLE_AUTH_TOKEN: 'change-me-development-token',
+      }),
+    ).toThrow()
   })
 })

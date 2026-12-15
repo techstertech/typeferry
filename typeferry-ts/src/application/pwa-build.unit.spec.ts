@@ -171,4 +171,26 @@ globalThis.__VITE_PWA__ = { revision: __COMMIT_HASH__, urls: __OFFLINE_SHELL_WAR
     expect(swBundle).not.toContain('ignored-1234abcd.js')
     expect(swBundle).toMatch(/revision:"[0-9a-f]{16}"/u)
   })
+
+  it('rejects service worker entries or output files that escape root/outDir', async () => {
+    const root = await makeTempDir()
+    const outDir = path.join(root, 'dist')
+    await mkdir(path.join(root, 'client'), { recursive: true })
+    await mkdir(outDir, { recursive: true })
+    await writeFile(path.join(root, 'client/sw.ts'), 'export {}\n')
+
+    const traversalOutfile = createPwaVitePlugin({
+      swEntry: 'client/sw.ts',
+      swOutFile: '../escaped-sw.js',
+    })
+    traversalOutfile.configResolved({ root, build: { outDir: 'dist' } })
+    await expect(traversalOutfile.closeBundle()).rejects.toThrow('escapes')
+
+    const traversalEntry = createPwaVitePlugin({
+      swEntry: '../outside-sw.ts',
+      swOutFile: 'sw.js',
+    })
+    traversalEntry.configResolved({ root, build: { outDir: 'dist' } })
+    await expect(traversalEntry.closeBundle()).rejects.toThrow('escapes')
+  })
 })

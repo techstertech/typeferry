@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { resolveApplicationConfig } from './config'
 import type { ResolvedTypecheckProject } from './typecheck-projects'
+import { createSafeSpawnInvocation } from './tool-process'
 import {
   buildManagedBuildInfoPath,
   buildProjectEnvironment,
@@ -480,5 +481,16 @@ describe('parallel execution, buffering, heap isolation, and timing summary', ()
     )
     expect(text).toContain('PASS  tsconfig.json (tsc, 412ms)')
     expect(text).toContain('Total: 1 project, 1 passed, 0 failed in 420ms')
+  })
+
+  it('builds shell-free spawn invocations and rejects control characters', () => {
+    const invocation = createSafeSpawnInvocation('tsc', ['--noEmit'])
+    expect(invocation.shell).toBe(false)
+    expect(invocation.file).toBe('tsc')
+    expect(invocation.args).toEqual(['--noEmit'])
+
+    expect(() =>
+      createSafeSpawnInvocation('tsc', ['--project', 'bad\narg']),
+    ).toThrow('control characters')
   })
 })

@@ -130,7 +130,7 @@ class Commit:
 def commits_in_range(base: str | None, head: str) -> list[Commit]:
     rev_range = f"{base}..{head}" if base else head
     out = subprocess.check_output(
-        ["git", "log", "--format=%H%x1f%s%x1f%b%x1e", rev_range],
+        ["git", "log", "--format=%H%x1f%s%x1f%b%x1e", rev_range, "--"],
         cwd=REPO_ROOT,
         text=True,
     )
@@ -150,7 +150,7 @@ def commits_in_range(base: str | None, head: str) -> list[Commit]:
 def files_in_range(base: str | None, head: str) -> list[str]:
     if base:
         out = subprocess.check_output(
-            ["git", "diff", "--name-only", f"{base}..{head}"],
+            ["git", "diff", "--name-only", f"{base}..{head}", "--"],
             cwd=REPO_ROOT,
             text=True,
         )
@@ -160,7 +160,7 @@ def files_in_range(base: str | None, head: str) -> list[str]:
         # though `git log HEAD` finds the full commit set. Read touched files
         # from the commits themselves so path-based package detection works.
         out = subprocess.check_output(
-            ["git", "log", "--format=", "--name-only", head],
+            ["git", "log", "--format=", "--name-only", head, "--"],
             cwd=REPO_ROOT,
             text=True,
         )

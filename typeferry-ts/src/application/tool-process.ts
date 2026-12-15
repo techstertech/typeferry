@@ -89,6 +89,48 @@ export function hasPositionalArgument(
 }
 
 /**
+ * Invokes a local binary or Windows `.cmd`/`.bat` wrapper without setting
+ * `shell: true` on `child_process.spawn`.
+ */
+export function createSafeSpawnInvocation(
+  executable: string,
+  arguments_: readonly string[],
+): {
+  readonly file: string
+  readonly args: string[]
+  readonly shell: false
+  readonly windowsVerbatimArguments: boolean
+} {
+  if (/[\r\n\0]/u.test(executable) || arguments_.some(arg => /[\r\n\0]/u.test(arg))) {
+    throw new Error('Command arguments must not contain control characters')
+  }
+
+  if (process.platform === 'win32' && /\.(?:cmd|bat)$/iu.test(executable)) {
+    if (/[%"!]/u.test(executable)) {
+      throw new Error('Windows command path must not contain shell expansion characters')
+    }
+    const quotedExecutable = `"${executable}"`
+    const escapedArgs = arguments_.map(arg =>
+      arg.length === 0 ? '""' : arg.replace(/[()%!^"<>&|\s]/gu, '^$&'),
+    )
+    const commandLine = `"${[quotedExecutable, ...escapedArgs].join(' ')}"`
+    return {
+      file: process.env['ComSpec'] ?? 'cmd.exe',
+      args: ['/d', '/s', '/c', commandLine],
+      shell: false,
+      windowsVerbatimArguments: true,
+    }
+  }
+
+  return {
+    file: executable,
+    args: [...arguments_],
+    shell: false,
+    windowsVerbatimArguments: false,
+  }
+}
+
+/**
  * Runs a Node.js CLI script with inherited terminal I/O and resolves its
  * process exit code.
  */

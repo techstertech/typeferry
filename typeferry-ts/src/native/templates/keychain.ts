@@ -18,7 +18,10 @@ struct TypeFerryKeychain {
 
     static func write(_ account: String, data: Data) throws {
         let query = baseQuery(account)
-        let updates: [CFString: Any] = [kSecValueData: data]
+        let updates: [CFString: Any] = [
+            kSecValueData: data,
+            kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+        ]
         let status = SecItemUpdate(query as CFDictionary, updates as CFDictionary)
         if status == errSecItemNotFound {
             var insertion = query

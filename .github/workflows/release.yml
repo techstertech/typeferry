@@ -76,6 +76,9 @@ jobs:
             echo "version=${version}"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Verify install-script allowlist
+        run: node ../scripts/verify-install-scripts.mjs typeferry-ts
+
       - run: npm ci
         timeout-minutes: 10
 

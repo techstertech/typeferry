@@ -2,7 +2,7 @@
 
 set -euo pipefail
 
-readonly MONGODB_IMAGE='mongo:8'
+readonly MONGODB_IMAGE='mongo:8@sha256:d731d77bfd7afd66bd487bdf627b5bf7ce4c3602ec461d635977021db529ebbc'
 readonly MONGODB_PORT='27017'
 readonly MONGODB_READY_ATTEMPTS='120'
 readonly MONGODB_READY_INTERVAL_SECONDS='0.25'

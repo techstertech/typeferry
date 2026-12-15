@@ -128,6 +128,9 @@ jobs:
           test "$(node --version)" = "v24.19.0"
           test "$(npm --version)" = "11.17.0"
 
+      - name: Verify install-script allowlist
+        run: node ../scripts/verify-install-scripts.mjs typeferry-ts
+
       - run: npm ci
         timeout-minutes: 10
 
@@ -303,6 +306,9 @@ jobs:
           test "$(node --version)" = "v26.5.1"
           test "$(npm --version)" = "11.17.0"
 
+      - name: Verify install-script allowlist
+        run: node ../scripts/verify-install-scripts.mjs template
+
       - run: npm ci
         timeout-minutes: 10
 
@@ -373,6 +379,10 @@ jobs:
           set -euo pipefail
           test "$(node --version)" = "v24.19.0"
           test "$(npm --version)" = "11.17.0"
+
+      - name: Verify install-script allowlist
+        working-directory: typeferry-ts
+        run: node ../scripts/verify-install-scripts.mjs typeferry-ts
 
       - name: Install wire driver dependencies
         working-directory: typeferry-ts

@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { access, readdir, readFile } from 'node:fs/promises'
+import { access, lstat, readdir, readFile, realpath } from 'node:fs/promises'
 import path from 'node:path'
 
 import { build } from 'esbuild'
@@ -139,12 +139,48 @@ function resolveContainedPath(
   rootDirectory: string,
   relativePath: string,
 ): string | null {
+  if (relativePath.includes('\0')) {
+    return null
+  }
   const resolvedRoot = path.resolve(rootDirectory)
   const resolvedTarget = path.resolve(resolvedRoot, relativePath)
   if (!resolvedTarget.startsWith(`${resolvedRoot}${path.sep}`)) {
     return null
   }
   return resolvedTarget
+}
+
+async function resolveRealContainedPath(
+  rootDirectory: string,
+  relativePath: string,
+  label: string,
+): Promise<string> {
+  if (path.isAbsolute(relativePath)) {
+    throw new Error(`${label} must be relative to ${rootDirectory}`)
+  }
+  const candidate = resolveContainedPath(rootDirectory, relativePath)
+  if (!candidate) {
+    throw new Error(`${label} escapes root directory: ${relativePath}`)
+  }
+  const canonicalRoot = await realpath(path.resolve(rootDirectory)).catch(() =>
+    path.resolve(rootDirectory),
+  )
+  let current = candidate
+  const trailingSegments: string[] = []
+  while (!(await fileExists(current))) {
+    const parent = path.dirname(current)
+    if (parent === current) {
+      break
+    }
+    trailingSegments.unshift(path.basename(current))
+    current = parent
+  }
+  const canonicalBase = await realpath(current).catch(() => current)
+  const canonicalCandidate = path.join(canonicalBase, ...trailingSegments)
+  if (!canonicalCandidate.startsWith(`${canonicalRoot}${path.sep}`)) {
+    throw new Error(`${label} escapes root directory via symlink: ${relativePath}`)
+  }
+  return canonicalCandidate
 }
 
 function isExcludedWarmUrl(
@@ -239,18 +275,29 @@ async function computeContentRevision(
   warmUrls: readonly string[],
 ): Promise<string> {
   const hash = createHash('sha256')
+  const canonicalOutDir = await realpath(path.resolve(outDir)).catch(() =>
+    path.resolve(outDir),
+  )
 
   for (const url of [...warmUrls].sort()) {
     const relPath =
       url === '/' ? 'index.html' : url.replace(/^\/+/u, '')
-    const fullPath = path.join(outDir, relPath)
-    if (!(await fileExists(fullPath))) {
+    const fullPath = resolveContainedPath(outDir, relPath)
+    if (!fullPath || !(await fileExists(fullPath))) {
+      continue
+    }
+    const stat = await lstat(fullPath).catch(() => null)
+    if (!stat || stat.isSymbolicLink()) {
+      continue
+    }
+    const realFilePath = await realpath(fullPath).catch(() => null)
+    if (!realFilePath || !realFilePath.startsWith(`${canonicalOutDir}${path.sep}`)) {
       continue
     }
 
     hash.update(url)
     hash.update('\0')
-    hash.update(await readFile(fullPath))
+    hash.update(await readFile(realFilePath))
     hash.update('\0')
   }
 
@@ -409,8 +456,16 @@ export async function buildPwaServiceWorker(
   }
 
   const clientOutputDir = path.join(config.root, config.paths.output, 'client')
-  const entry = path.resolve(config.root, pwa.entry)
-  const outfile = path.join(clientOutputDir, pwa.outfile)
+  const entry = await resolveRealContainedPath(
+    config.root,
+    pwa.entry,
+    'pwa.entry',
+  )
+  const outfile = await resolveRealContainedPath(
+    clientOutputDir,
+    pwa.outfile,
+    'pwa.outfile',
+  )
 
   const warmUrls = await collectPwaShellWarmUrls(clientOutputDir, {
     ...(pwa.warmUrls.extra ? { extra: pwa.warmUrls.extra } : {}),
@@ -481,9 +536,17 @@ export function createPwaVitePlugin(
             : await computeContentRevision(outDir, warmUrls)
 
       const entry = path.isAbsolute(options.swEntry)
-        ? options.swEntry
-        : path.resolve(rootDir, options.swEntry)
-      const outfile = path.join(outDir, swOutFile)
+        ? await resolveRealContainedPath(
+            rootDir,
+            path.relative(rootDir, options.swEntry),
+            'swEntry',
+          )
+        : await resolveRealContainedPath(rootDir, options.swEntry, 'swEntry')
+      const outfile = await resolveRealContainedPath(
+        outDir,
+        swOutFile,
+        'swOutFile',
+      )
 
       await build({
         entryPoints: [entry],

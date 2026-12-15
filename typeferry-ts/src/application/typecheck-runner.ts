@@ -8,7 +8,11 @@ import path from 'node:path'
 
 import { resolveTypecheckCacheDirectory } from './clean'
 import type { ResolvedApplicationConfig, TypecheckEngine } from './config'
-import { hasCliFlag, resolvePackageBinaryFromRoot } from './tool-process'
+import {
+  createSafeSpawnInvocation,
+  hasCliFlag,
+  resolvePackageBinaryFromRoot,
+} from './tool-process'
 import type { ResolvedTypecheckProject } from './typecheck-projects'
 
 const DEFAULT_MAX_TYPECHECK_CONCURRENCY = 4
@@ -491,12 +495,14 @@ async function runBufferedCommand(
   readonly durationMs: number
 }> {
   const startMs = performance.now()
+  const invocation = createSafeSpawnInvocation(command, arguments_)
 
   return new Promise((resolve, reject) => {
-    const child = spawn(command, arguments_, {
+    const child = spawn(invocation.file, invocation.args, {
       cwd,
       env: environment,
-      shell: process.platform === 'win32' && command.endsWith('.cmd'),
+      shell: invocation.shell,
+      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
       stdio: ['ignore', 'pipe', 'pipe'],
     })
 
@@ -526,11 +532,13 @@ export async function runInheritedTypecheckCommand(
   cwd: string,
   environment: NodeJS.ProcessEnv,
 ): Promise<number> {
+  const invocation = createSafeSpawnInvocation(command, arguments_)
   return new Promise((resolve, reject) => {
-    const child = spawn(command, arguments_, {
+    const child = spawn(invocation.file, invocation.args, {
       cwd,
       env: environment,
-      shell: process.platform === 'win32' && command.endsWith('.cmd'),
+      shell: invocation.shell,
+      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
       stdio: 'inherit',
     })
 

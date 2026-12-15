@@ -18,6 +18,7 @@ import {
   resolveRepoRootFromPlanPath,
   runHostArchive,
   runHostClean,
+  resolvePathInsideRoot,
   runHostUpload,
   summarizeBundleHashes,
 } from './native-release-host'
@@ -423,6 +424,35 @@ describe('runHostUpload and runHostClean', () => {
     await expect(
       stat(path.join(outputDir, 'Release-1.0-2026121001/archive.log')),
     ).resolves.toBeDefined()
+  })
+
+  it('rejects null bytes in resolvePathInsideRoot and symlinked heavy subdirectories in runHostClean', async () => {
+    const { repoRoot } = await createTempRepo()
+    expect(() => resolvePathInsideRoot(repoRoot, 'bad\0path', 'outputDir')).toThrow(
+      'null byte',
+    )
+
+    const outputDir = path.join(repoRoot, 'ios/App/output')
+    const outsideDir = path.join(repoRoot, 'outside-secret')
+    await mkdir(outsideDir, { recursive: true })
+    await writeFile(path.join(outsideDir, 'keep.txt'), 'secret')
+
+    await mkdir(path.join(outputDir, 'Release-1.0-100/App.xcarchive'), {
+      recursive: true,
+    })
+    await mkdir(path.join(outputDir, 'Release-1.0-101'), { recursive: true })
+    await symlink(
+      outsideDir,
+      path.join(outputDir, 'Release-1.0-100/Export'),
+      'dir',
+    )
+
+    await expect(runHostClean({ outputDir, keep: 1 })).rejects.toThrow(
+      'symbolic link',
+    )
+    await expect(readFile(path.join(outsideDir, 'keep.txt'), 'utf8')).resolves.toBe(
+      'secret',
+    )
   })
 })
 

@@ -9,6 +9,7 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  realpath,
   rm,
   writeFile,
 } from 'node:fs/promises'
@@ -383,10 +384,19 @@ export async function hashDirectoryFiles(
   const files = await collectRelativeFiles(directory, '', options.ignoreTopLevel)
   files.sort()
 
+  const canonicalRoot = await realpath(directory)
   const entries: FileHashEntry[] = []
   for (const relativePath of files) {
     const fullPath = path.join(directory, relativePath)
-    const content = await readFile(fullPath)
+    const entryStat = await lstat(fullPath)
+    if (entryStat.isSymbolicLink() || !entryStat.isFile()) {
+      throw new Error(`Refusing symbolic link or non-file in bundle: ${relativePath}`)
+    }
+    const realFilePath = await realpath(fullPath)
+    if (!realFilePath.startsWith(`${canonicalRoot}${path.sep}`)) {
+      throw new Error(`Bundle entry escapes root directory: ${relativePath}`)
+    }
+    const content = await readFile(realFilePath)
     entries.push({
       path: relativePath,
       sha256: createHash('sha256').update(content).digest('hex'),
@@ -465,6 +475,9 @@ export function resolvePathInsideRoot(
   relativePath: string,
   label: string,
 ): string {
+  if (relativePath.includes('\0')) {
+    throw new Error(`${label} contains null byte`)
+  }
   if (path.isAbsolute(relativePath)) {
     throw new Error(`${label} must be relative to the application root: ${relativePath}`)
   }
@@ -475,6 +488,23 @@ export function resolvePathInsideRoot(
     throw new Error(`${label} escapes application root: ${relativePath}`)
   }
   return resolved
+}
+
+async function assertRealChildPath(
+  rootDir: string,
+  candidatePath: string,
+  label: string,
+): Promise<string> {
+  const canonicalRoot = await realpath(rootDir)
+  const candidateStat = await lstat(candidatePath)
+  if (candidateStat.isSymbolicLink()) {
+    throw new Error(`${label} must not be a symbolic link: ${candidatePath}`)
+  }
+  const canonicalCandidate = await realpath(candidatePath)
+  if (!canonicalCandidate.startsWith(`${canonicalRoot}${path.sep}`)) {
+    throw new Error(`${label} escapes ${canonicalRoot}: ${canonicalCandidate}`)
+  }
+  return canonicalCandidate
 }
 
 export function validateReleasePlan(raw: unknown): IosReleasePlan {
@@ -1150,14 +1180,23 @@ export async function runHostClean(
   let reclaimedBytes = 0
 
   for (const candidate of candidates) {
-    const releasePath = path.join(options.outputDir, candidate.name)
+    const releasePath = await assertRealChildPath(
+      options.outputDir,
+      path.join(options.outputDir, candidate.name),
+      'release directory',
+    )
     let candidateReclaimed = 0
     for (const heavySubdir of HEAVY_RELEASE_SUBDIRECTORIES) {
       const target = path.join(releasePath, heavySubdir)
       if (!(await pathExists(target))) continue
-      candidateReclaimed += await measureDirectoryBytes(target)
+      const safeTarget = await assertRealChildPath(
+        releasePath,
+        target,
+        `prune target ${heavySubdir}`,
+      )
+      candidateReclaimed += await measureDirectoryBytes(safeTarget)
       if (!options.dryRun) {
-        await rm(target, { recursive: true, force: true })
+        await rm(safeTarget, { recursive: true, force: true })
       }
     }
     if (candidateReclaimed > 0) {

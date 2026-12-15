@@ -22,13 +22,18 @@ final class TypeFerryFileStaging {
 
     func contains(id: String) -> Bool { pending?.id == id }
 
+    static func isSafeFileName(_ fileName: String) -> Bool {
+        !fileName.isEmpty && fileName.utf8.count <= 255
+            && !fileName.hasPrefix(".")
+            && fileName == URL(fileURLWithPath: fileName).lastPathComponent
+            && !fileName.contains("/") && !fileName.contains("\\")
+            && !fileName.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7F }
+    }
+
     func begin(fileName: String, size: Int) throws -> String {
         guard pending == nil else { throw failure("Another file is already being prepared.") }
         guard size >= 0, size <= Self.maximumBytes else { throw failure("Files must be at most 128 MiB.") }
-        guard !fileName.isEmpty, fileName.utf8.count <= 255,
-              fileName == URL(fileURLWithPath: fileName).lastPathComponent,
-              ![".", ".."].contains(fileName), !fileName.contains("\\"), !fileName.contains("\0")
-        else { throw failure("A safe file name is required.") }
+        guard Self.isSafeFileName(fileName) else { throw failure("A safe file name is required.") }
 
         let id = UUID().uuidString
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("typeferry-share-" + id)
@@ -67,6 +72,10 @@ final class TypeFerryFileStaging {
         pending = nil
         try? current.handle.close()
         try? FileManager.default.removeItem(at: current.url)
+    }
+
+    func cancelActive() {
+        if let id = pending?.id { cancel(id: id) }
     }
 
     private func failure(_ message: String) -> NSError {

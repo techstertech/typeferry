@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { resolveApplicationConfig } from './config'
 import { buildServerArguments, terminateProcessTree } from './develop'
+import { createViteConfig } from './vite-config'
 
 function isProcessAlive(pid: number): boolean {
   try {
@@ -155,4 +156,40 @@ describe('application develop orchestration', () => {
       }
     }
   }, 10_000)
+
+  it('defaults Vite dev host to 127.0.0.1 and derives explicit allowedHosts', () => {
+    vi.stubEnv('TYPEFERRY_DEV_HOST', '')
+    try {
+      const defaultConfig = resolveApplicationConfig('/workspace/app')
+      const defaultVite = createViteConfig(defaultConfig, 'develop')
+      expect(defaultVite.server?.host).toBe('127.0.0.1')
+      expect(defaultVite.server?.allowedHosts).toEqual(
+        expect.arrayContaining(['localhost', '.localhost', '127.0.0.1', '::1']),
+      )
+      expect(defaultVite.server?.allowedHosts).not.toBe(true)
+
+      vi.stubEnv('TYPEFERRY_DEV_HOST', '0.0.0.0')
+      const customConfig = resolveApplicationConfig('/workspace/app', {
+        development: {
+          allowedHosts: ['App.Example.Test'],
+          proxyRoutes: [{ pathPrefix: '/api', hostnames: ['api.example.test'] }],
+        },
+      })
+      const customVite = createViteConfig(customConfig, 'develop')
+      expect(customVite.server?.host).toBe('0.0.0.0')
+      expect(customVite.server?.allowedHosts).toEqual(
+        expect.arrayContaining([
+          'localhost',
+          '.localhost',
+          '127.0.0.1',
+          '::1',
+          'app.example.test',
+          'api.example.test',
+        ]),
+      )
+      expect(customVite.server?.allowedHosts).not.toContain('0.0.0.0')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
 })

@@ -881,6 +881,10 @@ describe("application configuration", () => {
     { hooks: { preCommit: { typecheck: { extra: true } } } },
     { hooks: { extraKey: true } },
     { hooks: { preCommit: { extraKey: true } } },
+    { development: { host: "bad\nhost" } },
+    { development: { allowedHosts: ["*"] } },
+    { development: { allowedHosts: ["0.0.0.0"] } },
+    { development: { allowedHosts: ["bad host"] } },
   ])("rejects invalid hooks configuration: %j", (invalidConfig) => {
     expect(() =>
       resolveApplicationConfig("/workspace/application", invalidConfig),

@@ -15,6 +15,13 @@ func rejects(_ action: () throws -> Void) {
 }
 let staging = TypeFerryFileStaging()
 rejects { _ = try staging.begin(fileName: "../escape", size: 1) }
+rejects { _ = try staging.begin(fileName: ".hidden", size: 1) }
+rejects { _ = try staging.begin(fileName: "sub/dir.txt", size: 1) }
+rejects { _ = try staging.begin(fileName: "bad\\name.txt", size: 1) }
+rejects { _ = try staging.begin(fileName: "bad\nname.txt", size: 1) }
+rejects { _ = try staging.begin(fileName: "bad\u{0000}name.txt", size: 1) }
+assert(!TypeFerryFileStaging.isSafeFileName(".git"))
+assert(TypeFerryFileStaging.isSafeFileName("report-2026.pdf"))
 rejects { _ = try staging.begin(fileName: "large", size: TypeFerryFileStaging.maximumBytes + 1) }
 let bytes = Data((0..<(TypeFerryFileStaging.chunkBytes + 17)).map { UInt8($0 % 251) })
 let id = try staging.begin(fileName: "generated.webm", size: bytes.count)

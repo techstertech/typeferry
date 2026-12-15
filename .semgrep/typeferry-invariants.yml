@@ -129,3 +129,33 @@ rules:
         - "*.spec.ts"
         - "*.spec.tsx"
     pattern-regex: "(?:from|import\\s*\\()\\s*[\"']node:"
+
+  - id: typeferry-ts-vite-no-allowed-hosts-true
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Do not set Vite server.allowedHosts to true; derive an explicit host
+      allowlist from proxy routes and development.allowedHosts instead.
+    paths:
+      include:
+        - typeferry-ts/src/application/
+      exclude:
+        - "*.spec.ts"
+        - "*.spec.tsx"
+    pattern: "allowedHosts: true"
+
+  - id: typeferry-ts-application-no-shell-true
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Do not set shell: true or conditionally enable shell execution in
+      application tooling; use createSafeSpawnInvocation with shell: false.
+    paths:
+      include:
+        - typeferry-ts/src/application/
+      exclude:
+        - "*.spec.ts"
+        - "*.spec.tsx"
+    pattern-either:
+      - pattern: "shell: true"
+      - pattern: "shell: process.platform === $X && $Y"

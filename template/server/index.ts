@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto'
 import path from 'node:path'
 
 import { Server } from 'typeferry/server'
@@ -15,6 +16,16 @@ interface AuthContext {
 
 let activeServer: Server | undefined
 
+function tokensMatch(provided: unknown, expected: string): boolean {
+  if (typeof provided !== 'string') {
+    return false
+  }
+
+  const providedDigest = createHash('sha256').update(provided).digest()
+  const expectedDigest = createHash('sha256').update(expected).digest()
+  return timingSafeEqual(providedDigest, expectedDigest)
+}
+
 async function start(): Promise<void> {
   const server = new Server({
     host: '0.0.0.0',
@@ -27,10 +38,10 @@ async function start(): Promise<void> {
   server.acceptConnections = false
   server.setAuth({
     auth(context: AuthContext) {
-      if (context.token !== env.SAMPLE_AUTH_TOKEN) return false
+      if (!tokensMatch(context.token, env.SAMPLE_AUTH_TOKEN)) return false
 
       return {
-        token: context.token,
+        token: env.SAMPLE_AUTH_TOKEN,
         user: { _id: SAMPLE_USER_ID },
       }
     },
@@ -39,7 +50,7 @@ async function start(): Promise<void> {
         typeof input !== 'object' ||
         input === null ||
         !('token' in input) ||
-        input.token !== env.SAMPLE_AUTH_TOKEN
+        !tokensMatch(input.token, env.SAMPLE_AUTH_TOKEN)
       ) {
         return undefined
       }

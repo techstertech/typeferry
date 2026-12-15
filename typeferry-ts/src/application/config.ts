@@ -233,6 +233,8 @@ export interface TypeFerryConfig {
   readonly extensions?: ApplicationToolingExtensions | undefined;
   readonly hooks?: HooksConfig | undefined;
   readonly development?: {
+    readonly host?: string | undefined;
+    readonly allowedHosts?: readonly string[] | undefined;
     readonly clientPort?: number | undefined;
     readonly serverPort?: number | undefined;
     readonly serverEnvironmentFile?: string | undefined;
@@ -282,6 +284,8 @@ export interface ResolvedApplicationConfig {
     readonly output: string;
   };
   readonly development: {
+    readonly host: string;
+    readonly allowedHosts: readonly string[];
     readonly clientPort: number;
     readonly serverPort: number;
     readonly serverEnvironmentFile: string;
@@ -526,6 +530,29 @@ const configSchema = z
     extensions: extensionsSchema.optional(),
     development: z
       .object({
+        host: z
+          .string()
+          .trim()
+          .min(1)
+          .refine((value) => !/[\r\n\0]/u.test(value), {
+            message: "development.host must not contain control characters",
+          })
+          .optional(),
+        allowedHosts: z
+          .array(
+            z
+              .string()
+              .trim()
+              .min(1)
+              .refine(
+                (value) =>
+                  value !== "*" &&
+                  value !== "0.0.0.0" &&
+                  !/[\s\r\n\0/]/u.test(value),
+                { message: "Invalid hostname in development.allowedHosts" },
+              ),
+          )
+          .optional(),
         clientPort: positivePortSchema.optional(),
         serverPort: positivePortSchema.optional(),
         serverEnvironmentFile: z.string().min(1).optional(),
@@ -679,6 +706,8 @@ export const DEFAULT_APPLICATION_CONFIG = {
     output: "dist",
   },
   development: {
+    host: "127.0.0.1",
+    allowedHosts: [] as readonly string[],
     clientPort: 8000,
     serverPort: 8002,
     serverEnvironmentFile: ".env.server",
@@ -778,6 +807,14 @@ export function resolveApplicationConfig(
     },
     paths: DEFAULT_APPLICATION_CONFIG.paths,
     development: {
+      host:
+        config.development?.host ??
+        (process.env["TYPEFERRY_DEV_HOST"]?.trim() ||
+          DEFAULT_APPLICATION_CONFIG.development.host),
+      allowedHosts: (
+        config.development?.allowedHosts ??
+        DEFAULT_APPLICATION_CONFIG.development.allowedHosts
+      ).map((host) => host.toLowerCase()),
       clientPort:
         config.development?.clientPort ??
         DEFAULT_APPLICATION_CONFIG.development.clientPort,

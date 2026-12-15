@@ -19,6 +19,7 @@ import type {
 } from './config'
 import { runFormat } from './format'
 import { runLint } from './lint'
+import { createSafeSpawnInvocation } from './tool-process'
 import { runTypecheck } from './typecheck'
 
 /**
@@ -276,7 +277,7 @@ async function runFormatBatches(
   for (const batch of chunkArray(files, GIT_ARGUMENT_BATCH_SIZE)) {
     const exitCode = await runFormat(config, {
       check: false,
-      prettierArguments: ['--no-error-on-unmatched-pattern', ...batch],
+      prettierArguments: ['--no-error-on-unmatched-pattern', '--', ...batch],
     })
     if (exitCode !== 0) {
       return exitCode
@@ -293,7 +294,7 @@ async function runLintBatches(
     const exitCode = await runLint(config, {
       fix: true,
       cache: true,
-      eslintArguments: ['--no-warn-ignored', ...batch],
+      eslintArguments: ['--no-warn-ignored', '--', ...batch],
     })
     if (exitCode !== 0) {
       return exitCode
@@ -550,12 +551,12 @@ async function restoreUnstagedPatch(
 ): Promise<boolean> {
   if (backup.hasPatch) {
     const directApply = await captureGit(
-      ['apply', '--whitespace=nowarn', backup.patchPath],
+      ['apply', '--whitespace=nowarn', '--', backup.patchPath],
       gitTopLevel,
     )
     if (directApply.exitCode !== 0) {
       const threeWayApply = await captureGit(
-        ['apply', '--3way', '--whitespace=nowarn', backup.patchPath],
+        ['apply', '--3way', '--whitespace=nowarn', '--', backup.patchPath],
         gitTopLevel,
       )
       if (threeWayApply.exitCode !== 0) {
@@ -722,11 +723,13 @@ async function spawnInherited(
   arguments_: readonly string[],
   cwd: string,
 ): Promise<number> {
+  const invocation = createSafeSpawnInvocation(executable, arguments_)
   return new Promise(resolve => {
-    const child = spawn(executable, arguments_, {
+    const child = spawn(invocation.file, invocation.args, {
       cwd,
       env: process.env,
-      shell: process.platform === 'win32' && executable.endsWith('.cmd'),
+      shell: invocation.shell,
+      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
       stdio: 'inherit',
     })
 

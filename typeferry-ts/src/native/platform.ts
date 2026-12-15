@@ -73,19 +73,77 @@ export function keepNativeScreenAwake(): () => void {
   }
 }
 
+const MAX_DOWNLOAD_FILENAME_BYTES = 255
+
+function validateDownloadUrl(rawUrl: string, allowBlob: boolean): string {
+  const trimmed = rawUrl.trim()
+  if (!trimmed) {
+    throw new Error('Download URL must not be empty')
+  }
+
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return trimmed
+  }
+
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    throw new Error('Download URL is malformed')
+  }
+
+  if (
+    parsed.protocol !== 'https:' &&
+    parsed.protocol !== 'http:' &&
+    !(allowBlob && parsed.protocol === 'blob:')
+  ) {
+    throw new Error(`Unsupported download URL scheme: ${parsed.protocol}`)
+  }
+
+  return trimmed
+}
+
+function validateDownloadFilename(filename: string): string {
+  if (
+    !filename ||
+    filename.startsWith('.') ||
+    filename.includes('/') ||
+    filename.includes('\\')
+  ) {
+    throw new Error('A safe download filename is required')
+  }
+
+  for (let index = 0; index < filename.length; index += 1) {
+    const code = filename.charCodeAt(index)
+    if (code < 0x20 || code === 0x7f) {
+      throw new Error('Download filename contains control characters')
+    }
+  }
+
+  if (new TextEncoder().encode(filename).length > MAX_DOWNLOAD_FILENAME_BYTES) {
+    throw new Error('Download filename exceeds 255 bytes')
+  }
+
+  return filename
+}
+
 /**
  * Streams signed URL downloads to the native share sheet on iOS while keeping
  * standard anchor downloads for web browsers.
  */
 export async function downloadFile(url: string, filename: string): Promise<void> {
-  if (isNativeIosTarget()) {
-    await TypeFerryNative.shareFile({ url, fileName: filename })
+  const nativeIos = isNativeIosTarget()
+  const safeUrl = validateDownloadUrl(url, !nativeIos)
+  const safeFilename = validateDownloadFilename(filename)
+
+  if (nativeIos) {
+    await TypeFerryNative.shareFile({ url: safeUrl, fileName: safeFilename })
     return
   }
 
   const link = document.createElement('a')
-  link.href = url
-  link.download = filename
+  link.href = safeUrl
+  link.download = safeFilename
   document.body.appendChild(link)
   link.click()
   link.remove()

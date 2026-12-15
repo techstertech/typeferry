@@ -180,3 +180,50 @@ def test_install_script_guard_passes_current_lockfiles_and_rejects_unexpected(
     assert bad.returncode == 1
     assert "node_modules/rogue-pkg" in bad.stderr
 
+
+def test_install_script_guard_scans_installed_node_modules_and_precedes_npm_ci(
+    tmp_path: Path,
+) -> None:
+    node = subprocess.run(
+        ["mise", "exec", "--", "node", "-p", "process.execPath"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    script = ROOT / "scripts" / "verify-install-scripts.mjs"
+
+    fake_ts = tmp_path / "typeferry-ts"
+    rogue_dir = fake_ts / "node_modules" / "rogue-pkg"
+    rogue_dir.mkdir(parents=True)
+    (fake_ts / "package-lock.json").write_text(
+        json.dumps({"packages": {"": {"name": "typeferry"}}}),
+        encoding="utf-8",
+    )
+    (rogue_dir / "package.json").write_text(
+        json.dumps({"name": "rogue-pkg", "scripts": {"postinstall": "echo pwned"}}),
+        encoding="utf-8",
+    )
+
+    bad = subprocess.run(
+        [node, str(script), "typeferry-ts"],
+        cwd=ROOT,
+        env={**os.environ, "TYPEFERRY_REPO_ROOT": str(tmp_path)},
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert bad.returncode == 1
+    assert "node_modules/rogue-pkg" in bad.stderr
+
+    for workflow_name in ("ci.yml", "release.yml"):
+        text = (WORKFLOWS_DIR / workflow_name).read_text(encoding="utf-8")
+        lines = text.splitlines()
+        npm_ci_lines = [idx for idx, line in enumerate(lines) if "npm ci" in line]
+        assert npm_ci_lines, f"expected npm ci in {workflow_name}"
+        for npm_idx in npm_ci_lines:
+            preceding = "\n".join(lines[max(0, npm_idx - 10) : npm_idx])
+            assert "verify-install-scripts.mjs" in preceding, (
+                f"{workflow_name} must run verify-install-scripts.mjs before npm ci at line {npm_idx + 1}"
+            )
+

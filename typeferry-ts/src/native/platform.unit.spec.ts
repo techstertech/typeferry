@@ -158,4 +158,16 @@ describe('native platform helpers', () => {
     expect(click).toHaveBeenCalledOnce()
     expect(bridge.shareFile).toHaveBeenCalledOnce()
   })
+
+  it('rejects unsafe download schemes and dangerous filenames', async () => {
+    await expect(downloadFile('javascript:alert(1)', 'report.pdf')).rejects.toThrow()
+    await expect(downloadFile('data:text/html,<script>', 'report.pdf')).rejects.toThrow()
+    await expect(downloadFile('//evil.example/file.pdf', 'report.pdf')).rejects.toThrow()
+    await expect(downloadFile('blob:https://example.com/123', 'report.pdf')).rejects.toThrow()
+    await expect(downloadFile('https://api.example.com/export.pdf', '../evil.pdf')).rejects.toThrow()
+    await expect(downloadFile('https://api.example.com/export.pdf', '.hidden')).rejects.toThrow()
+    await expect(downloadFile('https://api.example.com/export.pdf', 'sub/file.pdf')).rejects.toThrow()
+    await expect(downloadFile('https://api.example.com/export.pdf', 'bad\0file.pdf')).rejects.toThrow()
+    expect(bridge.shareFile).not.toHaveBeenCalled()
+  })
 })

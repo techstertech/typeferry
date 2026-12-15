@@ -231,7 +231,8 @@ esac
     assert docker_calls == [
         (
             "run --detach --rm --label typeferry.purpose=release-verification "
-            "--publish 127.0.0.1::6379 redis:7-alpine"
+            "--publish 127.0.0.1::6379 "
+            "redis:7-alpine@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499"
         ),
         "port temporary-redis-id 6379/tcp",
         "exec temporary-redis-id redis-cli ping",
