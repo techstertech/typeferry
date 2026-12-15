@@ -9,7 +9,8 @@ superseded-by:
 related-specs:
   - specs/2026-12-15-lazy-native-plugins-and-server-http-utilities.md
 implementation:
-  commits: []
+  commits:
+    - f16fad3
   pull-request:
 ---
 

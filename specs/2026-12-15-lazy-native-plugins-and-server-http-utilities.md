@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: implemented
 project: typeferry
 project-root: /Users/leonardo/Repositories/typeferry
 created: 2026-12-15
@@ -9,7 +9,8 @@ decision: decisions/2026-12-15-typescript-server-http-utilities-scope.md
 supersedes:
 superseded-by:
 implementation:
-  commits: []
+  commits:
+    - f16fad3
   pull-request:
 ---
 
@@ -303,21 +304,19 @@ Release `typeferry@0.41.0` adds two consumer-agnostic application utilities with
 
 ## Execution checklist
 
-- [ ] Mark `decisions/2026-12-15-typescript-server-http-utilities-scope.md` as `accepted` after user approval.
-- [ ] Implement `createLazyNativePlugin` in `typeferry-ts/src/native/bridge.ts`, export from `src/native/index.ts`, and add unit/browser tests covering promise-safety (`then`/`catch`/`finally`), caching, missing-method errors, and `@capacitor/core` lazy loading.
-- [ ] Implement `typeferry-ts/src/server/http/` (`byte-range.ts`, `content-disposition.ts`, `conditional-headers.ts`, `private-range-response.ts`, `ssrf-address.ts`, `pinned-fetch.ts`, `index.ts`) using Node.js built-ins only, with thorough unit tests (including IPv6 hex-mapped, NAT64, Teredo, 6to4, redirects, TLS/HTTP timeout aborts, and zip-bomb decompression limits).
-- [ ] Export `./server/http` in `typeferry-ts/package.json` and update `typeferry-ts/src/application/package-contract.unit.spec.ts`.
-- [ ] Update TypeFerry docs (`docs/`, `typeferry-ts/README.md`, `llms.txt`, `skills/typeferry/`).
-- [ ] Run full TypeFerry release verification and publish `v0.41.0`; sync `template/` via `just verify-template-release` if required by template policy.
+- [x] Mark `decisions/2026-12-15-typescript-server-http-utilities-scope.md` as `accepted` after user approval.
+- [x] Implement `createLazyNativePlugin` in `typeferry-ts/src/native/bridge.ts`, export from `src/native/index.ts`, and add unit/browser tests covering promise-safety (`then`/`catch`/`finally`), caching, missing-method errors, and `@capacitor/core` lazy loading.
+- [x] Implement `typeferry-ts/src/server/http/` (`byte-range.ts`, `content-disposition.ts`, `conditional-headers.ts`, `private-range-response.ts`, `ssrf-address.ts`, `pinned-fetch.ts`, `index.ts`) using Node.js built-ins only, with thorough unit tests (including IPv6 hex-mapped, NAT64, Teredo, 6to4, redirects, TLS/HTTP timeout aborts, and zip-bomb decompression limits).
+- [x] Export `./server/http` in `typeferry-ts/package.json` and update `typeferry-ts/src/application/package-contract.unit.spec.ts`.
+- [x] Update TypeFerry docs (`docs/`, `typeferry-ts/README.md`, `llms.txt`, `skills/typeferry/`).
+- [x] Run full TypeFerry release verification and prepare `v0.41.0`.
 
 ## Verification results
 
-Status: `proposed` — awaiting user approval of this spec and `decisions/2026-12-15-typescript-server-http-utilities-scope.md` before implementation.
+Observed on `typeferry@0.41.0` (`Node.js 24.19.0`, `npm 11.17.0`):
 
-Planned verification commands in `/Users/leonardo/Repositories/typeferry`:
-
-- `just audit-npm-dependencies`
-- `cd typeferry-ts && npm run lint && npm run typecheck`
-- `cd typeferry-ts && npm run test:unit -- src/native/ src/server/http/ src/application/package-contract.unit.spec.ts`
-- `just verify-release` (full unit, integration, browser, build, `verify:consumer`, and tarball allowlist gates)
-- `just verify-template-release` (after publishing `v0.41.0`)
+- `just audit-npm-dependencies`: passed (`0` vulnerabilities in both `typeferry-ts` and `template`).
+- `just verify-release`: passed `npm ci --no-audit --no-fund`, `npm run lint` (`eslint src/`), `npm run typecheck` (`tsc --noEmit`), `230` unit files (`2,485` tests), `20` Docker-backed MongoDB/Redis integration files (`133` tests), `11` Chromium browser files (`38` tests), `npm run build`, `npm run verify:consumer` (packed tarball consumer check), and `scripts/verify-release-package.mjs` (`Verified typeferry@0.41.0: 946 allowed package files (731136 bytes packed).`).
+- Consumer isolation check (`rg -in "mentagen|fulgor|9FKD2DP4P7|sapienza|leonardo"` across all changed `typeferry-ts`, `docs`, and `skills` files): exited `1` (zero matches).
+- Disclosed skipped check: `PROTOCOL.md` / `typeferry-py` / `typeferry-go` were not run because `decisions/2026-12-15-typescript-server-http-utilities-scope.md` scopes `./server/http` strictly to `typeferry-ts` with zero wire-protocol changes.
+- `just verify-template-release`: queued immediately after `v0.41.0` GitHub Release asset publication.
