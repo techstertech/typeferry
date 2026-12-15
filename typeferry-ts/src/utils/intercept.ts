@@ -37,7 +37,9 @@ export function intercept<TThis, TParams extends object, TResult>(
     }
 
     const merged: Record<string, unknown> = {}
-    copyOwnProperties(merged, params)
+    if (params != null && typeof params === 'object') {
+      copyOwnProperties(merged, params)
+    }
     if (result != null) {
       copyOwnProperties(merged, result as object)
     }

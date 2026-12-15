@@ -19,4 +19,16 @@ describe('intercept', () => {
     expect(merged['ok']).toBe(1)
     expect(merged['a']).toBe(2)
   })
+
+  it('handles undefined and null params without throwing', async () => {
+    const wrapped = intercept(async () => ({ executionId: 'exec-1' }))
+
+    const withUndefined = await (wrapped as (params?: unknown) => Promise<unknown>)(
+      undefined,
+    )
+    const withNull = await (wrapped as (params?: unknown) => Promise<unknown>)(null)
+
+    expect(withUndefined).toEqual({ executionId: 'exec-1' })
+    expect(withNull).toEqual({ executionId: 'exec-1' })
+  })
 })
