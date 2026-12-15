@@ -118,13 +118,23 @@ describe('clone', () => {
   })
 
   describe('ObjectId-like objects', () => {
-    it('converts ObjectId-like objects to string', () => {
-      const objectId = {
-        _bsontype: 'ObjectId',
-        toString: () => '507f1f77bcf86cd799439011',
+    it('converts ObjectId-like class instances to string', () => {
+      class MockObjectId {
+        _bsontype = 'ObjectId'
+        toString() {
+          return '507f1f77bcf86cd799439011'
+        }
       }
+      const objectId = new MockObjectId()
       const cloned = clone(objectId)
       expect(cloned).toBe('507f1f77bcf86cd799439011')
+    })
+
+    it('keeps plain objects with spoofed _bsontype keys intact', () => {
+      const spoofed = { _bsontype: 'ObjectId', extra: 'secret' }
+      const cloned = clone(spoofed) as Record<string, unknown>
+      expect(cloned).toEqual({ _bsontype: 'ObjectId', extra: 'secret' })
+      expect(cloned).not.toBe(spoofed)
     })
   })
 
@@ -152,14 +162,25 @@ describe('clone', () => {
   })
 
   describe('objects with clone() method', () => {
-    it('delegates to val.clone() when available', () => {
-      const original = {
-        value: 99,
-        clone: vi.fn().mockReturnValue({ value: 99, cloned: true }),
+    it('delegates to val.clone() for non-plain class instances', () => {
+      class CloneableValue {
+        value = 99
+        clone = vi.fn().mockReturnValue({ value: 99, cloned: true })
       }
+      const original = new CloneableValue()
       const cloned = clone(original)
       expect(original.clone).toHaveBeenCalled()
       expect(cloned).toEqual({ value: 99, cloned: true })
+    })
+
+    it('does not invoke clone() on plain JSON objects', () => {
+      const spoofed = {
+        value: 99,
+        clone: vi.fn().mockReturnValue({ hijacked: true }),
+      }
+      const cloned = clone(spoofed) as Record<string, unknown>
+      expect(spoofed.clone).not.toHaveBeenCalled()
+      expect(cloned['value']).toBe(99)
     })
   })
 

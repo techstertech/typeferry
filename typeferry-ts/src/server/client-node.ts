@@ -26,6 +26,7 @@ export class ClientNode<
 > extends EventEmitter2 {
   uuid = ''
   isAuthenticated = false
+  authEpoch = 0
   meta: Record<string, unknown> = {}
   context: TContext | null = {} as TContext
   userId: string | null = null
@@ -76,6 +77,7 @@ export class ClientNode<
   }
 
   set authenticated(authenticated: boolean) {
+    this.authEpoch++
     this.isAuthenticated = authenticated
     if (!authenticated) this.setContext(null)
   }
@@ -89,6 +91,7 @@ export class ClientNode<
   }
 
   setContext(context: TContext | null) {
+    this.authEpoch++
     this.clearUserIdentity()
     this.context = this.authenticated ? context : ({} as TContext)
 
@@ -231,11 +234,18 @@ export class ClientNode<
   /** Idempotency guard — prevents duplicate DISCONNECT events. */
   private closed = false
 
+  get isClosed(): boolean {
+    return this.closed
+  }
+
   close(code?: number, reason?: string): void {
     if (this.closed) return
     this.closed = true
+    this.authEpoch++
+    this.authenticated = false
 
     if (this.socket) {
+      this.server.webSocketTransport?.rooms?.leaveAll(this.socket)
       this.socket.close(code, reason)
     }
 

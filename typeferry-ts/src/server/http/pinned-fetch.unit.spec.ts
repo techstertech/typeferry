@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import http, {
   createServer,
@@ -284,5 +285,61 @@ describe('fetchPinnedResource', () => {
     } finally {
       for (const socket of sockets) socket.destroy()
     }
+  })
+
+  it('rejects embedded userinfo, non-finite maxBytes, compressed wire bombs, and slow redirect chains', async () => {
+    const okUrl = await startTestServer((_req, res) => res.end('ok'))
+    const withCreds = new URL(okUrl)
+    withCreds.username = 'user'
+    withCreds.password = 'pass'
+
+    await expect(
+      fetchPinnedResource(withCreds.href, {
+        maxBytes: 1024,
+        allowPrivateAddressesForTest: true,
+      }),
+    ).rejects.toThrow('userinfo-not-allowed')
+
+    await expect(
+      fetchPinnedResource(okUrl, {
+        maxBytes: Number.NaN,
+        allowPrivateAddressesForTest: true,
+      }),
+    ).rejects.toThrow('maxBytes must be a positive finite number')
+
+    // Compressed payload with > maxCompressedBytes raw wire size triggers response-too-large
+    // before feeding unbounded compressed input into the decompressor.
+    const wireBomb = gzipSync(randomBytes(80 * 1024))
+    expect(wireBomb.byteLength).toBeGreaterThan(70_000)
+
+    const bombUrl = await startTestServer((_req, res) => {
+      res.setHeader('content-encoding', 'gzip')
+      res.end(wireBomb)
+    })
+    await expect(
+      fetchPinnedResource(bombUrl, {
+        maxBytes: 128,
+        allowPrivateAddressesForTest: true,
+      }),
+    ).rejects.toThrow('response-too-large')
+
+    let slowRedirectUrl = ''
+    slowRedirectUrl = await startTestServer(async (req, res) => {
+      await new Promise(resolve => setTimeout(resolve, 60))
+      if (req.url === '/hop1') {
+        res.statusCode = 302
+        res.setHeader('location', '/hop2')
+        res.end()
+        return
+      }
+      res.end('done')
+    })
+    await expect(
+      fetchPinnedResource(`${slowRedirectUrl}/hop1`, {
+        maxBytes: 1024,
+        timeoutMs: 90,
+        allowPrivateAddressesForTest: true,
+      }),
+    ).rejects.toThrow()
   })
 })

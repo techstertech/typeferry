@@ -776,3 +776,99 @@ it('replies with Internal Error over WebSocket when response encoding fails', as
     await server.close()
   }
 })
+
+it('closes rooms and revokes auth immediately in ClientNode.close(), guards encoded /__h duplicate origins, disables fast RPC on parameterized routes, and closes oversized 413 connections', async () => {
+  const server = await startServer({ maxRequestBodySize: 64 })
+  server.app.use('/:_path', async (_c, next) => {
+    await next()
+  })
+  server.addEvent('closed:notice', { protected: true })
+  server.addMethod('wave3:ping', () => 'pong')
+
+  const socket = new WebSocket(`ws://${HOST}:${server.port}/typeferry-ws`)
+  try {
+    expect(await nextFrame(socket)).toEqual({ t: 'auth', authenticated: false })
+    const [node] = [...server.allClients.values()]
+    expect(node).toBeDefined()
+    node!.authenticated = true
+    node!.setContext({ user: { _id: 'wave3-user' } })
+    const roomName = 'typeferry:1:general:closed:notice'
+    if (node!.socket) {
+      server.webSocketTransport?.rooms.join(node!.socket, roomName)
+    }
+    node!.close()
+    expect(node!.isClosed).toBe(true)
+    expect(node!.authenticated).toBe(false)
+    expect(server.getClientsByUserId('wave3-user').size).toBe(0)
+    expect(server.webSocketTransport?.rooms.getSocketRoomCount(node!.socket!)).toBe(0)
+
+    // Parameterized middleware (/...) must bypass the fast RPC path and fall back to Hono
+    const transport = server.httpTransport as unknown as {
+      canUseFastRpcPath(req: { method: string; url: string }): boolean
+    }
+    expect(transport.canUseFastRpcPath({ method: 'POST', url: '/__h' })).toBe(false)
+    const okRes = await fetch(`http://${HOST}:${server.port}/__h`, {
+      method: 'POST',
+      headers: { origin: ALLOWED_ORIGIN },
+      body: Presentation.encode({ context: {}, payload: { method: 'wave3:ping' } }),
+    })
+    expect(okRes.status).toBe(200)
+
+    // Percent-encoded /%5f%5fh with duplicate Origin headers must be rejected with 403
+    const rawResp = await new Promise<string>((resolve, reject) => {
+      let data = ''
+      const conn = createConnection({ host: HOST, port: server.port })
+      conn.setEncoding('utf8')
+      conn.once('connect', () => {
+        conn.write(
+          'POST /%5f%5fh HTTP/1.1\r\n' +
+            `Host: ${HOST}:${server.port}\r\n` +
+            `Origin: ${ALLOWED_ORIGIN}\r\n` +
+            'Origin: https://evil.example\r\n' +
+            'Content-Length: 2\r\n' +
+            'Connection: close\r\n\r\n{}',
+        )
+      })
+      conn.on('data', chunk => {
+        data += chunk
+      })
+      conn.once('end', () => resolve(data))
+      conn.once('error', reject)
+    })
+    expect(rawResp).toContain('403 Forbidden')
+
+    // Fast path 413 sets Connection: close
+    const fastServer = await startServer({ maxRequestBodySize: 16 })
+    try {
+      const fastOversize = await new Promise<string>((resolve, reject) => {
+        let data = ''
+        const conn = createConnection({ host: HOST, port: fastServer.port })
+        conn.setEncoding('utf8')
+        conn.once('connect', () => {
+          conn.write(
+            'POST /__h HTTP/1.1\r\n' +
+              `Host: ${HOST}:${fastServer.port}\r\n` +
+              `Origin: ${ALLOWED_ORIGIN}\r\n` +
+              'Content-Length: 100\r\n\r\n' +
+              'x'.repeat(32),
+          )
+        })
+        conn.on('data', chunk => {
+          data += chunk
+        })
+        conn.once('close', () => resolve(data))
+        conn.once('error', () => {
+          if (data.length > 0) resolve(data)
+          else reject(new Error('socket error'))
+        })
+      })
+      expect(fastOversize).toContain('413')
+      expect(fastOversize.toLowerCase()).toContain('connection: close')
+    } finally {
+      await fastServer.close()
+    }
+  } finally {
+    socket.close()
+    await server.close()
+  }
+})

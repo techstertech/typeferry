@@ -453,5 +453,27 @@ describe('room isolation and subscription bounds', () => {
       await onMethod.fn.call(delayedNode, { events: ['prot'], channel: 'c' }),
     ).toEqual({ prot: false })
     expect(server.webSocketTransport.rooms.join).not.toHaveBeenCalled()
+
+    // Identity / authEpoch change during async shouldSubscribe must reject even when still authenticated.
+    const epochNode: any = {
+      socket: { readyState: 1 },
+      authenticated: true,
+      authEpoch: 1,
+      isClosed: false,
+    }
+    server.events.set(
+      'swap',
+      createMockEvent('swap', {
+        isProtected: true,
+        shouldSubscribe: vi.fn(async () => {
+          epochNode.authEpoch = 2
+          return true
+        }),
+      }),
+    )
+    expect(
+      await onMethod.fn.call(epochNode, { events: ['swap'], channel: 'c' }),
+    ).toEqual({ swap: false })
+    expect(server.webSocketTransport.rooms.join).not.toHaveBeenCalled()
   })
 })

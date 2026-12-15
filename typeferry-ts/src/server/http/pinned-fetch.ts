@@ -166,12 +166,21 @@ function accumulateDecompressedStream(
 ): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
+    const maxCompressedBytes = Math.max(maxBytes * 2, maxBytes + 65_536)
     let size = 0
+    let compressedBytes = 0
     let settled = false
+
+    const cleanup = (): void => {
+      rawBody.off('data', onRawData)
+      rawBody.off('aborted', onRawAborted)
+      rawBody.off('close', onRawClose)
+    }
 
     const finishSuccess = (): void => {
       if (settled) return
       settled = true
+      cleanup()
       destroyStream(rawBody)
       destroyStream(decompressor)
       resolve(Buffer.concat(chunks))
@@ -180,9 +189,28 @@ function accumulateDecompressedStream(
     const finishError = (error: unknown): void => {
       if (settled) return
       settled = true
+      cleanup()
       destroyStream(rawBody)
       destroyStream(decompressor)
       reject(error instanceof Error ? error : new Error(String(error)))
+    }
+
+    const onRawData = (chunk: Buffer): void => {
+      if (settled) return
+      compressedBytes += chunk.byteLength
+      if (compressedBytes > maxCompressedBytes) {
+        finishError(new Error('response-too-large'))
+      }
+    }
+
+    const onRawAborted = (): void => {
+      finishError(new Error('response-aborted'))
+    }
+
+    const onRawClose = (): void => {
+      if (!rawBody.readableEnded) {
+        finishError(new Error('response-closed'))
+      }
     }
 
     decompressor.on('data', (chunk: Buffer) => {
@@ -207,6 +235,9 @@ function accumulateDecompressedStream(
 
     decompressor.once('end', finishSuccess)
     decompressor.once('error', finishError)
+    rawBody.on('data', onRawData)
+    rawBody.once('aborted', onRawAborted)
+    rawBody.once('close', onRawClose)
     rawBody.once('error', finishError)
 
     rawBody.pipe(decompressor)
@@ -265,6 +296,9 @@ function parseHttpUrl(rawUrl: string): URL {
   const parsedUrl = new URL(rawUrl)
   if (!ALLOWED_PROTOCOLS.has(parsedUrl.protocol)) {
     throw new Error('unsupported-protocol')
+  }
+  if (parsedUrl.username !== '' || parsedUrl.password !== '') {
+    throw new Error('userinfo-not-allowed')
   }
   return parsedUrl
 }
@@ -446,12 +480,23 @@ export async function fetchPinnedResource(
   initialUrl: string,
   options: FetchPinnedResourceOptions,
 ): Promise<PinnedRemoteResource> {
+  if (!Number.isFinite(options.maxBytes) || options.maxBytes <= 0) {
+    throw new RangeError('maxBytes must be a positive finite number')
+  }
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    throw new RangeError('timeoutMs must be a positive finite number')
+  }
+  const deadlineAt = Date.now() + timeoutMs
   const maxRedirects = options.maxRedirects ?? DEFAULT_MAX_REDIRECTS
   let currentUrl = initialUrl
 
   for (let redirects = 0; redirects <= maxRedirects; redirects += 1) {
-    const outcome = await executePinnedStep(currentUrl, options, timeoutMs)
+    const remainingMs = deadlineAt - Date.now()
+    if (remainingMs <= 0) {
+      throw new Error('request-timeout')
+    }
+    const outcome = await executePinnedStep(currentUrl, options, remainingMs)
     if (outcome.kind === 'resource') return outcome.resource
     currentUrl = outcome.nextUrl
   }

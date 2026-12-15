@@ -9,6 +9,7 @@ const NON_PUBLIC_IPV4_RANGES: ReadonlyArray<readonly [number, number]> = [
   [0xac100000, 0xac1fffff], // 172.16.0.0/12 (RFC 1918)
   [0xc0000000, 0xc00000ff], // 192.0.0.0/24 (IETF protocol assignments)
   [0xc0000200, 0xc00002ff], // 192.0.2.0/24 (TEST-NET-1)
+  [0xc0586300, 0xc05863ff], // 192.88.99.0/24 (deprecated 6to4 relay anycast)
   [0xc0a80000, 0xc0a8ffff], // 192.168.0.0/16 (RFC 1918)
   [0xc6120000, 0xc613ffff], // 198.18.0.0/15 (benchmarking)
   [0xc6336400, 0xc63364ff], // 198.51.100.0/24 (TEST-NET-2)
@@ -16,13 +17,14 @@ const NON_PUBLIC_IPV4_RANGES: ReadonlyArray<readonly [number, number]> = [
   [0xe0000000, 0xffffffff], // 224.0.0.0/4 multicast + 240.0.0.0/4 reserved
 ]
 
-function cleanAddress(address: string): string {
+function cleanAddress(address: string): string | null {
   const unbracketed =
     address.startsWith('[') && address.endsWith(']')
       ? address.slice(1, -1)
       : address
 
-  return (unbracketed.split('%')[0] ?? unbracketed).toLowerCase()
+  if (unbracketed.includes('%')) return null
+  return unbracketed.toLowerCase()
 }
 
 function isPublicIpv4(address: string): boolean {
@@ -127,11 +129,18 @@ function isPublicIpv6(address: string): boolean {
     return isPublicIpv4(ipv4FromTailWords(w6, w7))
   }
 
+  if ((w0 & 0xe000) !== 0x2000) return false
+
   const isUniqueLocal = (w0 & 0xfe00) === 0xfc00
   const isLinkLocal = (w0 & 0xffc0) === 0xfe80
   const isMulticast = (w0 & 0xff00) === 0xff00
-  const isDocumentation = w0 === 0x2001 && w1 === 0x0db8
+  const isDocumentation =
+    (w0 === 0x2001 && w1 === 0x0db8) ||
+    (w0 === 0x3fff && (w1 & 0xf000) === 0x0000)
   const isTeredo = w0 === 0x2001 && w1 === 0x0000
+  const isBenchmarking = w0 === 0x2001 && w1 === 0x0002 && w2 === 0x0000
+  const isOrchid =
+    w0 === 0x2001 && ((w1 & 0xfff0) === 0x0010 || (w1 & 0xfff0) === 0x0020)
   const is6to4 = w0 === 0x2002
   const isDiscardOnly = w0 === 0x0100 && w1 === 0 && w2 === 0 && w3 === 0
   const isNat64WellKnown =
@@ -149,6 +158,8 @@ function isPublicIpv6(address: string): boolean {
     isMulticast ||
     isDocumentation ||
     isTeredo ||
+    isBenchmarking ||
+    isOrchid ||
     is6to4 ||
     isDiscardOnly ||
     isNat64WellKnown ||
@@ -158,11 +169,12 @@ function isPublicIpv6(address: string): boolean {
 
 /**
  * Returns `true` only when `address` is a globally routable public IPv4 or IPv6
- * address, rejecting private, loopback, link-local, documentation, tunnel, and
- * dotted or hex-canonicalized IPv4-mapped IPv6 addresses.
+ * address, rejecting private, loopback, link-local, documentation, tunnel,
+ * zone-scoped, and dotted or hex-canonicalized IPv4-mapped IPv6 addresses.
  */
 export function isPublicNetworkAddress(address: string): boolean {
   const cleaned = cleanAddress(address)
+  if (!cleaned) return false
   const family = isIP(cleaned)
   if (family === 4) return isPublicIpv4(cleaned)
   if (family === 6) return isPublicIpv6(cleaned)

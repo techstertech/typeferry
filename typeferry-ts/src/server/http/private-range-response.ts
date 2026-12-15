@@ -89,6 +89,7 @@ export function resolvePrivateRangeHeaders(
         ifNoneMatch: options.ifNoneMatchHeader,
       },
       options.etag,
+      { method: options.method },
     )
     if (conditionalStatus !== null) {
       return { kind: 'immediate', status: conditionalStatus, headers }
@@ -96,11 +97,17 @@ export function resolvePrivateRangeHeaders(
   }
 
   const method = options.method.toUpperCase()
+  const trimmedIfRange = options.ifRangeHeader?.trim()
+  const ifRangeSatisfied =
+    !trimmedIfRange ||
+    (Boolean(options.etag) &&
+      !options.etag!.startsWith('W/') &&
+      !trimmedIfRange.startsWith('W/') &&
+      trimmedIfRange === options.etag)
   const rangeAllowed =
     method === 'GET' &&
     Boolean(options.rangeHeader) &&
-    (!options.ifRangeHeader ||
-      (Boolean(options.etag) && options.ifRangeHeader === options.etag))
+    ifRangeSatisfied
 
   const parsedRange = rangeAllowed
     ? parseHttpByteRange(options.rangeHeader, options.sizeBytes)

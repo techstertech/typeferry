@@ -94,5 +94,21 @@ describe('resolvePrivateRangeHeaders', () => {
     const response = createPrivateRangeResponse(notModified, 'ignored')
     expect(response.status).toBe(304)
     expect(response.body).toBeNull()
+
+    // Weak ETag in If-Range must fall back to a full 200 response per RFC 9110.
+    const weakIfRange = resolvePrivateRangeHeaders({
+      method: 'GET',
+      sizeBytes: 100,
+      contentType: 'video/mp4',
+      rangeHeader: 'bytes=10-19',
+      ifRangeHeader: 'W/"v1"',
+      etag: 'W/"v1"',
+    })
+    expect(weakIfRange).toMatchObject({
+      kind: 'content',
+      status: 200,
+      range: null,
+      byteLength: 100,
+    })
   })
 })

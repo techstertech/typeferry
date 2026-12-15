@@ -48,4 +48,19 @@ describe('base64 helpers', () => {
     expect(() => decodeBase64('ab=d')).toThrow(/Invalid base64 character/)
     expect(() => decodeBase64('ab$d')).toThrow(/Invalid base64 character/)
   })
+
+  it('enforces strict base64 validation in the non-Buffer browser fallback', () => {
+    const originalBuffer = globalThis.Buffer
+    // Simulate a browser/worker runtime where global Buffer is absent.
+    Reflect.set(globalThis, 'Buffer', undefined)
+    try {
+      expect(decodeBase64('')).toHaveLength(0)
+      expect(decodeBase64('ChQe')).toEqual(new Uint8Array([10, 20, 30]))
+      expect(() => decodeBase64('abc')).toThrow(/Invalid base64 string length/)
+      expect(() => decodeBase64('ab=d')).toThrow(/Invalid base64 character/)
+      expect(() => decodeBase64('ab$d')).toThrow(/Invalid base64 character/)
+    } finally {
+      Reflect.set(globalThis, 'Buffer', originalBuffer)
+    }
+  })
 })

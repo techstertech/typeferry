@@ -4,6 +4,7 @@ import {
   defineOwnProperty,
   isArguments,
   isFunction,
+  isNonPlainObject,
   isObject,
   isObjectAndNotNull,
 } from './utils'
@@ -12,7 +13,9 @@ function cloneSpecialTypes(
   val: any,
   internalClone: (v: any) => any,
 ): { handled: boolean; result?: any } {
-  if (val._bsontype === 'ObjectId' && isFunction(val.toString)) {
+  const nonPlain = isNonPlainObject(val)
+
+  if (nonPlain && val._bsontype === 'ObjectId' && isFunction(val.toString)) {
     return { handled: true, result: val.toString() }
   }
 
@@ -22,6 +25,7 @@ function cloneSpecialTypes(
    * parent fields in the shared-reference guard before those fields are cloned.
    */
   if (
+    nonPlain &&
     (val.constructor?.name === 'model' || isObjectAndNotNull(val.$__)) &&
     isObjectAndNotNull(val._doc)
   ) {
@@ -37,7 +41,7 @@ function cloneSpecialTypes(
     return { handled: true, result: ret }
   }
 
-  if (isFunction(val.clone)) {
+  if (nonPlain && isFunction(val.clone)) {
     return { handled: true, result: val.clone() }
   }
 

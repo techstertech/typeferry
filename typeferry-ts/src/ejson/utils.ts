@@ -103,3 +103,14 @@ export function newBinary(length: number): PolyfillableArray | Uint8Array {
 
 export const isObjectAndNotNull = (value: unknown): value is object =>
   value !== null && typeof value === 'object'
+
+/**
+ * Returns true when an object has a custom (non-plain, non-null) prototype.
+ * Prevents untrusted JSON objects with spoofed keys (`_bsontype`, `$__`,
+ * `_doc`, `clone`) from hijacking EJSON serialization or cloning.
+ */
+export function isNonPlainObject(value: unknown): boolean {
+  if (!isObjectAndNotNull(value)) return false
+  const prototype = Object.getPrototypeOf(value)
+  return prototype !== Object.prototype && prototype !== null
+}

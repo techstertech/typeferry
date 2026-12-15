@@ -187,7 +187,7 @@ describe('Server', () => {
   })
 
   describe('setAuth', () => {
-    it('enables auth and registers login method', () => {
+    it('enables auth and registers login method as sensitive', () => {
       const s = createServer()
       const authFn = vi.fn()
       const loginFn = vi.fn()
@@ -197,6 +197,7 @@ describe('Server', () => {
       expect(s.isAuthEnabled).toBe(true)
       expect(s.auth).toBe(authFn)
       expect(s.methods.has(Methods.RPC_LOGIN)).toBe(true)
+      expect(s.methods.get(Methods.RPC_LOGIN)?.isSensitive).toBe(true)
     })
   })
 

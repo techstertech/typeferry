@@ -314,13 +314,15 @@ export async function authenticateNode(
       : auth
         ? Promise.resolve(auth.call(node, token === undefined ? {} : { token }))
         : Promise.resolve<ClientNodeContext | false>(false)
+    // Prevent late rejections from turning into unhandledRejection after timeout.
+    authPromise.catch(() => undefined)
     const timeoutPromise = new Promise<never>((_, reject) => {
       authTimeout = setTimeout(() => reject(new Error('Auth timeout')), AUTH_TIMEOUT_MS)
     })
 
     const result = await Promise.race([authPromise, timeoutPromise])
 
-    if (!node.socket || node.socket.readyState !== SocketState.OPEN) return
+    if (node.isClosed || !node.socket || node.socket.readyState !== SocketState.OPEN) return
 
     if (result) {
       node.authenticated = true
@@ -338,7 +340,7 @@ export async function authenticateNode(
     node.authenticated = false
     node.setContext(null)
     console.error('[TypeFerry] Auth error:', error)
-    if (node.socket?.readyState === SocketState.OPEN) {
+    if (!node.isClosed && node.socket?.readyState === SocketState.OPEN) {
       node.emitAuthResult(false)
     }
   } finally {

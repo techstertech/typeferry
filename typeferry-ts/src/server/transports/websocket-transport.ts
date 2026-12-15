@@ -270,13 +270,15 @@ export class WebSocketTransport {
     })
 
     this.startPing(ws)
-    authenticateNode(
-      this.server,
-      node,
-      token,
-      this.handshakeAuthenticator,
-      handshake,
-    )
+    void Promise.resolve(
+      authenticateNode(
+        this.server,
+        node,
+        token,
+        this.handshakeAuthenticator,
+        handshake,
+      ),
+    ).catch(() => undefined)
   }
 
   private handleMessage(
@@ -284,6 +286,9 @@ export class WebSocketTransport {
     raw: Buffer | string,
     ws: WebSocket,
   ): void {
+    if (node.isClosed || ws.readyState !== SocketState.OPEN) {
+      return
+    }
     try {
       const text = typeof raw === 'string' ? raw : raw.toString('utf8')
       const msg = Presentation.decode<unknown>(text)

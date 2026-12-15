@@ -467,7 +467,7 @@ export class Server<
   }: AuthSetup<TParameters, TResult>) {
     this.isAuthEnabled = true
     this.auth = auth
-    this.addMethod(Methods.RPC_LOGIN, logIn)
+    this.addMethod(Methods.RPC_LOGIN, logIn, { sensitive: true })
   }
 
   setChannelAuthorization(checker: ChannelChecker) {

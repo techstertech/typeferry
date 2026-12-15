@@ -1037,4 +1037,40 @@ describe('authenticateNode', () => {
       expect.stringContaining(Errors.RATE_LIMIT_EXCEEDED),
     )
   })
+
+  it('suppresses unhandled rejections when auth rejects after timing out', async () => {
+    vi.useFakeTimers()
+    let unhandled: unknown
+    const onUnhandled = (reason: unknown) => {
+      unhandled = reason
+    }
+    process.on('unhandledRejection', onUnhandled)
+
+    try {
+      let rejectAuth!: (err: Error) => void
+      const node = createMockNode()
+      const server = createMockServer({
+        isAuthEnabled: true,
+        auth: {
+          call: vi.fn().mockImplementation(
+            () =>
+              new Promise((_resolve, reject) => {
+                rejectAuth = reject
+              }),
+          ),
+        },
+      })
+
+      const promise = authenticateNode(server as any, node as any, 'slow-fail')
+      await vi.advanceTimersByTimeAsync(AUTH_TIMEOUT_MS + 1)
+      await promise
+
+      rejectAuth(new Error('late downstream auth failure'))
+      await vi.runAllTicks()
+      expect(unhandled).toBeUndefined()
+    } finally {
+      process.off('unhandledRejection', onUnhandled)
+      vi.useRealTimers()
+    }
+  })
 })

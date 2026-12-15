@@ -358,7 +358,10 @@ export class NodeHonoTransport {
         route.path === '*' ||
         route.path === '/*' ||
         route.path === RPC_PATH ||
-        route.path.startsWith(`${RPC_PATH}/`)
+        route.path.startsWith(`${RPC_PATH}/`) ||
+        route.path.includes(':') ||
+        route.path.includes('*') ||
+        route.path.includes('{')
       ) {
         return true
       }
@@ -452,7 +455,11 @@ export class NodeHonoTransport {
       )
       if (body === null) {
         this.applyNodeSecurityHeaders(response)
+        response.setHeader('Connection', 'close')
         response.statusCode = 413
+        response.once('finish', () => {
+          if (!request.destroyed) request.destroy()
+        })
         response.end('Request Entity Too Large')
         return
       }
@@ -959,7 +966,7 @@ function readBoundedNodeBody(
   if (typeof rawLength === 'string') {
     const parsedLength = Number(rawLength)
     if (Number.isFinite(parsedLength) && parsedLength > maxSize) {
-      request.resume()
+      request.pause()
       return Promise.resolve(null)
     }
   }
@@ -974,6 +981,8 @@ function readBoundedNodeBody(
       request.off('data', onData)
       request.off('end', onEnd)
       request.off('error', onError)
+      request.off('aborted', onAborted)
+      request.off('close', onClose)
     }
 
     const onData = (chunk: Buffer): void => {
@@ -981,7 +990,7 @@ function readBoundedNodeBody(
       if (totalBytes > maxSize) {
         settled = true
         cleanup()
-        request.resume()
+        request.pause()
         resolve(null)
         return
       }
@@ -1014,9 +1023,25 @@ function readBoundedNodeBody(
       reject(error)
     }
 
+    const onAborted = (): void => {
+      if (settled) return
+      settled = true
+      cleanup()
+      reject(new Error('Request aborted'))
+    }
+
+    const onClose = (): void => {
+      if (settled || request.readableEnded) return
+      settled = true
+      cleanup()
+      reject(new Error('Request closed before completion'))
+    }
+
     request.on('data', onData)
     request.once('end', onEnd)
     request.once('error', onError)
+    request.once('aborted', onAborted)
+    request.once('close', onClose)
   })
 }
 
@@ -1024,9 +1049,10 @@ function isRpcPath(rawUrl: string | undefined): boolean {
   if (!rawUrl) return false
   try {
     const { pathname } = new URL(rawUrl, 'http://localhost')
-    return pathname === '/__h' || pathname.startsWith('/__h/')
+    const decoded = decodeURIComponent(pathname)
+    return decoded === '/__h' || decoded.startsWith('/__h/')
   } catch {
-    return false
+    return true
   }
 }
 

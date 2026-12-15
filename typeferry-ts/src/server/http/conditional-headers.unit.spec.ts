@@ -46,4 +46,27 @@ describe('evaluateConditionalHeaders', () => {
       }),
     ).toBeNull()
   })
+
+  it('enforces RFC 9110 strong/weak comparisons and returns 412 for non-safe If-None-Match', () => {
+    const weakEtag = `W/${etag}`
+    // Strong comparison rejects weak entity tags on either side.
+    expect(evaluateConditionalHeaders({ ifMatch: etag }, weakEtag)).toBe(412)
+    expect(evaluateConditionalHeaders({ ifMatch: weakEtag }, weakEtag)).toBe(412)
+    // Weak comparison strips W/ from both stored ETag and client token.
+    expect(evaluateConditionalHeaders({ ifNoneMatch: etag }, weakEtag)).toBe(304)
+    expect(
+      evaluateConditionalHeaders({ ifNoneMatch: weakEtag }, weakEtag),
+    ).toBe(304)
+    // Non-GET/HEAD If-None-Match match yields 412 instead of 304.
+    expect(
+      evaluateConditionalHeaders({ ifNoneMatch: etag }, etag, {
+        method: 'POST',
+      }),
+    ).toBe(412)
+    expect(
+      evaluateConditionalHeaders({ ifNoneMatch: etag }, etag, {
+        method: 'HEAD',
+      }),
+    ).toBe(304)
+  })
 })

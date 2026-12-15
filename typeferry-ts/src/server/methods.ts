@@ -115,8 +115,14 @@ async function canSubscribeToEvent(
   client: ClientNode,
   eventName: string,
   channel: string,
+  expectedAuthEpoch: number,
 ): Promise<boolean> {
-  if (!client.socket || client.socket.readyState !== SocketState.OPEN) {
+  if (
+    client.isClosed ||
+    client.authEpoch !== expectedAuthEpoch ||
+    !client.socket ||
+    client.socket.readyState !== SocketState.OPEN
+  ) {
     return false
   }
 
@@ -137,9 +143,14 @@ async function canSubscribeToEvent(
   )
   if (!subscribeAllowed) return false
 
-  // Re-check socket readiness and auth after async authorization in case
-  // logout or disconnect occurred while awaiting shouldSubscribe.
-  if (!client.socket || client.socket.readyState !== SocketState.OPEN) {
+  // Re-check socket readiness and auth epoch after async authorization in case
+  // logout, identity change, or disconnect occurred while awaiting shouldSubscribe.
+  if (
+    client.isClosed ||
+    client.authEpoch !== expectedAuthEpoch ||
+    !client.socket ||
+    client.socket.readyState !== SocketState.OPEN
+  ) {
     return false
   }
   if (event.isProtected && !client.authenticated) {
@@ -173,16 +184,22 @@ export const rpcOn = (
       const input = normalizeSubscriptionInput(rawParams)
       if (!input || isEmpty(input.events)) return {}
 
-      const channelAllowed = await server.shouldAllowChannelSubscribe(
-        this,
-        input.channel,
-      )
+      const startEpoch = this.authEpoch
+      const socketOpen =
+        !this.isClosed &&
+        this.socket != null &&
+        this.socket.readyState === SocketState.OPEN
+      const channelAllowed = socketOpen
+        ? await server.shouldAllowChannelSubscribe(this, input.channel)
+        : false
 
       const acc: Record<string, boolean> = {}
 
       for (const eventName of input.events) {
         if (
           !channelAllowed ||
+          this.isClosed ||
+          this.authEpoch !== startEpoch ||
           !this.socket ||
           this.socket.readyState !== SocketState.OPEN
         ) {
@@ -193,7 +210,13 @@ export const rpcOn = (
         setOwnBoolean(
           acc,
           eventName,
-          await canSubscribeToEvent(server, this, eventName, input.channel),
+          await canSubscribeToEvent(
+            server,
+            this,
+            eventName,
+            input.channel,
+            startEpoch,
+          ),
         )
       }
 

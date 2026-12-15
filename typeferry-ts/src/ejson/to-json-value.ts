@@ -6,6 +6,7 @@ import {
   defineOwnProperty,
   isArguments,
   isFunction,
+  isNonPlainObject,
   isObjectAndNotNull,
 } from './utils'
 
@@ -196,12 +197,14 @@ function encodeNode(
   }
 
   const record = item as Record<string, unknown>
+  const nonPlain = isNonPlainObject(record)
 
-  if (record._bsontype === 'ObjectId' && isFunction(record.toString)) {
+  if (nonPlain && record._bsontype === 'ObjectId' && isFunction(record.toString)) {
     return record.toString()
   }
 
   if (
+    nonPlain &&
     (record.constructor?.name === 'model' || isObjectAndNotNull(record.$__)) &&
     isObjectAndNotNull(record._doc)
   ) {
@@ -212,7 +215,7 @@ function encodeNode(
     return customConverter.toJSONValue(record)
   }
 
-  if (isFunction(record.clone)) {
+  if (nonPlain && isFunction(record.clone)) {
     return encodeNode(record.clone(), depth + 1, seen, copyOnWrite)
   }
 

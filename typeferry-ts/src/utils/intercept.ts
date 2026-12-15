@@ -1,5 +1,20 @@
 import { isPlainObject } from './lodash'
 
+function copyOwnProperties(
+  target: Record<string, unknown>,
+  source: object,
+): void {
+  const record = source as Record<string, unknown>
+  for (const key of Object.keys(record)) {
+    Object.defineProperty(target, key, {
+      value: record[key],
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    })
+  }
+}
+
 /**
  * Get the params and the result and combine in a single output.
  *
@@ -21,6 +36,11 @@ export function intercept<TThis, TParams extends object, TResult>(
       return result
     }
 
-    return Object.assign({}, params, result ?? {})
+    const merged: Record<string, unknown> = {}
+    copyOwnProperties(merged, params)
+    if (result != null) {
+      copyOwnProperties(merged, result as object)
+    }
+    return merged
   }
 }

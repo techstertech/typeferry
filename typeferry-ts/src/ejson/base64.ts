@@ -86,17 +86,17 @@ export function encodeBase64(bytes: ArrayLike<number>): string {
  * behavior for runtimes without `Uint8Array`.
  */
 export function decodeBase64(value: string): Uint8Array | ReturnType<typeof newBinary> {
-  if (typeof Buffer !== 'undefined' && typeof Uint8Array !== 'undefined') {
-    if (value.length % 4 !== 0) {
-      throw new Error('Invalid base64 string length')
-    }
-    if (value.length === 0) {
-      return new Uint8Array(0)
-    }
-    if (!STRICT_BASE64_PATTERN.test(value)) {
-      throw new Error('Invalid base64 character')
-    }
+  if (value.length % 4 !== 0) {
+    throw new Error('Invalid base64 string length')
+  }
+  if (value.length === 0) {
+    return newBinary(0)
+  }
+  if (!STRICT_BASE64_PATTERN.test(value)) {
+    throw new Error('Invalid base64 character')
+  }
 
+  if (typeof Buffer !== 'undefined' && typeof Uint8Array !== 'undefined') {
     const normalized =
       value.includes('-') || value.includes('_')
         ? value.replaceAll('-', '+').replaceAll('_', '/')
