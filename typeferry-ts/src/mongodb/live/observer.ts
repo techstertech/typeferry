@@ -226,10 +226,16 @@ export class MongoLiveObserver {
       )
 
       if (!current && previous) {
+        if (this.stopped) return
         this.documents.delete(key)
         operation = { type: 'removed', id: clientId }
       } else if (current) {
         const projected = await this.project(current)
+        if (this.stopped) return
+        if (!previous && this.documents.size >= this.options.maxSnapshotDocuments) {
+          if (emit) this.options.onStale()
+          return
+        }
         this.documents.set(key, projected)
         if (!previous) {
           operation = { type: 'added', document: projected }
@@ -239,7 +245,7 @@ export class MongoLiveObserver {
       }
     }
 
-    if (!operation || !emit) return
+    if (this.stopped || !operation || !emit) return
     this.options.onDelta({
       type: 'delta',
       subscriptionId: this.options.subscriptionId,

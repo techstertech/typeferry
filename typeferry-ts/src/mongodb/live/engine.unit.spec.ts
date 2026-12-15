@@ -245,6 +245,63 @@ describe('MongoLiveEngine registration and ownership', () => {
     ).rejects.toThrow('typed ObjectId capability')
     await engine.close()
   })
+
+  it('checks authorize() before serving cached resync snapshots and stops delivering after authEpoch changes', async () => {
+    const server = createServer()
+    servers.push(server)
+    const allowAuthorize = false
+    const authPub: MongoLiveRuntimePublication = {
+      ...publication,
+      protected: true,
+      authorize: async () => {
+        if (!allowAuthorize) throw new Error('MongoDB live authorize denied')
+        return { ownerId: 'u-2' }
+      },
+    }
+    const engine = createEngine(server, authPub)
+    const sent: string[] = []
+    const node = new ClientNode(server, {
+      readyState: 1,
+      bufferedAmount: 0,
+      send: (payload: string) => sent.push(payload),
+      close: () => undefined,
+    })
+    node.authenticated = true
+    const subRecord = {
+      id: 'sub-resync',
+      node,
+      publication: authPub,
+      args: {},
+      scopeKey: JSON.stringify({ ownerId: 'u-1' }),
+      authEpoch: node.authEpoch,
+      authorization: new AbortController(),
+      supportsOrderedWindows: false,
+      supportsTypedObjectIds: false,
+      observer: { stop: async () => undefined },
+      generation: 'gen-1',
+      stale: true,
+      pressureTimer: null,
+    }
+    ;(engine as unknown as { subscriptions: Map<ClientNode, Map<string, unknown>> })
+      .subscriptions.set(node, new Map([['sub-resync', subRecord]]))
+    ;(engine as unknown as { resyncSnapshots: WeakMap<ClientNode, Map<string, unknown>> })
+      .resyncSnapshots.set(node, new Map([['sub-resync:gen-1', { documents: [{ _id: 'secret' }] }]]))
+
+    const method = server.methods.get('mongo:live:resync')!
+    await expect(
+      method.exec({ subscriptionId: 'sub-resync', staleGeneration: 'gen-1' }, node),
+    ).rejects.toThrow('authorize denied')
+
+    // Deliver stops cleanly when authEpoch rotates even before logout event fires.
+    subRecord.stale = false
+    node.setContext({ user: { _id: 'different-user' } })
+    ;(engine as unknown as { deliver: (s: unknown, d: unknown) => void }).deliver(
+      subRecord,
+      { type: 'delta', subscriptionId: 'sub-resync', generation: 'gen-1', sequence: 1, operations: [] },
+    )
+    expect(sent).toEqual([])
+    await engine.close()
+  })
 })
 
 function createServer(): Server {

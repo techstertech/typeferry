@@ -466,6 +466,13 @@ export function createMutationOutbox(
     publish()
   }
 
+  const stopStorageSubscription =
+    storage?.subscribeChanges?.(event => {
+      if (event.type === 'owner-purged' && event.ownerKey === ownerKey) {
+        resetAllInMemory(new Error('Owner sync state purged in another tab.'))
+      }
+    }) ?? null
+
   const outbox: MutationOutbox = {
     getSnapshot: () => snapshot,
 
@@ -544,24 +551,23 @@ export function createMutationOutbox(
         retryTimer: null,
       }
 
-      if (typedDef.offlinePolicy === 'queue-durable') {
-        const durableCount = entries.filter(
-          item =>
-            item.definition?.offlinePolicy === 'queue-durable' &&
-            item.status !== 'failed',
-        ).length
-        if (durableCount >= maxPendingEntries) {
-          rollbackEntryPatches(entry)
-          return {
-            mutationId,
-            idempotencyKey,
-            completion: Promise.reject(
-              new Error(
-                `Mutation outbox limit (${maxPendingEntries}) exceeded.`,
-              ),
+      const activePendingCount = entries.filter(
+        item => item.status !== 'failed',
+      ).length
+      if (activePendingCount >= maxPendingEntries) {
+        rollbackEntryPatches(entry)
+        return {
+          mutationId,
+          idempotencyKey,
+          completion: Promise.reject(
+            new Error(
+              `Mutation outbox limit (${maxPendingEntries}) exceeded.`,
             ),
-          }
+          ),
         }
+      }
+
+      if (typedDef.offlinePolicy === 'queue-durable') {
         const byteSize = utf8ByteLength(
           EJSON.stringify(toPersistedMutation(entry)),
         )
@@ -761,6 +767,7 @@ export function createMutationOutbox(
       if (disposed) return
       disposed = true
       stopOnlineSubscription?.()
+      stopStorageSubscription?.()
       resetAllInMemory(new Error('Mutation outbox disposed.'))
       listeners.clear()
     },

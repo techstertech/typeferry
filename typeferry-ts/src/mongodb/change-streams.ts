@@ -375,6 +375,7 @@ export interface WatchMongoCollectionOptions<TDocument extends object> {
     | WatchChannelSelector<TDocument>
     | readonly WatchChannelSelector<TDocument>[]
     | undefined
+  readonly broadcastUnscopedDeletes?: boolean | undefined
   readonly excludeFields?: readonly string[] | undefined
   readonly pipeline?: readonly Record<string, unknown>[] | undefined
   readonly softDelete?: boolean | undefined
@@ -434,6 +435,7 @@ export function watchMongoCollection<TDocument extends object>({
   event,
   eventOptions,
   getChannel,
+  broadcastUnscopedDeletes = false,
   excludeFields = [],
   pipeline,
   softDelete = true,
@@ -465,8 +467,15 @@ export function watchMongoCollection<TDocument extends object>({
       ...payload,
     }
 
-    if (!fullDocument || !getChannel) {
+    if (!getChannel) {
       server.emit(event, envelope)
+      return
+    }
+
+    if (!fullDocument) {
+      if (broadcastUnscopedDeletes) {
+        server.emit(event, envelope)
+      }
       return
     }
 
@@ -707,7 +716,8 @@ async function resolveChannels<TDocument extends Document>(
   change: ChangeStreamDocument<TDocument>,
   document: TDocument | null,
 ): Promise<string[]> {
-  if (!watch.getChannel || !document) return ['']
+  if (!watch.getChannel) return ['']
+  if (!document) return watch.broadcastUnscopedDeletes ? [''] : []
   const result = await watch.getChannel(document, change)
   if (!result) return []
   if (typeof result === 'string') return [result]

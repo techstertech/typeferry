@@ -387,25 +387,29 @@ export function createIndexedDbSyncStorage(
     },
 
     async purgeOwner(ownerKey: string): Promise<void> {
-      await runWithFallback(
-        async db => {
-          const tx = db.transaction(
-            [RESOURCES_STORE, OUTBOX_STORE],
-            'readwrite',
-          )
-          const resourcesStore = tx.objectStore(RESOURCES_STORE)
-          const index = resourcesStore.index(OWNER_INDEX)
-          const keys = await wrapRequest(
-            index.getAllKeys(IDBKeyRange.only(ownerKey)),
-          )
-          for (const compositeKey of keys) {
-            resourcesStore.delete(compositeKey)
-          }
-          tx.objectStore(OUTBOX_STORE).delete(ownerKey)
-          await awaitTransaction(tx)
-        },
-        memory => memory.purgeOwner(ownerKey),
-      )
+      if (fallback !== null) {
+        await fallback.purgeOwner(ownerKey)
+      } else {
+        let db = dbPromise ? await dbPromise : null
+        if (!db) {
+          dbPromise = openSyncDatabase(factory, dbName)
+          db = await dbPromise
+        }
+        const tx = db.transaction(
+          [RESOURCES_STORE, OUTBOX_STORE],
+          'readwrite',
+        )
+        const resourcesStore = tx.objectStore(RESOURCES_STORE)
+        const index = resourcesStore.index(OWNER_INDEX)
+        const keys = await wrapRequest(
+          index.getAllKeys(IDBKeyRange.only(ownerKey)),
+        )
+        for (const compositeKey of keys) {
+          resourcesStore.delete(compositeKey)
+        }
+        tx.objectStore(OUTBOX_STORE).delete(ownerKey)
+        await awaitTransaction(tx)
+      }
       broadcaster.publish({
         type: 'owner-purged',
         ownerKey,

@@ -533,4 +533,58 @@ describe('SqliteLiveEngine registration, security, and backpressure', () => {
     expect(Object.getPrototypeOf(snapshot.rows[0])).toBe(Object.prototype)
     expect(({} as { polluted?: unknown }).polluted).toBeUndefined()
   })
+
+  it('invalidates cached resync snapshots when authorize() scope changes across resync', async () => {
+    const server = createServerInstance()
+    servers.push(server)
+    let activeTenant = 'u-1'
+
+    const scopedPub = defineSqliteLivePublication(todosPublicationDescriptor, {
+      tables: ['todos'],
+      args: z.object({ ownerId: z.string() }),
+      authorize: () => ({ ownerId: activeTenant }),
+      query: (db, scope) =>
+        db
+          .prepare('SELECT id, owner_id AS ownerId, title FROM todos WHERE owner_id = ?')
+          .all((scope as { ownerId: string }).ownerId) as unknown as readonly TodoRow[],
+    })
+
+    const sqlite = createTypeFerrySqlite({
+      path: ':memory:',
+      schema: 'CREATE TABLE todos (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, title TEXT NOT NULL) STRICT;',
+      server,
+      live: { publications: [scopedPub] },
+    })
+    handles.push(sqlite)
+
+    sqlite.transaction(db => {
+      db.prepare('INSERT INTO todos (id, owner_id, title) VALUES (?, ?, ?)').run('t1', 'u-1', 'User 1 Todo')
+      db.prepare('INSERT INTO todos (id, owner_id, title) VALUES (?, ?, ?)').run('t2', 'u-2', 'User 2 Todo')
+    })
+
+    const subscribeMethod = server.methods.get(SQLITE_LIVE_SUBSCRIBE_METHOD)!
+    const resyncMethod = server.methods.get(SQLITE_LIVE_RESYNC_METHOD)!
+    const node = new ClientNode(server, createTestSocket())
+    node.authenticated = true
+    const subSnap = (await subscribeMethod.exec(
+      { subscriptionId: 'sub-scope', publication: 'todos.mine', args: { ownerId: 'u-1' } },
+      node,
+    )) as { generation: string; rows: readonly TodoRow[] }
+    expect(subSnap.rows.map(r => r.id)).toEqual(['t1'])
+
+    // Populate resyncSnapshots cache with initial u-1 scope.
+    const firstResync = (await resyncMethod.exec(
+      { subscriptionId: 'sub-scope', staleGeneration: subSnap.generation },
+      node,
+    )) as { generation: string; rows: readonly TodoRow[] }
+    expect(firstResync.rows.map(r => r.id)).toEqual(['t1'])
+
+    // Even if client requests the cached key again, changed authorize() scope forces fresh query.
+    activeTenant = 'u-2'
+    const resynced = (await resyncMethod.exec(
+      { subscriptionId: 'sub-scope', staleGeneration: subSnap.generation },
+      node,
+    )) as { rows: readonly TodoRow[] }
+    expect(resynced.rows.map(r => r.id)).toEqual(['t2'])
+  })
 })

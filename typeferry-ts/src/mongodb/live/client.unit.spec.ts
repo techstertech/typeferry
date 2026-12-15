@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import type { Client } from '../../client'
+import { ClientEvents } from '../../utils'
 import EventEmitter2 from '../../utils/event-emitter'
 import { createMongoLiveView } from './client'
 import {
@@ -296,6 +297,30 @@ describe('MongoLiveView', () => {
         ([method]) => method === MONGO_LIVE_RESYNC_METHOD,
       ),
     ).toHaveLength(1)
+    await view.stop()
+  })
+
+  it('clears cached live documents on ClientEvents.LOGOUT', async () => {
+    const client = createClient()
+    client.call.mockResolvedValue({
+      subscriptionId: 'sub-logout',
+      generation: 'gen-logout',
+      sequence: 0,
+      ordered: false,
+      documents: [{ _id: 'secret-1', name: 'Private Board' }],
+    })
+    const view = createMongoLiveView({
+      client: client as unknown as Client,
+      publication: boardsPublication,
+      args: { owner: 'owner-1' },
+    })
+
+    await view.start()
+    expect(view.getSnapshot().documents).toHaveLength(1)
+
+    client.emit(ClientEvents.LOGOUT)
+    expect(view.getSnapshot().status).toBe('connecting')
+    expect(view.getSnapshot().documents).toEqual([])
     await view.stop()
   })
 })

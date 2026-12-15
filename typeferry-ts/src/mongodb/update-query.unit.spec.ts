@@ -42,4 +42,12 @@ describe('createUpdateQuery', () => {
       $unset: {},
     })
   })
+
+  it('rejects $-prefixed operators and prototype-polluting field keys', () => {
+    expect(() => createUpdateQuery({ $where: '1' })).toThrow(TypeError)
+    expect(() => createUpdateQuery(JSON.parse('{"__proto__":{"x":1}}'))).toThrow(
+      TypeError,
+    )
+    expect(() => createUpdateQuery({ constructor: 'bad' })).toThrow(TypeError)
+  })
 })

@@ -17,14 +17,42 @@ describe('mongodb synchronizeDocuments helpers', () => {
     const baseFilter = { board: 'board-1' }
 
     expect(buildSyncFilter(baseFilter, undefined, [])).toEqual({
-      $or: [{ board: 'board-1', updatedAt: { $gt: new Date(0) } }],
+      $and: [
+        { board: 'board-1' },
+        { $or: [{ updatedAt: { $gt: new Date(0) } }] },
+      ],
     })
 
     const since = new Date('2026-12-13T01:00:00.000Z')
     expect(buildSyncFilter(baseFilter, since, [id])).toEqual({
-      $or: [
-        { board: 'board-1', updatedAt: { $gt: since } },
-        { board: 'board-1', _id: { $in: [new ObjectId(id)] } },
+      $and: [
+        { board: 'board-1' },
+        {
+          $or: [
+            { updatedAt: { $gt: since } },
+            { _id: { $in: [new ObjectId(id)] } },
+          ],
+        },
+      ],
+    })
+  })
+
+  it('preserves baseFilter _id and updatedAt predicates instead of overwriting them', () => {
+    const allowedId = new ObjectId().toHexString()
+    const attackerId = new ObjectId().toHexString()
+    const since = new Date('2026-12-13T01:00:00.000Z')
+    const baseFilter = { _id: allowedId, updatedAt: { $ne: null } }
+
+    const filter = buildSyncFilter(baseFilter, since, [attackerId])
+    expect(filter).toEqual({
+      $and: [
+        baseFilter,
+        {
+          $or: [
+            { updatedAt: { $gt: since } },
+            { _id: { $in: [new ObjectId(attackerId)] } },
+          ],
+        },
       ],
     })
   })
@@ -58,9 +86,14 @@ describe('mongodb synchronizeDocuments helpers', () => {
     )
     expect(getExistingIds).toHaveBeenCalledOnce()
     expect(deltaFind).toHaveBeenCalledWith({
-      $or: [
-        { owner: 'u1', updatedAt: { $gt: since } },
-        { owner: 'u1', _id: { $in: ['id-3'] } },
+      $and: [
+        { owner: 'u1' },
+        {
+          $or: [
+            { updatedAt: { $gt: since } },
+            { _id: { $in: ['id-3'] } },
+          ],
+        },
       ],
     })
     expect(incremental).toEqual({

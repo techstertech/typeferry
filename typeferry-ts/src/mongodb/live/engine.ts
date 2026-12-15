@@ -1,6 +1,7 @@
 import type { Collection, Document } from "mongodb";
 import { z } from "zod";
 
+import { EJSON } from "../../ejson";
 import { NO_CHANNEL, Presentation, ServerEvents } from "../../utils";
 import {
   SocketState,
@@ -63,6 +64,8 @@ interface MongoLiveSubscription {
   readonly node: ClientNode;
   readonly publication: MongoLiveRuntimePublication;
   readonly args: unknown;
+  readonly scopeKey?: string;
+  readonly authEpoch?: number;
   readonly authorization: AbortController;
   readonly supportsOrderedWindows: boolean;
   readonly supportsTypedObjectIds: boolean;
@@ -302,7 +305,7 @@ export class MongoLiveEngine {
         { client: node, signal: authorization.signal },
         args,
       );
-      this.assertActive(node, authorization);
+      this.assertActive(node, authorization, node.authEpoch);
       subscription = await this.createSubscription({
         id: request.subscriptionId,
         node,
@@ -319,9 +322,9 @@ export class MongoLiveEngine {
           MONGO_LIVE_TYPED_OBJECT_ID_CAPABILITY,
         ) ?? false,
       });
-      this.assertActive(node, authorization);
+      this.assertActive(node, authorization, node.authEpoch);
       const snapshot = await subscription.observer.start();
-      this.assertActive(node, authorization);
+      this.assertActive(node, authorization, node.authEpoch);
       nodeSubscriptions.set(subscription.id, subscription);
       return snapshot;
     } catch (error) {
@@ -347,16 +350,38 @@ export class MongoLiveEngine {
     }
     const resyncKey = `${request.subscriptionId}:${request.staleGeneration}`;
     const cached = this.resyncSnapshots.get(node)?.get(resyncKey);
-    if (cached) return cached;
 
-    if (previous.generation !== request.staleGeneration && !previous.stale) {
+    if (!cached && previous.generation !== request.staleGeneration && !previous.stale) {
       throw new Error("MongoDB live subscription generation is current.");
     }
 
-    const scope = await previous.publication.authorize(
-      { client: node, signal: previous.authorization.signal },
-      previous.args,
-    );
+    const startAuthEpoch = previous.authEpoch ?? node.authEpoch;
+    let scope: unknown;
+    try {
+      scope = await previous.publication.authorize(
+        { client: node, signal: previous.authorization.signal },
+        previous.args,
+      );
+      this.assertActive(node, previous.authorization, startAuthEpoch);
+      if (previous.publication.protected && !node.authenticated) {
+        throw new Error("MongoDB live publication forbidden.");
+      }
+    } catch (error) {
+      await this.stopSubscription(previous);
+      nodeSubscriptions?.delete(previous.id);
+      if (nodeSubscriptions?.size === 0) this.subscriptions.delete(node);
+      this.resyncSnapshots.delete(node);
+      throw error;
+    }
+
+    const nextScopeKey = EJSON.stringify(scope);
+    if (
+      cached &&
+      (previous.scopeKey === undefined || previous.scopeKey === nextScopeKey)
+    ) {
+      return cached;
+    }
+
     await previous.observer.stop();
     if (previous.pressureTimer) clearTimeout(previous.pressureTimer);
 
@@ -372,7 +397,7 @@ export class MongoLiveEngine {
     });
     try {
       const snapshot = await replacement.observer.start();
-      this.assertActive(node, replacement.authorization);
+      this.assertActive(node, replacement.authorization, startAuthEpoch);
       nodeSubscriptions?.set(previous.id, replacement);
       let snapshots = this.resyncSnapshots.get(node);
       if (!snapshots) {
@@ -447,6 +472,8 @@ export class MongoLiveEngine {
       node: input.node,
       publication: input.publication,
       args: input.args,
+      scopeKey: EJSON.stringify(input.scope),
+      authEpoch: input.node.authEpoch,
       authorization: input.authorization,
       supportsOrderedWindows: input.supportsOrderedWindows,
       supportsTypedObjectIds: input.supportsTypedObjectIds,
@@ -506,7 +533,21 @@ export class MongoLiveEngine {
     subscription: MongoLiveSubscription,
     delta: MongoLiveDelta,
   ): void {
-    if (subscription.stale || this.closed) return;
+    if (subscription.stale || this.closed || subscription.node.isClosed) return;
+    if (
+      (subscription.authEpoch !== undefined &&
+        subscription.node.authEpoch !== subscription.authEpoch) ||
+      (subscription.publication.protected && !subscription.node.authenticated)
+    ) {
+      void this.stopSubscription(subscription);
+      const nodeSubscriptions = this.subscriptions.get(subscription.node);
+      nodeSubscriptions?.delete(subscription.id);
+      if (nodeSubscriptions?.size === 0) {
+        this.subscriptions.delete(subscription.node);
+      }
+      this.resyncSnapshots.delete(subscription.node);
+      return;
+    }
     if (subscription.node.bufferedBytes > this.maxBufferedBytes) {
       this.markStale(subscription);
       return;
@@ -580,9 +621,15 @@ export class MongoLiveEngine {
   private assertActive(
     node: ClientNode,
     authorization: AbortController,
+    expectedAuthEpoch?: number,
   ): void {
     this.assertWebSocket(node);
-    if (this.closed || authorization.signal.aborted) {
+    if (
+      this.closed ||
+      node.isClosed ||
+      authorization.signal.aborted ||
+      (expectedAuthEpoch !== undefined && node.authEpoch !== expectedAuthEpoch)
+    ) {
       throw new Error("MongoDB live subscription was cancelled.");
     }
   }

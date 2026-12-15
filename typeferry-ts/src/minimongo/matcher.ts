@@ -137,6 +137,15 @@ function geoJsonDistance(left: readonly [number, number], right: readonly [numbe
   return 6_371_000 * arc
 }
 
+const MAX_SELECTOR_DEPTH = 128
+const MAX_REGEX_PATTERN_LENGTH = 1024
+
+function assertSelectorDepth(depth: number): void {
+  if (depth > MAX_SELECTOR_DEPTH) {
+    throw new LocalQueryError('Maximum selector nesting depth exceeded')
+  }
+}
+
 /** Compiles and evaluates TypeFerry's Mongo-style selectors. */
 export class Matcher<TDocument extends object = object> {
   private readonly paths = new Set<string>()
@@ -194,12 +203,17 @@ export class Matcher<TDocument extends object = object> {
     return this.compileDocument(selector, true)
   }
 
-  private compileDocument(selector: Record<string, unknown>, isRoot: boolean): DocumentMatcher {
+  private compileDocument(
+    selector: Record<string, unknown>,
+    isRoot: boolean,
+    depth = 0,
+  ): DocumentMatcher {
+    assertSelectorDepth(depth)
     const matchers = Object.entries(selector).flatMap(([path, value]) => {
-      if (path.startsWith('$')) return [this.compileLogical(path, value)]
+      if (path.startsWith('$')) return [this.compileLogical(path, value, depth + 1)]
       if (typeof value === 'function') return []
       this.paths.add(path)
-      const valueMatcher = this.compileValue(value, isRoot)
+      const valueMatcher = this.compileValue(value, isRoot, depth + 1)
 
       return [(document: Record<string, unknown>) => valueMatcher(lookupBranches(document, path))]
     })
@@ -222,7 +236,8 @@ export class Matcher<TDocument extends object = object> {
     }
   }
 
-  private compileLogical(operator: string, operand: unknown): DocumentMatcher {
+  private compileLogical(operator: string, operand: unknown, depth = 0): DocumentMatcher {
+    assertSelectorDepth(depth)
     this.simple = false
     if (operator === '$comment') return () => ({ result: true })
     if (!['$and', '$or', '$nor'].includes(operator)) {
@@ -234,7 +249,7 @@ export class Matcher<TDocument extends object = object> {
     const entries = operand.map(value => {
       if (!isPlainObject(value)) throw new LocalQueryError('$or/$and/$nor entries need to be full objects')
 
-      return this.compileDocument(value, false)
+      return this.compileDocument(value, false, depth + 1)
     })
     if (operator === '$and') {
       return document => {
@@ -264,12 +279,13 @@ export class Matcher<TDocument extends object = object> {
     throw new LocalQueryError(`Unrecognized logical operator: ${operator}`)
   }
 
-  private compileValue(selector: unknown, isRoot: boolean): BranchMatcher {
+  private compileValue(selector: unknown, isRoot: boolean, depth = 0): BranchMatcher {
+    assertSelectorDepth(depth)
     if (selector instanceof RegExp) return this.elementMatcher(value => regexMatches(selector, value))
     if (!isOperatorObject(selector)) return this.elementMatcher(value => this.equal(selector, value))
 
     const matchers = Object.entries(selector).map(([operator, operand]) =>
-      this.compileOperator(operator, operand, selector, isRoot))
+      this.compileOperator(operator, operand, selector, isRoot, depth + 1))
 
     return branches => {
       const results = matchers.map(matcher => matcher(branches))
@@ -290,7 +306,9 @@ export class Matcher<TDocument extends object = object> {
     operand: unknown,
     selector: Record<string, unknown>,
     isRoot: boolean,
+    depth = 0,
   ): BranchMatcher {
+    assertSelectorDepth(depth)
     const comparison = (test: (result: number) => boolean): BranchMatcher => {
       if (Array.isArray(operand)) return () => ({ result: false })
       const normalizedOperand = operand === undefined ? null : operand
@@ -325,7 +343,7 @@ export class Matcher<TDocument extends object = object> {
 
       return operand ? matcher : this.invert(matcher)
     }
-    if (operator === '$not') return this.invert(this.compileValue(operand, false))
+    if (operator === '$not') return this.invert(this.compileValue(operand, false, depth + 1))
     if (operator === '$options') {
       if (!Object.hasOwn(selector, '$regex')) throw new LocalQueryError('$options needs a $regex')
 
@@ -336,6 +354,9 @@ export class Matcher<TDocument extends object = object> {
         throw new LocalQueryError('$regex has to be a string or RegExp')
       }
       const source = operand instanceof RegExp ? operand.source : operand
+      if (source.length > MAX_REGEX_PATTERN_LENGTH) {
+        throw new LocalQueryError('$regex pattern exceeds maximum length')
+      }
       const inheritedFlags = operand instanceof RegExp ? operand.flags : ''
       const flags = selector.$options === undefined ? inheritedFlags : String(selector.$options)
       if (/[^gim]/.test(flags)) {
@@ -371,8 +392,8 @@ export class Matcher<TDocument extends object = object> {
           for (let index = 0; index < branch.value.length; index += 1) {
             const value = branch.value[index]
             const result = isPlainObject(operand) && !isOperatorObject(operand) && isPlainObject(value)
-              ? this.compileDocument(operand, false)(value).result
-              : this.compileValue(operand, false)([{ value }]).result
+              ? this.compileDocument(operand, false, depth + 1)(value).result
+              : this.compileValue(operand, false, depth + 1)([{ value }]).result
             if (result) return { result: true, arrayIndices: [...(branch.arrayIndices ?? []), index] }
           }
         }

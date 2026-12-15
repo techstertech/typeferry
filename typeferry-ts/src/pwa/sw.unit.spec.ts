@@ -441,4 +441,86 @@ describe('pwa service worker runtime & utilities', () => {
       ),
     ).rejects.toThrow('Failed to pre-cache /assets/fail.js: HTTP 404')
   })
+
+  it('never caches private, no-store, Set-Cookie, Authorization, or non-HTML navigation responses', async () => {
+    const memory = createMemoryCaches()
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      if (rawUrl.endsWith('/private.js')) {
+        return new Response('secret', {
+          status: 200,
+          headers: { 'Cache-Control': 'private, max-age=60', 'Content-Type': 'application/javascript' },
+        })
+      }
+      if (rawUrl.endsWith('/cookie.js')) {
+        return new Response('cookie', {
+          status: 200,
+          headers: { 'Set-Cookie': 'sid=abc', 'Content-Type': 'application/javascript' },
+        })
+      }
+      if (rawUrl.endsWith('/nostore.json')) {
+        return new Response('{}', {
+          status: 200,
+          headers: { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response('{"error":"not html"}', {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    })
+    const handlers = createServiceWorkerHandlers(
+      {
+        caches: memory.caches,
+        clients: { claim: vi.fn(async () => {}), matchAll: vi.fn(async () => []), openWindow: vi.fn(async () => null) },
+        location: { origin: 'https://example.test' },
+        registration: { unregister: vi.fn(async () => true) } as unknown as ServiceWorkerRegistration,
+        skipWaiting: vi.fn(async () => {}),
+        fetch: fetchMock as unknown as typeof fetch,
+        addEventListener: vi.fn(),
+      },
+      {
+        revision: 'v-sec',
+        staleWhileRevalidateFallback: true,
+        cacheFirstPaths: ['/private.js', '/cookie.js'],
+      },
+    )
+
+    for (const path of ['/private.js', '/cookie.js', '/nostore.json']) {
+      let respPromise: Promise<Response> | Response | undefined
+      handlers.handleFetch({
+        request: new Request(`https://example.test${path}`),
+        respondWith: (r: Promise<Response> | Response) => { respPromise = r },
+        waitUntil: () => {},
+      } as unknown as FetchEventLike)
+      await respPromise
+      expect(await memory.caches.match(`https://example.test${path}`)).toBeUndefined()
+    }
+
+    // Authenticated requests must bypass SW cache completely.
+    let authResponded = false
+    handlers.handleFetch({
+      request: new Request('https://example.test/assets/app.js', {
+        headers: { Authorization: 'Bearer secret' },
+      }),
+      respondWith: () => { authResponded = true },
+      waitUntil: () => {},
+    } as unknown as FetchEventLike)
+    expect(authResponded).toBe(false)
+
+    // Navigation returning JSON instead of text/html must not overwrite offline shell.
+    let navResp: Promise<Response> | Response | undefined
+    handlers.handleFetch({
+      request: {
+        method: 'GET',
+        mode: 'navigate',
+        url: 'https://example.test/dashboard',
+        headers: new Headers(),
+      } as unknown as Request,
+      respondWith: (r: Promise<Response> | Response) => { navResp = r },
+      waitUntil: () => {},
+    } as unknown as FetchEventLike)
+    await navResp
+    expect(await memory.caches.match('https://example.test/index.html')).toBeUndefined()
+  })
 })

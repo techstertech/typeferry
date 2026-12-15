@@ -38,17 +38,22 @@ export function buildSyncFilter(
   idsToAdd: readonly string[],
 ): SyncFilter {
   const conditions: SyncFilter[] = [
-    { ...baseFilter, updatedAt: { $gt: lastUpdatedAt ?? new Date(0) } },
+    { updatedAt: { $gt: lastUpdatedAt ?? new Date(0) } },
   ]
 
   if (idsToAdd.length > 0) {
     conditions.push({
-      ...baseFilter,
       _id: { $in: idsToAdd.map(tryToObjectId) },
     })
   }
 
-  return { $or: conditions }
+  if (Object.keys(baseFilter).length === 0) {
+    return { $or: conditions }
+  }
+
+  return {
+    $and: [baseFilter, { $or: conditions }],
+  }
 }
 
 /**

@@ -76,7 +76,7 @@ export class MongoLiveView<
     this.options.client.on(MONGO_LIVE_EVENT, this.handleEvent)
     this.options.client.on(ClientEvents.INITIALIZED, this.handleInitialized)
     this.options.client.on(ClientEvents.WEBSOCKET_CLOSED, this.handleClosed)
-    this.options.client.on(ClientEvents.LOGOUT, this.handleClosed)
+    this.options.client.on(ClientEvents.LOGOUT, this.handleLogout)
   }
 
   /** Returns the immutable state consumed by framework adapters. */
@@ -142,7 +142,7 @@ export class MongoLiveView<
     this.options.client.off(MONGO_LIVE_EVENT, this.handleEvent)
     this.options.client.off(ClientEvents.INITIALIZED, this.handleInitialized)
     this.options.client.off(ClientEvents.WEBSOCKET_CLOSED, this.handleClosed)
-    this.options.client.off(ClientEvents.LOGOUT, this.handleClosed)
+    this.options.client.off(ClientEvents.LOGOUT, this.handleLogout)
     this.documents.clear()
     this.orderedDocuments = []
     this.bufferedDeltas.length = 0
@@ -288,6 +288,21 @@ export class MongoLiveView<
       this.resyncPromise = null
       this.generation = null
       this.sequence = 0
+      this.bufferedDeltas.length = 0
+      this.updateSnapshot('connecting')
+    }
+  }
+
+  private readonly handleLogout = (): void => {
+    if (!this.stopped) {
+      this.connectionEpoch += 1
+      this.startPromise = null
+      this.resyncPromise = null
+      this.generation = null
+      this.sequence = 0
+      this.ordered = false
+      this.documents.clear()
+      this.orderedDocuments = []
       this.bufferedDeltas.length = 0
       this.updateSnapshot('connecting')
     }

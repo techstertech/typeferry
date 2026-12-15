@@ -57,6 +57,13 @@ export type WebSocketOptions = {
     | Record<string, string>
     | undefined
     | Promise<Record<string, string> | undefined>
+
+  /**
+   * Controls whether `context.token` is appended to the WebSocket upgrade
+   * query string (`?token=`). Defaults to `false` when `resolveHandshakeQuery`
+   * is configured (e.g. single-use ticket flows), and `true` otherwise.
+   */
+  sendQueryToken?: boolean
 }
 
 export type WebSocketRequestParams = {

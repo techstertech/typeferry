@@ -443,4 +443,29 @@ describe('SqliteLiveView', () => {
     expect(view.getSnapshot().rows).toEqual([buildNote(3)])
     await view.stop()
   })
+
+  it('clears cached live rows immediately on ClientEvents.LOGOUT', async () => {
+    const client = createMockClient()
+    client.call.mockResolvedValue({
+      subscriptionId: 'sub-logout',
+      generation: 'gen-logout',
+      sequence: 0,
+      ordered: false,
+      rows: [buildNote(1)],
+    })
+
+    const view = createSqliteLiveView({
+      client: client as unknown as Client,
+      publication: notesByFolder,
+      args: { folderId: 'inbox' },
+    })
+
+    await view.start()
+    expect(view.getSnapshot().rows).toHaveLength(1)
+
+    client.emit(ClientEvents.LOGOUT)
+    expect(view.getSnapshot().status).toBe('connecting')
+    expect(view.getSnapshot().rows).toEqual([])
+    await view.stop()
+  })
 })

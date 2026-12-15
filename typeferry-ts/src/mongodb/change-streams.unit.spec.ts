@@ -1,4 +1,5 @@
 import type { ChangeStreamDocument, Collection } from 'mongodb'
+import { EventEmitter } from 'node:events'
 import { ObjectId } from 'mongodb'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -436,25 +437,55 @@ describe('resilient change stream and watchMongoCollection', () => {
       },
     })
 
-    // Hard delete emits to server directly with doc: null.
+    // Hard delete fails closed (does not leak globally) when getChannel is set.
     fakeStream.emit('change', {
       _id: { _data: 't-hard-del' },
       operationType: 'delete',
       documentKey: { _id: id },
     })
-    expect(emittedServer).toEqual([
+    expect(emittedServer).toEqual([])
+
+    await cs.close()
+
+    // Explicit opt-in restores legacy unscoped hard-delete broadcast.
+    const optInServer: Array<{ event: string; payload: unknown }> = []
+    const optInStream = Object.assign(new EventEmitter(), {
+      close: async () => undefined,
+    })
+    const optInCs = watchMongoCollection<any>({
+      collection: {
+        modelName: 'BoardNodeOptIn',
+        watch: () => optInStream as any,
+      },
+      server: {
+        addEvent: () => undefined as any,
+        emit: (event, payload) => {
+          optInServer.push({ event, payload })
+          return true
+        },
+        channel: () => ({ emit: () => undefined }) as any,
+      },
+      event: 'board:node.changed',
+      getChannel: doc => doc.board,
+      broadcastUnscopedDeletes: true,
+    })
+    optInStream.emit('change', {
+      _id: { _data: 't-hard-del-opt-in' },
+      operationType: 'delete',
+      documentKey: { _id: id },
+    })
+    expect(optInServer).toEqual([
       {
         event: 'board:node.changed',
         payload: {
-          coll: 'BoardNode',
-          eventId: 't-hard-del',
+          coll: 'BoardNodeOptIn',
+          eventId: 't-hard-del-opt-in',
           _id: id,
           doc: null,
           deleted: true,
         },
       },
     ])
-
-    await cs.close()
+    await optInCs.close()
   })
 })

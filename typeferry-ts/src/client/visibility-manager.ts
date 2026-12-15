@@ -391,6 +391,7 @@ export class VisibilityManager {
 
     const socket = this.client.clientSocket.socket
     if (!socket || socket === previousSocket) return true
+    if (!this.client.clientSocket.shouldSendQueryToken()) return true
 
     return new URL(socket.url).searchParams.get('token') !== (token ?? null)
   }

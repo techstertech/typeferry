@@ -8,6 +8,7 @@ import {
   type Method,
   type Server,
 } from '../../server'
+import { EJSON } from '../../ejson'
 import { NO_CHANNEL, Presentation, ServerEvents } from '../../utils'
 import {
   SQLITE_LIVE_EVENT,
@@ -63,6 +64,8 @@ interface SqliteLiveSubscription {
   readonly node: ClientNode
   readonly publication: SqliteLiveRuntimePublication
   readonly args: unknown
+  readonly scopeKey?: string
+  readonly authEpoch?: number
   readonly authorization: AbortController
   readonly supportsOrderedWindows: boolean
   observer: SqliteLiveObserver
@@ -435,13 +438,14 @@ export class SqliteLiveEngine {
       throw new Error('SQLite live subscription generation is current.')
     }
 
+    const startAuthEpoch = previous.authEpoch ?? node.authEpoch
     let scope: unknown
     try {
       scope = await previous.publication.authorize(
         { client: node, signal: previous.authorization.signal },
         previous.args,
       )
-      this.assertActive(node, previous.authorization)
+      this.assertActive(node, previous.authorization, startAuthEpoch)
     } catch (error) {
       this.stopSubscription(previous)
       nodeSubscriptions?.delete(previous.id)
@@ -452,7 +456,11 @@ export class SqliteLiveEngine {
       throw error
     }
 
-    if (cached) {
+    const nextScopeKey = EJSON.stringify(scope)
+    if (
+      cached &&
+      (previous.scopeKey === undefined || previous.scopeKey === nextScopeKey)
+    ) {
       return cached
     }
 
@@ -474,7 +482,7 @@ export class SqliteLiveEngine {
 
     try {
       const snapshot = replacement.observer.start()
-      this.assertActive(node, replacement.authorization)
+      this.assertActive(node, replacement.authorization, startAuthEpoch)
       nodeSubscriptions?.set(previous.id, replacement)
 
       let snapshots = this.resyncSnapshots.get(node)
@@ -534,6 +542,8 @@ export class SqliteLiveEngine {
       node: input.node,
       publication: input.publication,
       args: input.args,
+      scopeKey: EJSON.stringify(input.scope),
+      authEpoch: input.node.authEpoch,
       authorization: input.authorization,
       supportsOrderedWindows: input.supportsOrderedWindows,
       observer: null as unknown as SqliteLiveObserver,
@@ -562,11 +572,15 @@ export class SqliteLiveEngine {
     subscription: SqliteLiveSubscription,
     delta: SqliteLiveDelta,
   ): void {
-    if (subscription.stale || this.closed) {
+    if (subscription.stale || this.closed || subscription.node.isClosed) {
       return
     }
 
-    if (subscription.publication.protected && !subscription.node.authenticated) {
+    if (
+      (subscription.authEpoch !== undefined &&
+        subscription.node.authEpoch !== subscription.authEpoch) ||
+      (subscription.publication.protected && !subscription.node.authenticated)
+    ) {
       this.stopSubscription(subscription)
       const nodeSubscriptions = this.subscriptions.get(subscription.node)
       nodeSubscriptions?.delete(subscription.id)
@@ -673,9 +687,15 @@ export class SqliteLiveEngine {
   private assertActive(
     node: ClientNode,
     authorization: AbortController,
+    expectedAuthEpoch?: number,
   ): void {
     this.assertWebSocket(node)
-    if (this.closed || authorization.signal.aborted) {
+    if (
+      this.closed ||
+      node.isClosed ||
+      authorization.signal.aborted ||
+      (expectedAuthEpoch !== undefined && node.authEpoch !== expectedAuthEpoch)
+    ) {
       throw new Error('SQLite live subscription was cancelled.')
     }
   }

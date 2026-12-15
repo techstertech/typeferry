@@ -17,6 +17,9 @@ export interface ModifyOptions {
   readonly now?: () => Date
 }
 
+const MAX_ARRAY_INDEX = 10_000
+const MAX_MODIFIER_DEPTH = 128
+
 const INVALID_FIELD_NAME_MESSAGES = {
   dollar: "start with '$'",
   dot: "start or end with '.'",
@@ -35,9 +38,14 @@ function invalidFieldNameReason(key: string): string | undefined {
   return undefined
 }
 
-export function assertValidFieldNames(value: unknown): void {
+export function assertValidFieldNames(value: unknown, depth = 0): void {
+  if (depth > MAX_MODIFIER_DEPTH) {
+    throw new LocalCollectionError('Maximum modifier depth exceeded')
+  }
   if (Array.isArray(value)) {
-    value.forEach(assertValidFieldNames)
+    for (const item of value) {
+      assertValidFieldNames(item, depth + 1)
+    }
 
     return
   }
@@ -46,7 +54,7 @@ export function assertValidFieldNames(value: unknown): void {
   for (const [key, child] of Object.entries(value)) {
     const reason = invalidFieldNameReason(key)
     if (reason) throw new LocalCollectionError(`Key ${key} must not ${reason}`)
-    assertValidFieldNames(child)
+    assertValidFieldNames(child, depth + 1)
   }
 }
 
@@ -65,6 +73,9 @@ function modificationTarget(
   },
 ): Target {
   const parts = path.split('.')
+  if (parts.length > MAX_MODIFIER_DEPTH) {
+    throw new LocalCollectionError('Maximum update path depth exceeded', { field: path })
+  }
   const field = parts.pop()
   if (!field) throw new LocalCollectionError('Invalid empty update path', { field: path })
   if (FORBIDDEN_PATH_KEYS.has(field) || parts.some(part => FORBIDDEN_PATH_KEYS.has(part))) {
@@ -85,6 +96,14 @@ function modificationTarget(
     if (options.forbidArray && Array.isArray(current)) {
       throw new LocalCollectionError('The source field cannot be an array element', { field: path })
     }
+    if (Array.isArray(current)) {
+      if (part === 'length') {
+        throw new LocalCollectionError('Cannot mutate array length directly', { field: path })
+      }
+      if (isNumericKey(part) && Number(part) > MAX_ARRAY_INDEX) {
+        throw new LocalCollectionError('Array index exceeds maximum allowed bound', { field: path })
+      }
+    }
     const existing: unknown = Object.hasOwn(current, part) ? Reflect.get(current, part) : undefined
     if (isPlainObject(existing) || Array.isArray(existing)) {
       current = existing
@@ -99,21 +118,34 @@ function modificationTarget(
     if (options.noCreate) return { parent: undefined, field }
 
     const next = parts[index + 1]
+    if (next !== undefined && isNumericKey(next) && Number(next) > MAX_ARRAY_INDEX) {
+      throw new LocalCollectionError('Array index exceeds maximum allowed bound', { field: path })
+    }
     const child: Record<string, unknown> | unknown[] = next !== undefined && isNumericKey(next) ? [] : {}
     Reflect.set(current, part, child)
     current = child
   }
 
-  if (field === '$') {
+  let resolvedField = field
+  if (resolvedField === '$') {
     const position = positional.shift()
     if (position === undefined) {
       throw new LocalCollectionError('The positional operator did not find the match needed from the query', { field: path })
     }
 
-    return { parent: current, field: String(position) }
+    resolvedField = String(position)
   }
 
-  return { parent: current, field }
+  if (Array.isArray(current)) {
+    if (resolvedField === 'length') {
+      throw new LocalCollectionError('Cannot mutate array length directly', { field: path })
+    }
+    if (isNumericKey(resolvedField) && Number(resolvedField) > MAX_ARRAY_INDEX) {
+      throw new LocalCollectionError('Array index exceeds maximum allowed bound', { field: path })
+    }
+  }
+
+  return { parent: current, field: resolvedField }
 }
 
 function readField(target: Target): unknown {
@@ -157,8 +189,12 @@ function applyPush(
   if (!Array.isArray(each)) throw new LocalCollectionError('$each must be an array', { field: target.field })
   assertValidFieldNames(each)
   const position = argument.$position === undefined ? current.length : argument.$position
-  if (typeof position !== 'number') throw new LocalCollectionError('$position must be a numeric value', { field: target.field })
-  if (position < 0) throw new LocalCollectionError('$position in $push must be zero or positive', { field: target.field })
+  if (typeof position !== 'number' || !Number.isFinite(position)) {
+    throw new LocalCollectionError('$position must be a numeric value', { field: target.field })
+  }
+  if (position < 0 || position > MAX_ARRAY_INDEX) {
+    throw new LocalCollectionError('$position in $push is out of allowed bounds', { field: target.field })
+  }
   current.splice(position, 0, ...each)
 
   if (argument.$sort !== undefined) {
@@ -228,12 +264,19 @@ function applyModifierOperator(
     }
     writeField(target, options.now?.() ?? new Date())
   } else if (actualOperator === '$rename') {
-    if (typeof argument !== 'string') throw new LocalCollectionError('$rename target must be a string', { field: path })
+    if (typeof argument !== 'string' || argument.length === 0) throw new LocalCollectionError('$rename target must be a string', { field: path })
     if (path === argument) throw new LocalCollectionError('$rename source must differ from target', { field: path })
     if (argument.includes('\0')) throw new LocalCollectionError('The \'to\' field for $rename cannot contain an embedded null byte', { field: path })
+    const destSegments = argument.split('.')
+    if (
+      destSegments.length > MAX_MODIFIER_DEPTH ||
+      destSegments.some(segment => segment.length === 0 || invalidFieldNameReason(segment) !== undefined)
+    ) {
+      throw new LocalCollectionError('Invalid $rename target field path', { field: path })
+    }
     if (current !== undefined) {
-      removeField(target)
       const destination = modificationTarget(document, argument, { forbidArray: true })
+      removeField(target)
       writeField(destination, current)
     }
   } else if (actualOperator === '$push') {

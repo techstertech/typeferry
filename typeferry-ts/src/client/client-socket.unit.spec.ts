@@ -294,7 +294,7 @@ describe('ClientSocket', () => {
   })
 
   describe('resolveHandshakeQuery & connectGeneration fencing', () => {
-    it('appends non-reserved async query params and strips reserved keys', async () => {
+    it('appends non-reserved async query params, strips reserved keys, and omits ?token= unless sendQueryToken is true', async () => {
       socket.setHandshakeQueryResolver(async () => ({
         ticket: 'ticket_abc123',
         token: 'attacker-token',
@@ -308,9 +308,30 @@ describe('ClientSocket', () => {
 
       const openedUrl = new URL(MockWebSocket.urls[0]!)
       expect(openedUrl.searchParams.get('ticket')).toBe('ticket_abc123')
-      expect(openedUrl.searchParams.get('token')).toBe('test-token')
+      expect(openedUrl.searchParams.get('token')).toBeNull()
       expect(openedUrl.searchParams.get('uuid')).toBe('test-uuid')
       expect(openedUrl.searchParams.has('meta')).toBe(false)
+
+      // Opt-in sendQueryToken: true retains ?token= alongside resolveHandshakeQuery.
+      const optInSocket = new ClientSocket(
+        {
+          uuid: 'test-uuid',
+          context: { token: 'test-token' },
+          options: { host: 'localhost', port: 3000, meta: {} },
+          logger: { connection: vi.fn(), error: vi.fn() },
+          emit: vi.fn(),
+        } as any,
+        {
+          sendQueryToken: true,
+          resolveHandshakeQuery: async () => ({ ticket: 'ticket_xyz' }),
+        },
+      )
+      optInSocket.connect()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(MockWebSocket.created).toBe(2)
+      const optInUrl = new URL(MockWebSocket.urls[1]!)
+      expect(optInUrl.searchParams.get('ticket')).toBe('ticket_xyz')
+      expect(optInUrl.searchParams.get('token')).toBe('test-token')
     })
 
     it('drops superseded async handshake attempts when close() or connect() advances generation', async () => {

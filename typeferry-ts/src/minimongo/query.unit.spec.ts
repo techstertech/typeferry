@@ -110,4 +110,16 @@ describe('Sorter and projection', () => {
     expect(ownProtoNamedField(docWithOwn)).toEqual({ toString: 'custom' })
     expect(ownProtoNamedField({ name: 'a' } as Record<string, unknown>)).toEqual({})
   })
+
+  it('bounds selector nesting depth and $regex pattern length', () => {
+    expect(() =>
+      new Matcher({ name: { $regex: 'a'.repeat(1025) } }),
+    ).toThrow(LocalQueryError)
+
+    let deepSelector: Record<string, unknown> = { name: 'a' }
+    for (let i = 0; i < 135; i += 1) {
+      deepSelector = { $and: [deepSelector] }
+    }
+    expect(() => new Matcher(deepSelector)).toThrow(LocalQueryError)
+  })
 })

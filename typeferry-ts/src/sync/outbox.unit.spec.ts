@@ -342,4 +342,40 @@ describe('createMutationOutbox', () => {
     outbox.dispose()
     resource.dispose()
   })
+
+  it('clears in-memory entries on cross-tab owner-purged events and bounds retry-in-memory queues', async () => {
+    const channel = 'outbox-cross-tab-test'
+    const storageA = createMemorySyncStorage({
+      broadcastChannelName: channel,
+      senderId: 'tab-a',
+    })
+    const storageB = createMemorySyncStorage({
+      broadcastChannelName: channel,
+      senderId: 'tab-b',
+    })
+
+    const outboxA = createMutationOutbox({
+      storage: storageA,
+      ownerKey: 'user-shared',
+      isOnline: () => false,
+      maxPendingEntries: 1,
+    })
+
+    const memDef: MutationDefinition<string, string> = {
+      kind: 'mem.op',
+      offlinePolicy: 'retry-in-memory',
+      execute: async x => x,
+    }
+    const pendingHandle = outboxA.enqueue(memDef, 'first')
+    const overflowHandle = outboxA.enqueue(memDef, 'second')
+    await expect(overflowHandle.completion).rejects.toThrow(/outbox limit/i)
+
+    await storageB.purgeOwner('user-shared')
+    await expect(pendingHandle.completion).rejects.toThrow(/purged/i)
+    expect(outboxA.getSnapshot().pendingCount).toBe(0)
+
+    outboxA.dispose()
+    storageA.dispose?.()
+    storageB.dispose?.()
+  })
 })

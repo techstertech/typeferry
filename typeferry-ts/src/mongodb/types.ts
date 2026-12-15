@@ -78,6 +78,11 @@ export interface MongoWatchDefinition<TDocument extends Document = Document> {
   readonly eventOptions?: EventOptions
   /** Optional resolver for channel-scoped event emission. */
   readonly getChannel?: MongoWatchChannelResolver<TDocument>
+  /**
+   * Explicitly allow hard `delete` events without `getChannel` routing context to
+   * broadcast globally (`NO_CHANNEL`). Disabled by default when `getChannel` is set.
+   */
+  readonly broadcastUnscopedDeletes?: boolean
   /** Fields that should not trigger event emission when they are the only updates. */
   readonly excludeFields?: readonly string[]
   /** Native change-stream pipeline passed to `collection.watch`. */

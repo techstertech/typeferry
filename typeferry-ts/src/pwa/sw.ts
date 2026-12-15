@@ -148,6 +148,25 @@ const DEFAULT_RECOVERY_HTML = `<!doctype html>
   </body>
 </html>`
 
+const NON_CACHEABLE_DIRECTIVES = /\b(?:no-store|private)\b/i
+
+function isCacheableResponse(response: Response, request?: Request): boolean {
+  if (!response.ok || response.status !== 200) {
+    return false
+  }
+  if (request?.headers?.has?.('authorization')) {
+    return false
+  }
+  if (response.headers?.has?.('set-cookie')) {
+    return false
+  }
+  const cacheControl = response.headers?.get?.('cache-control')
+  if (cacheControl && NON_CACHEABLE_DIRECTIVES.test(cacheControl)) {
+    return false
+  }
+  return true
+}
+
 /**
  * Warm shell URLs into a cache with bounded concurrency, skipping already-cached hashed assets and unexpected HTML responses.
  */
@@ -187,7 +206,7 @@ export async function warmShellCache(
     }
 
     const response = await fetchFn(url, { cache: fetchCacheMode })
-    if (!response.ok) {
+    if (!isCacheableResponse(response)) {
       if (failOnError) {
         throw new Error(`Failed to pre-cache ${url}: HTTP ${response.status}`)
       }
@@ -393,7 +412,11 @@ export function createServiceWorkerHandlers(
     request: Request,
   ): Promise<Response> {
     const response = await scope.fetch(request)
-    if (response.ok) {
+    const contentType = (response.headers?.get?.('content-type') ?? '').toLowerCase()
+    if (
+      isCacheableResponse(response, request) &&
+      contentType.includes('text/html')
+    ) {
       await putShellResponse(response)
     }
     return response
@@ -440,10 +463,9 @@ export function createServiceWorkerHandlers(
 
     const refresh = (async () => {
       const response = await scope.fetch(request)
-      const contentType = response.headers.get('content-type') ?? ''
+      const contentType = (response.headers?.get?.('content-type') ?? '').toLowerCase()
       if (
-        response.ok &&
-        response.status === 200 &&
+        isCacheableResponse(response, request) &&
         !contentType.includes('text/html')
       ) {
         await runtimeCache
@@ -470,7 +492,11 @@ export function createServiceWorkerHandlers(
     }
 
     const response = await scope.fetch(request)
-    if (response.ok && response.status === 200) {
+    const contentType = (response.headers?.get?.('content-type') ?? '').toLowerCase()
+    if (
+      isCacheableResponse(response, request) &&
+      !contentType.includes('text/html')
+    ) {
       await runtimeCache
         .put(new URL(request.url), response.clone())
         .catch(() => {})
@@ -491,6 +517,10 @@ export function createServiceWorkerHandlers(
     }
 
     if (url.pathname === serviceWorkerPath) {
+      return
+    }
+
+    if (request.headers?.has?.('authorization')) {
       return
     }
 

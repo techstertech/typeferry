@@ -94,6 +94,14 @@ export class ClientSocket extends EventEmitter2 {
   }
 
   /**
+   * Returns `true` when `context.token` should be serialized into the WebSocket
+   * handshake query string (`?token=`).
+   */
+  shouldSendQueryToken(): boolean {
+    return this.options.sendQueryToken ?? !this.handshakeQueryResolver
+  }
+
+  /**
    * Opens a socket immediately and supersedes any scheduled backoff attempt.
    */
   connect(): void {
@@ -165,7 +173,7 @@ export class ClientSocket extends EventEmitter2 {
       }
     }
 
-    if (token) params.set('token', String(token))
+    if (token && this.shouldSendQueryToken()) params.set('token', String(token))
     params.set('uuid', this.client.uuid)
 
     const meta = this.client.options.meta

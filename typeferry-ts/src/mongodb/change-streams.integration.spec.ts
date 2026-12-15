@@ -122,13 +122,10 @@ describe('mongodb change-stream integration', () => {
       await waitFor(() => events.length === 2)
       expect(events[1]?.payload.doc).toMatchObject({ name: 'Updated' })
 
+      // Hard delete fails closed without pre-image or broadcastUnscopedDeletes opt-in.
       await Boards.deleteOne({ _id: board._id })
-      await waitFor(() => events.length === 3)
-      expect(events[2]?.payload).toMatchObject({
-        _id: board._id,
-        doc: null,
-        deleted: true,
-      })
+      await new Promise(resolve => setTimeout(resolve, 250))
+      expect(events).toHaveLength(2)
     } finally {
       await mongo.close()
     }
@@ -237,18 +234,42 @@ describe('mongodb change-stream integration', () => {
         },
       })
 
+      // Hard delete fails closed without broadcastUnscopedDeletes: true.
       await collection.deleteOne({ _id: insertedId })
+      await new Promise(resolve => setTimeout(resolve, 250))
+      expect(emitted).toHaveLength(2)
+    } finally {
+      await watcher.close()
+    }
+
+    // Opting into broadcastUnscopedDeletes delivers unscoped hard deletes to server.
+    const optInWatcher = watchMongoCollection<{
+      _id?: ObjectId
+      board: string
+      title: string
+    }>({
+      collection: collection as never,
+      server: fakeServer as never,
+      event: 'items.changed.optin',
+      getChannel: doc => `board:${doc.board}`,
+      broadcastUnscopedDeletes: true,
+    })
+    try {
+      await new Promise(resolve => setTimeout(resolve, 150))
+      const optInDoc = await collection.insertOne({ board: 'b-2', title: 'Tmp' })
       await waitFor(() => emitted.length === 3)
-      expect(emitted[2]).toMatchObject({
+      await collection.deleteOne({ _id: optInDoc.insertedId })
+      await waitFor(() => emitted.length === 4)
+      expect(emitted[3]).toMatchObject({
         target: 'server',
         payload: {
-          _id: insertedId,
+          _id: optInDoc.insertedId,
           doc: null,
           deleted: true,
         },
       })
     } finally {
-      await watcher.close()
+      await optInWatcher.close()
     }
   })
 

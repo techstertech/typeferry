@@ -156,4 +156,60 @@ describe('sync storage adapters', () => {
     ).toEqual({ mode: 'fallback' })
     failingIdb.dispose?.()
   })
+
+  it('propagates IndexedDB deletion errors in purgeOwner instead of falling back silently', async () => {
+    const fakeTx = {
+      objectStore: () => ({
+        index: () => ({
+          getAllKeys: () => {
+            throw new Error('IDB transaction aborted')
+          },
+        }),
+        delete: () => undefined,
+      }),
+    }
+    const fakeDb = {
+      addEventListener: () => undefined,
+      transaction: () => fakeTx,
+      close: () => undefined,
+    }
+    const fakeFactory = {
+      open: () => {
+        const listeners = new Map<string, Set<(e: unknown) => void>>()
+        const req: Record<string, unknown> = {
+          result: fakeDb,
+          addEventListener: (type: string, fn: (e: unknown) => void) => {
+            let set = listeners.get(type)
+            if (!set) {
+              set = new Set()
+              listeners.set(type, set)
+            }
+            set.add(fn)
+          },
+          removeEventListener: (type: string, fn: (e: unknown) => void) => {
+            listeners.get(type)?.delete(fn)
+          },
+        }
+        queueMicrotask(() => {
+          for (const fn of listeners.get('success') ?? []) fn({})
+          ;(req.onsuccess as ((e: unknown) => void) | undefined)?.({})
+        })
+        return req
+      },
+    } as unknown as IDBFactory
+
+    vi.stubGlobal('IDBKeyRange', { only: (k: unknown) => k })
+    try {
+      const idbStorage = createIndexedDbSyncStorage({
+        indexedDB: fakeFactory,
+        broadcastChannelName: null,
+      })
+      await expect(idbStorage.purgeOwner('user-x')).rejects.toThrow(
+        'IDB transaction aborted',
+      )
+      idbStorage.dispose?.()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })

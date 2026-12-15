@@ -123,4 +123,28 @@ describe('modifyDocument', () => {
       modifyDocument(document(), { $addToSet: { tags: JSON.parse('{"__proto__":{"polluted":true}}') as unknown } }),
     ).toThrow(LocalCollectionError)
   })
+
+  it('bounds array index/length expansion, nesting depth, and validates $rename destinations atomically', () => {
+    expect(() =>
+      modifyDocument({ items: ['a'] }, { $set: { 'items.10001': 'huge' } }),
+    ).toThrow(/Array index exceeds/)
+    expect(() =>
+      modifyDocument({ items: ['a'] }, { $set: { 'items.length': 9999 } }),
+    ).toThrow(/length/)
+    expect(() =>
+      modifyDocument({ items: ['a'] }, { $push: { items: { $each: ['x'], $position: 10001 } } }),
+    ).toThrow(/out of allowed bounds/)
+
+    const renameGuard = { secret: 'keep' }
+    expect(() =>
+      modifyDocument(renameGuard, { $rename: { secret: '__proto__.x' } }),
+    ).toThrow(LocalCollectionError)
+    expect(renameGuard.secret).toBe('keep')
+
+    let deepObj: Record<string, unknown> = { ok: 1 }
+    for (let i = 0; i < 135; i += 1) deepObj = { next: deepObj }
+    expect(() =>
+      modifyDocument({ _id: '1' }, { $set: { payload: deepObj } }),
+    ).toThrow(/Maximum modifier depth/)
+  })
 })
