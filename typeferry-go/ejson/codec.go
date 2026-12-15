@@ -16,9 +16,11 @@ import (
 )
 
 const (
-	validRegexFlags = "gimuy"
-	maxEJSONDepth   = 128
-	hexDigits       = "0123456789abcdef"
+	validRegexFlags        = "gimuy"
+	maxEJSONDepth          = 128
+	maxRegexpPatternLength = 1024
+	maxDetachedInputLen    = 4096
+	hexDigits              = "0123456789abcdef"
 )
 
 type TypeFactory func(Value) (Value, error)
@@ -48,10 +50,11 @@ func (codec *Codec) RegisterType(name string, factory TypeFactory) error {
 	return nil
 }
 
-// Parse decodes one complete EJSON document in a single pass, preserving object key order.
+// Parse decodes one complete EJSON document in a single linear pass,
+// preserving object key order without re-parsing subtrees.
 func (codec *Codec) Parse(source string) (Value, error) {
 	parser := jsonParser{codec: codec, src: source}
-	value, err := parser.parseValue(0, false)
+	value, hasTag, err := parser.parseValue(0)
 	if err != nil {
 		return Value{}, err
 	}
@@ -59,7 +62,10 @@ func (codec *Codec) Parse(source string) (Value, error) {
 	if parser.pos != len(parser.src) {
 		return Value{}, errors.New("EJSON contains trailing data")
 	}
-	return value, nil
+	if !hasTag {
+		return value, nil
+	}
+	return codec.decodeValue(value, 0)
 }
 
 type jsonParser struct {
@@ -79,123 +85,135 @@ func (p *jsonParser) skipWhitespace() {
 	}
 }
 
-func (p *jsonParser) parseValue(depth int, skipTag bool) (Value, error) {
+func (p *jsonParser) detachSlice(start, end int) string {
+	text := p.src[start:end]
+	if len(p.src) > maxDetachedInputLen && len(text) < len(p.src)/2 {
+		return strings.Clone(text)
+	}
+	return text
+}
+
+func (p *jsonParser) parseValue(depth int) (Value, bool, error) {
 	p.skipWhitespace()
 	if p.pos >= len(p.src) {
-		return Value{}, errors.New("unexpected end of EJSON input")
+		return Value{}, false, errors.New("unexpected end of EJSON input")
 	}
 	switch p.src[p.pos] {
 	case 'n':
 		if p.pos+4 <= len(p.src) && p.src[p.pos:p.pos+4] == "null" {
 			p.pos += 4
-			return Null(), nil
+			return Null(), false, nil
 		}
-		return Value{}, errors.New("invalid literal in EJSON")
+		return Value{}, false, errors.New("invalid literal in EJSON")
 	case 't':
 		if p.pos+4 <= len(p.src) && p.src[p.pos:p.pos+4] == "true" {
 			p.pos += 4
-			return Bool(true), nil
+			return Bool(true), false, nil
 		}
-		return Value{}, errors.New("invalid literal in EJSON")
+		return Value{}, false, errors.New("invalid literal in EJSON")
 	case 'f':
 		if p.pos+5 <= len(p.src) && p.src[p.pos:p.pos+5] == "false" {
 			p.pos += 5
-			return Bool(false), nil
+			return Bool(false), false, nil
 		}
-		return Value{}, errors.New("invalid literal in EJSON")
+		return Value{}, false, errors.New("invalid literal in EJSON")
 	case '"':
 		text, err := p.parseString()
 		if err != nil {
-			return Value{}, err
+			return Value{}, false, err
 		}
-		return String(text), nil
+		return String(text), false, nil
 	case '[':
 		return p.parseArray(depth)
 	case '{':
-		return p.parseObject(depth, skipTag)
+		return p.parseObject(depth)
 	case '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
-		return p.parseNumber()
+		val, err := p.parseNumber()
+		return val, false, err
 	default:
-		return Value{}, fmt.Errorf("unexpected character %q in EJSON", p.src[p.pos])
+		return Value{}, false, fmt.Errorf("unexpected character %q in EJSON", p.src[p.pos])
 	}
 }
 
-func (p *jsonParser) parseArray(depth int) (Value, error) {
+func (p *jsonParser) parseArray(depth int) (Value, bool, error) {
 	if depth >= maxEJSONDepth {
-		return Value{}, errors.New("EJSON nesting depth exceeds maximum")
+		return Value{}, false, errors.New("EJSON nesting depth exceeds maximum")
 	}
 	p.pos++ // skip '['
 	p.skipWhitespace()
 	if p.pos < len(p.src) && p.src[p.pos] == ']' {
 		p.pos++
-		return Value{kind: KindArray}, nil
+		return Value{kind: KindArray}, false, nil
 	}
 
 	items := make([]Value, 0, 4)
+	hasTag := false
 	for {
-		item, err := p.parseValue(depth+1, false)
+		item, itemTag, err := p.parseValue(depth + 1)
 		if err != nil {
-			return Value{}, err
+			return Value{}, false, err
+		}
+		if itemTag {
+			hasTag = true
 		}
 		items = append(items, item)
 
 		p.skipWhitespace()
 		if p.pos >= len(p.src) {
-			return Value{}, errors.New("unterminated array in EJSON")
+			return Value{}, false, errors.New("unterminated array in EJSON")
 		}
 		switch p.src[p.pos] {
 		case ',':
 			p.pos++
 		case ']':
 			p.pos++
-			return Value{kind: KindArray, items: items}, nil
+			return Value{kind: KindArray, items: items}, hasTag, nil
 		default:
-			return Value{}, fmt.Errorf("expected ',' or ']' in EJSON array, got %q", p.src[p.pos])
+			return Value{}, false, fmt.Errorf("expected ',' or ']' in EJSON array, got %q", p.src[p.pos])
 		}
 	}
 }
 
-func (p *jsonParser) parseObject(depth int, skipTag bool) (Value, error) {
+func (p *jsonParser) parseObject(depth int) (Value, bool, error) {
 	if depth >= maxEJSONDepth {
-		return Value{}, errors.New("EJSON nesting depth exceeds maximum")
+		return Value{}, false, errors.New("EJSON nesting depth exceeds maximum")
 	}
 	p.pos++ // skip '{'
 	p.skipWhitespace()
 	if p.pos < len(p.src) && p.src[p.pos] == '}' {
 		p.pos++
-		return Value{kind: KindObject}, nil
+		return Value{kind: KindObject}, false, nil
 	}
 
 	fields := make([]Field, 0, 4)
 	var positions map[string]int
-	firstValStart := -1
-	firstWasEscape := false
+	hasTag := false
 
 	for {
 		p.skipWhitespace()
 		if p.pos >= len(p.src) || p.src[p.pos] != '"' {
-			return Value{}, errors.New("EJSON object key must be a string")
+			return Value{}, false, errors.New("EJSON object key must be a string")
 		}
 		key, err := p.parseString()
 		if err != nil {
-			return Value{}, err
+			return Value{}, false, err
+		}
+		if len(key) > 0 && key[0] == '$' {
+			hasTag = true
 		}
 
 		p.skipWhitespace()
 		if p.pos >= len(p.src) || p.src[p.pos] != ':' {
-			return Value{}, errors.New("expected ':' after EJSON object key")
+			return Value{}, false, errors.New("expected ':' after EJSON object key")
 		}
 		p.pos++ // skip ':'
 
-		isFirstEscape := !skipTag && len(fields) == 0 && key == "$escape"
-		valStart := p.pos
-		val, err := p.parseValue(depth+1, isFirstEscape)
+		val, valTag, err := p.parseValue(depth + 1)
 		if err != nil {
-			return Value{}, err
+			return Value{}, false, err
 		}
-		if isFirstEscape {
-			firstWasEscape = true
-			firstValStart = valStart
+		if valTag {
+			hasTag = true
 		}
 
 		// JSON.parse keeps the first insertion position on duplicate keys.
@@ -230,40 +248,16 @@ func (p *jsonParser) parseObject(depth int, skipTag bool) (Value, error) {
 
 		p.skipWhitespace()
 		if p.pos >= len(p.src) {
-			return Value{}, errors.New("unterminated object in EJSON")
+			return Value{}, false, errors.New("unterminated object in EJSON")
 		}
 		switch p.src[p.pos] {
 		case ',':
-			if firstWasEscape && len(fields) == 1 {
-				// Not a single-key $escape wrapper: re-parse the first value with tag decoding enabled.
-				savedPos := p.pos
-				p.pos = firstValStart
-				decodedFirst, err := p.parseValue(depth+1, false)
-				if err != nil {
-					return Value{}, err
-				}
-				fields[0].Value = decodedFirst
-				firstWasEscape = false
-				p.pos = savedPos
-			}
 			p.pos++
 		case '}':
 			p.pos++
-			if firstWasEscape && len(fields) == 1 {
-				if depth+1 >= maxEJSONDepth {
-					return Value{}, errors.New("EJSON nesting depth exceeds maximum")
-				}
-				if fields[0].Value.kind != KindObject {
-					return Value{}, errors.New("$escape value must be an object")
-				}
-				return fields[0].Value, nil
-			}
-			if skipTag {
-				return Value{kind: KindObject, fields: fields}, nil
-			}
-			return p.codec.decodeObject(fields)
+			return Value{kind: KindObject, fields: fields}, hasTag, nil
 		default:
-			return Value{}, fmt.Errorf("expected ',' or '}' in EJSON object, got %q", p.src[p.pos])
+			return Value{}, false, fmt.Errorf("expected ',' or '}' in EJSON object, got %q", p.src[p.pos])
 		}
 	}
 }
@@ -274,7 +268,7 @@ func (p *jsonParser) parseString() (string, error) {
 	for p.pos < len(p.src) {
 		b := p.src[p.pos]
 		if b == '"' {
-			text := p.src[start:p.pos]
+			text := p.detachSlice(start, p.pos)
 			p.pos++
 			return text, nil
 		}
@@ -291,7 +285,14 @@ func (p *jsonParser) parseString() (string, error) {
 
 func (p *jsonParser) parseStringSlow(start int) (string, error) {
 	var builder strings.Builder
-	builder.Grow(len(p.src[start:]) / 2)
+	// Grow only for the already-scanned prefix, never the entire remaining document.
+	initial := (p.pos - start) + 16
+	if initial < 32 {
+		initial = 32
+	} else if initial > 256 {
+		initial = 256
+	}
+	builder.Grow(initial)
 	builder.WriteString(p.src[start:p.pos])
 
 	for p.pos < len(p.src) {
@@ -453,7 +454,7 @@ func (p *jsonParser) parseNumber() (Value, error) {
 		}
 	}
 
-	raw := p.src[start:p.pos]
+	raw := p.detachSlice(start, p.pos)
 	if !isFloat {
 		if integer, err := strconv.ParseInt(raw, 10, 64); err == nil {
 			value := Int(integer)
@@ -576,6 +577,9 @@ func (codec *Codec) decodeObject(fields []Field) (Value, error) {
 			if !sourceOK || !flagsOK {
 				return Value{}, errors.New("$regexp and $flags must be strings")
 			}
+			if utf16Len(source) > maxRegexpPatternLength {
+				return Value{}, errors.New("$regexp pattern exceeds maximum length")
+			}
 			return Regex(source, sanitizeFlags(flags)), nil
 		}
 		if hasKeys2(fields, "$type", "$value") {
@@ -627,17 +631,42 @@ func tagShape(fields []Field) bool {
 	}
 }
 
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		if r > 0xffff {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	return n
+}
+
 func sanitizeFlags(source string) string {
-	runes := []rune(source)
-	if len(runes) > 50 {
-		runes = runes[:50]
+	var runes [50]rune
+	count := 0
+	for _, r := range source {
+		if count >= len(runes) {
+			break
+		}
+		runes[count] = r
+		count++
 	}
 	var result strings.Builder
-	for index, flag := range runes {
+	for index := 0; index < count; index++ {
+		flag := runes[index]
 		if !strings.ContainsRune(validRegexFlags, flag) {
 			continue
 		}
-		if slices.Contains(runes[index+1:], flag) {
+		duplicate := false
+		for next := index + 1; next < count; next++ {
+			if runes[next] == flag {
+				duplicate = true
+				break
+			}
+		}
+		if duplicate {
 			continue
 		}
 		result.WriteRune(flag)

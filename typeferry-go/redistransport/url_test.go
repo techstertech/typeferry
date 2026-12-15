@@ -2,6 +2,7 @@ package redistransport
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/leonardoventurini/typeferry/typeferry-go/runtime"
@@ -58,5 +59,15 @@ func TestConnectURLRejectsNilServerAndInvalidURLBeforeDial(t *testing.T) {
 
 	if _, err := ConnectURL(ctx, server, "http://127.0.0.1:6379"); err == nil {
 		t.Fatal("expected error when URL scheme is invalid")
+	}
+}
+
+func TestParseURLRedactsCredentialsFromErrors(t *testing.T) {
+	_, err := ParseURL("http://alice:super-secret-pass@127.0.0.1:6379/0")
+	if err == nil {
+		t.Fatal("expected error for unsupported scheme")
+	}
+	if strings.Contains(err.Error(), "super-secret-pass") || strings.Contains(err.Error(), "alice") {
+		t.Fatalf("error leaked URL credentials: %v", err)
 	}
 }

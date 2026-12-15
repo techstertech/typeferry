@@ -75,6 +75,75 @@ func TestGoogleCodeExchangeVerifiesIDToken(t *testing.T) {
 	}
 }
 
+func TestGoogleProviderHardeningRedirectsNbfUseAndCache(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var jwksFetches int
+	var token string
+	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		switch request.URL.Path {
+		case "/redirect":
+			http.Redirect(response, request, "/token", http.StatusTemporaryRedirect)
+		case "/token":
+			_ = json.NewEncoder(response).Encode(map[string]string{"id_token": token})
+		case "/keys":
+			jwksFetches++
+			response.Header().Set("Cache-Control", "public, max-age=300")
+			_ = json.NewEncoder(response).Encode(map[string]any{"keys": []map[string]string{
+				{"kid": "enc-key", "kty": "RSA", "use": "enc", "alg": "RS256", "n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()), "e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes())},
+				{"kid": "test-key", "kty": "RSA", "use": "sig", "alg": "RS256", "n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()), "e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes())},
+			}})
+		}
+	}))
+	defer server.Close()
+
+	// Default client rejects HTTP redirects.
+	defaultClientProvider := NewGoogleProvider(GoogleConfig{
+		ClientID:      "client-id",
+		ClientSecret:  "secret",
+		TokenEndpoint: server.URL + "/redirect",
+		JWKSEndpoint:  server.URL + "/keys",
+	}, nil)
+	if _, err := defaultClientProvider.ExchangeCode(context.Background(), "code"); err == nil {
+		t.Fatal("expected redirect to be rejected")
+	}
+
+	// JWKS caching reuses keys across multiple logins within max-age.
+	cachedProvider := NewGoogleProvider(GoogleConfig{
+		ClientID:      "client-id",
+		ClientSecret:  "secret",
+		TokenEndpoint: server.URL + "/token",
+		JWKSEndpoint:  server.URL + "/keys",
+	}, server.Client())
+	claims := map[string]any{
+		"iss":            "https://accounts.google.com",
+		"aud":            "client-id",
+		"sub":            "u1",
+		"email_verified": true,
+		"exp":            time.Now().Add(time.Hour).Unix(),
+		"iat":            time.Now().Unix(),
+		"nbf":            time.Now().Unix(),
+	}
+	token = signedGoogleToken(t, key, claims)
+	for range 3 {
+		if _, err := cachedProvider.ExchangeCode(context.Background(), "code"); err != nil {
+			t.Fatalf("ExchangeCode failed: %v", err)
+		}
+	}
+	if jwksFetches != 1 {
+		t.Fatalf("jwksFetches = %d, want 1 (cached)", jwksFetches)
+	}
+
+	// Future nbf outside skew fails.
+	claims["nbf"] = time.Now().Add(5 * time.Minute).Unix()
+	token = signedGoogleToken(t, key, claims)
+	if _, err := cachedProvider.ExchangeCode(context.Background(), "code"); err == nil {
+		t.Fatal("future nbf token accepted")
+	}
+}
+
 func signedGoogleToken(t *testing.T, key *rsa.PrivateKey, claims map[string]any) string {
 	t.Helper()
 	header, _ := json.Marshal(map[string]string{"alg": "RS256", "kid": "test-key"})

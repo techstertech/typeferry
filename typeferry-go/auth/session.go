@@ -34,11 +34,26 @@ type TokenPair struct {
 	ExpiresAt    time.Time
 }
 
+const (
+	maxInMemorySessions = 10000
+	sessionSweepMinGap  = 30 * time.Second
+)
+
+type sessionOrderEntry struct {
+	token string
+	prev  *sessionOrderEntry
+	next  *sessionOrderEntry
+}
+
 type InMemorySessionManager struct {
-	mu       sync.Mutex
-	config   Config
-	now      func() time.Time
-	sessions map[string]*Session
+	mu        sync.Mutex
+	config    Config
+	now       func() time.Time
+	sessions  map[string]*Session
+	order     map[string]*sessionOrderEntry
+	head      *sessionOrderEntry
+	tail      *sessionOrderEntry
+	lastSweep time.Time
 }
 
 func NewInMemorySessionManager(config Config, now func() time.Time) (*InMemorySessionManager, error) {
@@ -48,7 +63,12 @@ func NewInMemorySessionManager(config Config, now func() time.Time) (*InMemorySe
 	if now == nil {
 		now = time.Now
 	}
-	return &InMemorySessionManager{config: config, now: now, sessions: make(map[string]*Session)}, nil
+	return &InMemorySessionManager{
+		config:   config,
+		now:      now,
+		sessions: make(map[string]*Session),
+		order:    make(map[string]*sessionOrderEntry),
+	}, nil
 }
 
 func (manager *InMemorySessionManager) CreateSession(userID string, device *DeviceInfo) (TokenPair, error) {
@@ -65,8 +85,15 @@ func (manager *InMemorySessionManager) CreateSession(userID string, device *Devi
 }
 
 func (manager *InMemorySessionManager) createLocked(userID, familyID string, device *DeviceInfo) (TokenPair, error) {
-	if len(manager.sessions) >= 10000 {
-		manager.pruneExpiredLocked()
+	now := manager.now()
+	if len(manager.sessions) >= maxInMemorySessions {
+		if manager.lastSweep.IsZero() || now.Sub(manager.lastSweep) >= sessionSweepMinGap {
+			manager.pruneExpiredLocked()
+			manager.lastSweep = now
+		}
+		for len(manager.sessions) >= maxInMemorySessions && manager.head != nil {
+			manager.deleteTokenLocked(manager.head.token)
+		}
 	}
 	token, err := randomID()
 	if err != nil {
@@ -77,9 +104,42 @@ func (manager *InMemorySessionManager) createLocked(userID, familyID string, dev
 		return TokenPair{}, err
 	}
 	copyDevice := cloneDevice(device)
-	session := &Session{ID: sessionID, UserID: userID, FamilyID: familyID, Token: token, Expiration: manager.now().Add(manager.config.RefreshTokenExpiry), DeviceInfo: copyDevice}
+	session := &Session{ID: sessionID, UserID: userID, FamilyID: familyID, Token: token, Expiration: now.Add(manager.config.RefreshTokenExpiry), DeviceInfo: copyDevice}
 	manager.sessions[token] = session
+	manager.pushOrderLocked(token)
 	return manager.pairLocked(session)
+}
+
+func (manager *InMemorySessionManager) pushOrderLocked(token string) {
+	entry := &sessionOrderEntry{token: token, prev: manager.tail}
+	if manager.tail != nil {
+		manager.tail.next = entry
+	} else {
+		manager.head = entry
+	}
+	manager.tail = entry
+	manager.order[token] = entry
+}
+
+func (manager *InMemorySessionManager) deleteTokenLocked(token string) {
+	delete(manager.sessions, token)
+	entry := manager.order[token]
+	if entry == nil {
+		return
+	}
+	delete(manager.order, token)
+	if entry.prev != nil {
+		entry.prev.next = entry.next
+	} else {
+		manager.head = entry.next
+	}
+	if entry.next != nil {
+		entry.next.prev = entry.prev
+	} else {
+		manager.tail = entry.prev
+	}
+	entry.prev = nil
+	entry.next = nil
 }
 
 func (manager *InMemorySessionManager) pairLocked(session *Session) (TokenPair, error) {
@@ -126,7 +186,11 @@ func (manager *InMemorySessionManager) RevokeSession(id string) bool {
 	defer manager.mu.Unlock()
 	for _, session := range manager.sessions {
 		if session.ID == id {
-			session.Revoked = true
+			if session.ReplacedBy != "" {
+				manager.revokeFamilyLocked(session.FamilyID)
+			} else {
+				session.Revoked = true
+			}
 			return true
 		}
 	}
@@ -199,7 +263,7 @@ func (manager *InMemorySessionManager) pruneExpiredLocked() int {
 	count := 0
 	for token, session := range manager.sessions {
 		if session.Revoked || !manager.now().Before(session.Expiration) {
-			delete(manager.sessions, token)
+			manager.deleteTokenLocked(token)
 			count++
 		}
 	}
@@ -210,6 +274,9 @@ func (manager *InMemorySessionManager) Close() {
 	manager.mu.Lock()
 	defer manager.mu.Unlock()
 	clear(manager.sessions)
+	clear(manager.order)
+	manager.head = nil
+	manager.tail = nil
 }
 
 func cloneDevice(device *DeviceInfo) *DeviceInfo {

@@ -175,3 +175,45 @@ func TestGraceReuseRejectsSupersededAndExpiredReplacement(t *testing.T) {
 		t.Fatal("expected descendant session s2 to be revoked after s0 replay")
 	}
 }
+
+func TestRevokeRotatedSessionRevokesFamilyAndBoundsCapacity(t *testing.T) {
+	config := testConfig()
+	now := time.Unix(1_700_000_000, 0)
+	manager, err := NewInMemorySessionManager(config, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := manager.CreateSession("user", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstSession, ok := manager.SessionFor(first.RefreshToken)
+	if !ok {
+		t.Fatal("missing initial session")
+	}
+	second, err := manager.RefreshSession(first.RefreshToken, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !manager.RevokeSession(firstSession.ID) {
+		t.Fatal("expected RevokeSession on rotated session to succeed")
+	}
+	if _, err := manager.RefreshSession(second.RefreshToken, nil); err == nil {
+		t.Fatal("expected rotated successor session to be revoked with its family")
+	}
+
+	for i := range maxInMemorySessions + 25 {
+		if _, err := manager.CreateSession("flood-user", nil); err != nil {
+			t.Fatal(err)
+		}
+		if i%1000 == 0 {
+			now = now.Add(time.Millisecond)
+		}
+	}
+	manager.mu.Lock()
+	count := len(manager.sessions)
+	manager.mu.Unlock()
+	if count > maxInMemorySessions {
+		t.Fatalf("sessions count = %d, exceeded max %d", count, maxInMemorySessions)
+	}
+}

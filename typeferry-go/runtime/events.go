@@ -346,6 +346,7 @@ func (server *Server) subscriptionResult(client *Client, params ejson.Value, sub
 	}
 	fields := make([]ejson.Field, 0, len(names))
 	for _, name := range names {
+		authEpoch := client.AuthEpoch()
 		server.mu.RLock()
 		entry := server.events[name]
 		channelAuthorization := server.channelAuthorization
@@ -354,7 +355,7 @@ func (server *Server) subscriptionResult(client *Client, params ejson.Value, sub
 		if subscribe {
 			allowed = allowed && client.Socket() != nil
 			if allowed && channelAuthorization != nil {
-				allowed = channelAuthorization(client, channel)
+				allowed = safeChannelAuth(channelAuthorization, client, channel)
 			}
 			if allowed && (entry.options.Protected || entry.options.User) && !client.Authenticated() {
 				allowed = false
@@ -363,7 +364,7 @@ func (server *Server) subscriptionResult(client *Client, params ejson.Value, sub
 				allowed = false
 			}
 			if allowed && entry.options.ShouldSubscribe != nil {
-				allowed = entry.options.ShouldSubscribe(client, name, channel)
+				allowed = safeShouldSubscribe(entry.options.ShouldSubscribe, client, name, channel)
 			}
 		}
 		if client.Socket() != nil {
@@ -372,8 +373,11 @@ func (server *Server) subscriptionResult(client *Client, params ejson.Value, sub
 				allowed = false
 			}
 			if subscribe && allowed {
-				// Recheck auth and room cap under lock in case logout/revocation ran concurrently.
-				if (entry.options.Protected || entry.options.User) && !client.Authenticated() {
+				// Recheck auth epoch, state, and room cap under lock in case logout or
+				// identity switch ran concurrently with authorization callbacks.
+				if client.AuthEpoch() != authEpoch {
+					allowed = false
+				} else if (entry.options.Protected || entry.options.User) && !client.Authenticated() {
 					allowed = false
 				} else if entry.options.User && entry.options.ShouldSubscribe == nil && channel != client.UserID() {
 					allowed = false
@@ -518,6 +522,7 @@ func (server *Server) deliverEvent(ctx context.Context, entry *event, name, chan
 }
 
 func (server *Server) revalidateSubscriber(entry *event, name, channel, room string, client *Client) bool {
+	authEpoch := client.AuthEpoch()
 	userID := client.UserID()
 	server.mu.RLock()
 	channelAuthorization := server.channelAuthorization
@@ -526,7 +531,7 @@ func (server *Server) revalidateSubscriber(entry *event, name, channel, room str
 
 	allowed := registered && client.Socket() != nil
 	if allowed && channelAuthorization != nil {
-		allowed = channelAuthorization(client, channel)
+		allowed = safeChannelAuth(channelAuthorization, client, channel)
 	}
 	if allowed && (entry.options.Protected || entry.options.User) && !client.Authenticated() {
 		allowed = false
@@ -535,7 +540,7 @@ func (server *Server) revalidateSubscriber(entry *event, name, channel, room str
 		allowed = false
 	}
 	if allowed && entry.options.ShouldSubscribe != nil {
-		allowed = entry.options.ShouldSubscribe(client, name, channel)
+		allowed = safeShouldSubscribe(entry.options.ShouldSubscribe, client, name, channel)
 	}
 
 	server.mu.Lock()
@@ -545,6 +550,9 @@ func (server *Server) revalidateSubscriber(entry *event, name, channel, room str
 	}
 	if _, inRoom := server.rooms[room][client]; !inRoom {
 		return false
+	}
+	if allowed && client.AuthEpoch() != authEpoch {
+		allowed = false
 	}
 	if allowed && (entry.options.Protected || entry.options.User) && !client.Authenticated() {
 		allowed = false
@@ -557,6 +565,24 @@ func (server *Server) revalidateSubscriber(entry *event, name, channel, room str
 		return false
 	}
 	return true
+}
+
+func safeChannelAuth(check func(*Client, string) bool, client *Client, channel string) (allowed bool) {
+	defer func() {
+		if recover() != nil {
+			allowed = false
+		}
+	}()
+	return check(client, channel)
+}
+
+func safeShouldSubscribe(check func(*Client, string, string) bool, client *Client, name, channel string) (allowed bool) {
+	defer func() {
+		if recover() != nil {
+			allowed = false
+		}
+	}()
+	return check(client, name, channel)
 }
 
 func (server *Server) deliver(ctx context.Context, clients []*Client, frame, exclude string) error {

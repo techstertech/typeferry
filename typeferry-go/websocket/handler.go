@@ -22,10 +22,18 @@ const (
 	defaultWSRateMax     = 120
 	defaultWSRateWin     = time.Minute
 	maxConcurrentRPCs    = 64
+	workerIdleTimeout    = 5 * time.Second
 	outboundQueueSize    = 256
 	socketWriteTimeout   = 5 * time.Second
 	watchdogTickInterval = 500 * time.Millisecond
 )
+
+var monotonicStart = time.Now()
+
+func monotonicNowNano() int64 {
+	// Adding 1 ensures active writes are always distinguishable from 0.
+	return int64(time.Since(monotonicStart)) + 1
+}
 
 type Options struct {
 	// Origins is unrestricted when nil; a non-nil empty slice denies named origins.
@@ -104,15 +112,14 @@ func (handler *Handler) runWriteWatchdog(stop <-chan struct{}, done chan<- struc
 		select {
 		case <-stop:
 			return
-		case now := <-ticker.C:
-			handler.sweepStalledWrites(now)
+		case <-ticker.C:
+			handler.sweepStalledWrites(monotonicNowNano())
 		}
 	}
 }
 
-func (handler *Handler) sweepStalledWrites(now time.Time) {
+func (handler *Handler) sweepStalledWrites(nowNano int64) {
 	deadline := int64(socketWriteTimeout)
-	nowNano := now.UnixNano()
 
 	handler.mu.Lock()
 	var stalled []*connectionSocket
@@ -230,16 +237,60 @@ func (handler *Handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 	dispatcher.SetHandshake(Handshake{Path: request.URL.Path, Headers: headers, Query: query})
 	dispatcher.Client().SetRequestMetadata(headers, request.RemoteAddr, request.UserAgent())
 
-	// Pool bounded workers per connection to avoid spawning a goroutine per RPC/void frame.
+	// Pool bounded workers per connection with idle shrinking to avoid retaining
+	// goroutines across long-lived idle connections.
 	rpcSlots := make(chan struct{}, maxConcurrentRPCs)
 	workerCh := make(chan func())
 	workerStop := make(chan struct{})
+	workerExited := make(chan struct{}, 1)
 	var workers sync.WaitGroup
-	spawnedWorkers := 0
+	var workerMu sync.Mutex
+	activeWorkers := 0
 
 	runPooled := func(fn func()) {
 		defer func() { <-rpcSlots }()
 		fn()
+	}
+
+	spawnWorker := func(initial func()) {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			runPooled(initial)
+			idleTimer := time.NewTimer(workerIdleTimeout)
+			defer idleTimer.Stop()
+			for {
+				select {
+				case next := <-workerCh:
+					if !idleTimer.Stop() {
+						select {
+						case <-idleTimer.C:
+						default:
+						}
+					}
+					runPooled(next)
+					idleTimer.Reset(workerIdleTimeout)
+				case <-idleTimer.C:
+					workerMu.Lock()
+					select {
+					case next := <-workerCh:
+						workerMu.Unlock()
+						runPooled(next)
+						idleTimer.Reset(workerIdleTimeout)
+					default:
+						activeWorkers--
+						select {
+						case workerExited <- struct{}{}:
+						default:
+						}
+						workerMu.Unlock()
+						return
+					}
+				case <-workerStop:
+					return
+				}
+			}
+		}()
 	}
 
 	dispatchWork := func(work func(), reject func()) {
@@ -261,31 +312,27 @@ func (handler *Handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 			return
 		default:
 		}
-		if spawnedWorkers < maxConcurrentRPCs {
-			spawnedWorkers++
-			workers.Add(1)
-			go func(initial func()) {
-				defer workers.Done()
-				runPooled(initial)
-				for {
-					select {
-					case next := <-workerCh:
-						runPooled(next)
-					case <-workerStop:
-						return
-					}
-				}
-			}(work)
-			return
-		}
-		// All maxConcurrentRPCs workers exist while we hold an rpcSlots token,
-		// so at least one worker is returning to <-workerCh unless cancelled.
-		select {
-		case workerCh <- work:
-		case <-ctx.Done():
-			<-rpcSlots
-		case <-workerStop:
-			<-rpcSlots
+		for {
+			workerMu.Lock()
+			if activeWorkers < maxConcurrentRPCs {
+				activeWorkers++
+				workerMu.Unlock()
+				spawnWorker(work)
+				return
+			}
+			workerMu.Unlock()
+
+			select {
+			case workerCh <- work:
+				return
+			case <-workerExited:
+			case <-ctx.Done():
+				<-rpcSlots
+				return
+			case <-workerStop:
+				<-rpcSlots
+				return
+			}
 		}
 	}
 
@@ -301,6 +348,7 @@ func (handler *Handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 				return
 			}
 			if kind != websocket.MessageText {
+				_ = dispatcher.allowNonTextFrame()
 				continue
 			}
 			if !opened.Load() {
@@ -446,7 +494,7 @@ func (socket *connectionSocket) writeLoop() {
 		case <-socket.closed:
 			return
 		case payload := <-socket.outbound:
-			socket.writingSince.Store(time.Now().UnixNano())
+			socket.writingSince.Store(monotonicNowNano())
 			err := socket.connection.Write(socket.ioCtx, websocket.MessageText, payload)
 			socket.writingSince.Store(0)
 			if err != nil {

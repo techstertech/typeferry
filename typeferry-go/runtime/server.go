@@ -17,8 +17,13 @@ import (
 	"github.com/leonardoventurini/typeferry/typeferry-go/protocol"
 )
 
-const defaultCacheAge = time.Minute
-const RedactedMethodTelemetry = "[REDACTED]"
+const (
+	defaultCacheAge         = time.Minute
+	maxMethodCacheEntries   = 1000
+	maxMethodCacheKeyBytes  = 16 * 1024
+	maxMethodCacheTotalByte = 16 * 1024 * 1024
+	RedactedMethodTelemetry = "[REDACTED]"
+)
 
 // ErrClosed rejects new work after the runtime begins retiring. Transports
 // must stop admission and join their callbacks before releasing application
@@ -71,6 +76,7 @@ type Client struct {
 	id            string
 	context       ejson.Value
 	authenticated bool
+	authEpoch     uint64
 	userID        string
 	response      []Header
 	headers       map[string]string
@@ -108,6 +114,7 @@ func (client *Client) Context() ejson.Value {
 func (client *Client) SetContext(value ejson.Value) {
 	client.mu.Lock()
 	defer client.mu.Unlock()
+	client.authEpoch++
 	client.context = value
 	client.userID = ""
 	user, found := value.Lookup("user")
@@ -124,7 +131,14 @@ func (client *Client) SetContext(value ejson.Value) {
 func (client *Client) SetAuthenticated(value bool) {
 	client.mu.Lock()
 	defer client.mu.Unlock()
+	client.authEpoch++
 	client.authenticated = value
+}
+
+func (client *Client) AuthEpoch() uint64 {
+	client.mu.RLock()
+	defer client.mu.RUnlock()
+	return client.authEpoch
 }
 
 func (client *Client) Authenticated() bool {
@@ -226,6 +240,7 @@ type cacheEntry struct {
 	key       string
 	value     ejson.Value
 	err       error
+	sizeBytes int
 	created   time.Time
 	ready     chan struct{}
 	discarded bool
@@ -235,13 +250,14 @@ type cacheEntry struct {
 }
 
 type method struct {
-	name    string
-	handler Handler
-	options MethodOptions
-	mu      sync.Mutex
-	cache   map[string]*cacheEntry
-	head    *cacheEntry
-	tail    *cacheEntry
+	name       string
+	handler    Handler
+	options    MethodOptions
+	mu         sync.Mutex
+	cache      map[string]*cacheEntry
+	cacheBytes int
+	head       *cacheEntry
+	tail       *cacheEntry
 }
 
 func (entry *method) pushTailLocked(item *cacheEntry) {
@@ -495,7 +511,11 @@ func (server *Server) Call(ctx context.Context, name string, params ejson.Value,
 			input = ejson.Object()
 		}
 		var issues []ValidationIssue
-		clean, issues = entry.options.Validate(input)
+		var validateErr error
+		clean, issues, validateErr = invokeValidator(entry.options.Validate, input)
+		if validateErr != nil {
+			return ejson.Null(), validateErr
+		}
 		if len(issues) > 0 {
 			return ejson.Null(), &SchemaValidationError{Issues: issues}
 		}
@@ -520,7 +540,7 @@ func (server *Server) Call(ctx context.Context, name string, params ejson.Value,
 	transformed := clean
 	for _, step := range entry.options.Middleware {
 		var err error
-		transformed, err = step(ctx, client, transformed)
+		transformed, err = invokeMiddleware(step, ctx, client, transformed)
 		if err != nil {
 			return ejson.Null(), err
 		}
@@ -536,49 +556,41 @@ func (server *Server) Call(ctx context.Context, name string, params ejson.Value,
 		if err != nil {
 			return ejson.Null(), err
 		}
-		entry.mu.Lock()
-		now := time.Now()
-		cached, found := entry.cache[key]
-		if found && now.Sub(cached.created) < entry.options.MaxAge {
-			entry.mu.Unlock()
-			select {
-			case <-cached.ready:
-			case <-ctx.Done():
-				return ejson.Null(), ctx.Err()
-			}
+		if len(key) <= maxMethodCacheKeyBytes {
 			entry.mu.Lock()
-			discarded := cached.discarded
-			cachedValue := cached.value
-			cachedErr := cached.err
-			entry.mu.Unlock()
-			if !discarded {
-				if cachedErr != nil {
-					return ejson.Null(), cachedErr
+			now := time.Now()
+			cached, found := entry.cache[key]
+			if found && now.Sub(cached.created) < entry.options.MaxAge {
+				entry.mu.Unlock()
+				select {
+				case <-cached.ready:
+				case <-ctx.Done():
+					return ejson.Null(), ctx.Err()
 				}
-				emit(cachedValue)
-				return cachedValue, nil
-			}
-		} else {
-			if found {
-				entry.unlinkLocked(cached)
-				delete(entry.cache, key)
-			}
-			if len(entry.cache) >= 1000 {
-				for entry.head != nil && now.Sub(entry.head.created) >= entry.options.MaxAge {
-					expired := entry.head
-					entry.unlinkLocked(expired)
-					delete(entry.cache, expired.key)
+				entry.mu.Lock()
+				discarded := cached.discarded
+				cachedValue := cached.value
+				cachedErr := cached.err
+				entry.mu.Unlock()
+				if !discarded {
+					if cachedErr != nil {
+						return ejson.Null(), cachedErr
+					}
+					emit(cachedValue)
+					return cachedValue, nil
 				}
-				if len(entry.cache) >= 1000 && entry.head != nil {
-					oldest := entry.head
-					entry.unlinkLocked(oldest)
-					delete(entry.cache, oldest.key)
+			} else {
+				if found {
+					entry.removeCacheEntryLocked(cached)
 				}
+				entryBytes := len(key)
+				entry.evictCacheLocked(now, entryBytes)
+				pending = &cacheEntry{key: key, sizeBytes: entryBytes, created: now, ready: make(chan struct{})}
+				entry.cache[key] = pending
+				entry.cacheBytes += entryBytes
+				entry.pushTailLocked(pending)
+				entry.mu.Unlock()
 			}
-			pending = &cacheEntry{key: key, created: now, ready: make(chan struct{})}
-			entry.cache[key] = pending
-			entry.pushTailLocked(pending)
-			entry.mu.Unlock()
 		}
 	}
 
@@ -591,8 +603,20 @@ func (server *Server) Call(ctx context.Context, name string, params ejson.Value,
 		pending.discarded = discard
 		if err != nil || discard {
 			if entry.cache[key] == pending {
-				delete(entry.cache, key)
-				entry.unlinkLocked(pending)
+				entry.removeCacheEntryLocked(pending)
+			}
+		} else {
+			valBytes := result.EstimateBytes()
+			if valBytes > maxMethodCacheTotalByte {
+				if entry.cache[key] == pending {
+					entry.removeCacheEntryLocked(pending)
+				}
+			} else {
+				entry.evictCacheLocked(time.Now(), valBytes)
+				if entry.cache[key] == pending {
+					pending.sizeBytes += valBytes
+					entry.cacheBytes += valBytes
+				}
 			}
 		}
 		close(pending.ready)
@@ -616,6 +640,46 @@ func invoke(handler Handler, ctx context.Context, client *Client, params ejson.V
 		}
 	}()
 	return handler(ctx, client, params)
+}
+
+func invokeValidator(validate Validator, input ejson.Value) (clean ejson.Value, issues []ValidationIssue, err error) {
+	defer func() {
+		if recover() != nil {
+			clean = ejson.Null()
+			issues = nil
+			err = errors.New("TypeFerry validator panicked")
+		}
+	}()
+	clean, issues = validate(input)
+	return clean, issues, nil
+}
+
+func invokeMiddleware(step Middleware, ctx context.Context, client *Client, params ejson.Value) (out ejson.Value, err error) {
+	defer func() {
+		if recover() != nil {
+			out = ejson.Null()
+			err = errors.New("TypeFerry middleware panicked")
+		}
+	}()
+	return step(ctx, client, params)
+}
+
+func (entry *method) removeCacheEntryLocked(item *cacheEntry) {
+	entry.unlinkLocked(item)
+	delete(entry.cache, item.key)
+	entry.cacheBytes -= item.sizeBytes
+	if entry.cacheBytes < 0 {
+		entry.cacheBytes = 0
+	}
+}
+
+func (entry *method) evictCacheLocked(now time.Time, neededBytes int) {
+	for entry.head != nil && now.Sub(entry.head.created) >= entry.options.MaxAge {
+		entry.removeCacheEntryLocked(entry.head)
+	}
+	for (len(entry.cache) >= maxMethodCacheEntries || entry.cacheBytes+neededBytes > maxMethodCacheTotalByte) && entry.head != nil {
+		entry.removeCacheEntryLocked(entry.head)
+	}
 }
 
 const hexChars = "0123456789abcdef"

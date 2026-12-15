@@ -65,4 +65,29 @@ func TestGroupRegistersNamesAndOverridesDefaults(t *testing.T) {
 	if calls != 2 {
 		t.Fatalf("authenticated handler called %d times, want 2", calls)
 	}
+
+	var sensitiveEvents []runtime.MethodExecution
+	server.OnMethodExecution(func(event runtime.MethodExecution) {
+		sensitiveEvents = append(sensitiveEvents, event)
+	})
+	if _, err := group.Method("login", func(_ context.Context, _ *runtime.Client, _ ejson.Value) (ejson.Value, error) {
+		return ejson.String("secret-token"), nil
+	}, Options{Public: true, NoCache: true, Sensitive: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := group.Register(server); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := server.Call(context.Background(), "studio.login", ejson.String("pw"), client); err != nil {
+		t.Fatal(err)
+	}
+	if len(sensitiveEvents) == 0 {
+		t.Fatal("expected telemetry event")
+	}
+	last := sensitiveEvents[len(sensitiveEvents)-1]
+	pText, _ := last.Params.Text()
+	rText, _ := last.Result.Text()
+	if pText != runtime.RedactedMethodTelemetry || rText != runtime.RedactedMethodTelemetry {
+		t.Fatalf("expected sensitive telemetry redaction, got params=%q result=%q", pText, rText)
+	}
 }

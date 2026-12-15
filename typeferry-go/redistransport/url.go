@@ -3,6 +3,7 @@ package redistransport
 import (
 	"context"
 	"errors"
+	"net/url"
 
 	"github.com/leonardoventurini/typeferry/typeferry-go/runtime"
 	"github.com/redis/go-redis/v9"
@@ -35,9 +36,21 @@ func NormalizeURL(rawURL string) string {
 }
 
 // ParseURL normalizes Valkey URL schemes and parses the resulting URL into
-// go-redis connection options.
+// go-redis connection options, redacting any embedded credentials from errors.
 func ParseURL(rawURL string) (*redis.Options, error) {
-	return redis.ParseURL(NormalizeURL(rawURL))
+	opts, err := redis.ParseURL(NormalizeURL(rawURL))
+	if err != nil {
+		return nil, redactURLError(err)
+	}
+	return opts, nil
+}
+
+func redactURLError(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return &url.Error{Op: urlErr.Op, URL: "[REDACTED]", Err: urlErr.Err}
+	}
+	return err
 }
 
 // ConnectURL parses rawURL (supporting redis://, rediss://, valkey://,

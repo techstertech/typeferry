@@ -13,6 +13,7 @@ type Options struct {
 	WireName   string
 	Public     bool
 	Protected  bool
+	Sensitive  bool
 	Cached     bool
 	NoCache    bool
 	MaxAge     time.Duration
@@ -73,7 +74,7 @@ func (group *Group) Method(name string, handler runtime.Handler, options Options
 	if options.MaxAge > 0 {
 		maxAge = options.MaxAge
 	}
-	methodOptions := runtime.MethodOptions{Protected: protected, Cache: cache, MaxAge: maxAge,
+	methodOptions := runtime.MethodOptions{Protected: protected, Sensitive: options.Sensitive, Cache: cache, MaxAge: maxAge,
 		Validate: options.Validate, Middleware: append([]runtime.Middleware(nil), options.Middleware...)}
 	group.declarations = append(group.declarations, declaration{name: wireName, handler: handler, options: methodOptions})
 	return wireName, nil

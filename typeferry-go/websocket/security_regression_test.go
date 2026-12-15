@@ -15,6 +15,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/leonardoventurini/typeferry/typeferry-go/ejson"
+	"github.com/leonardoventurini/typeferry/typeferry-go/protocol"
 	"github.com/leonardoventurini/typeferry/typeferry-go/runtime"
 )
 
@@ -363,9 +364,9 @@ func TestWSSlowPeerWriteWatchdogClosesStalledSocket(t *testing.T) {
 	handler.sockets[socket] = struct{}{}
 	handler.mu.Unlock()
 
-	now := time.Now()
-	socket.writingSince.Store(now.Add(-(socketWriteTimeout + time.Second)).UnixNano())
-	handler.sweepStalledWrites(now)
+	nowNano := monotonicNowNano()
+	socket.writingSince.Store(nowNano - int64(socketWriteTimeout+time.Second))
+	handler.sweepStalledWrites(nowNano)
 
 	select {
 	case <-socket.writerDone:
@@ -512,5 +513,52 @@ func TestWSDisableQueryTokenAndProductionOriginWarning(t *testing.T) {
 	_, frame2, err := conn2.Read(context.Background())
 	if err != nil || !strings.Contains(string(frame2), `"authenticated":true`) {
 		t.Fatalf("expected handshake authenticator to succeed with DisableQueryToken, got %s err=%v", frame2, err)
+	}
+}
+
+func TestWSEnforcesPreParseRateLimitAndExemptsTinyPong(t *testing.T) {
+	server := runtime.NewServer()
+	socket := &fixtureSocket{}
+	dispatcher := NewDispatcher(server, socket, nil, nil)
+	dispatcher.SetRateLimit(1, time.Minute)
+	if err := dispatcher.Open(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	socket.next(t) // auth frame
+
+	dispatcher.pendingPing.Store(true)
+	dispatcher.Receive(context.Background(), `{"t":"pong"}`)
+	if dispatcher.pendingPing.Load() {
+		t.Fatal("expected tiny pong frame to clear pendingPing without consuming rate limit")
+	}
+
+	// First invalid frame consumes the single rate-limit token.
+	dispatcher.Receive(context.Background(), `{not-json`)
+	// Next RPC frame must be rejected with correlated id without full EJSON parse.
+	dispatcher.Receive(context.Background(), `{"t":"rpc","id":"rl-1","params":{"$escape":{"a":1}},"method":"ping"}`)
+	res := socket.next(t)
+	if res["id"] != "rl-1" || res["error"] != protocol.ErrorRateLimit {
+		t.Fatalf("expected rate-limit error with id rl-1, got %#v", res)
+	}
+}
+
+func TestWSOpenClearsAuthOnTimeoutOrFailure(t *testing.T) {
+	server := runtime.NewServer()
+	socket := &fixtureSocket{}
+	dispatcher := NewDispatcher(server, socket, nil, func(_ context.Context, c *runtime.Client, _ Handshake) (ejson.Value, error) {
+		// Mutate client before failing to prove Open resets state fail-closed.
+		c.SetAuthenticated(true)
+		c.SetContext(ejson.Object(ejson.Field{Key: "user", Value: ejson.Object(ejson.Field{Key: "_id", Value: ejson.String("mutated")})}))
+		return ejson.Null(), errors.New("auth failed")
+	})
+	if err := dispatcher.Open(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	frame := socket.next(t)
+	if frame["authenticated"] != false {
+		t.Fatalf("expected fail-closed authenticated=false, got %#v", frame)
+	}
+	if dispatcher.Client().Authenticated() || dispatcher.Client().UserID() != "" {
+		t.Fatalf("expected failed Open to clear client auth state")
 	}
 }

@@ -111,6 +111,38 @@ func (value Value) IsNaN() bool {
 	return value.kind == KindFloat && math.IsNaN(value.float)
 }
 
+// EstimateBytes returns an approximate serialized byte size without allocating.
+func (value Value) EstimateBytes() int {
+	switch value.kind {
+	case KindString:
+		return len(value.text) + 2
+	case KindBinary:
+		return ((len(value.bytes) + 2) / 3 * 4) + 16
+	case KindRegex:
+		return len(value.text) + len(value.flags) + 24
+	case KindArray:
+		total := 2
+		for _, item := range value.items {
+			total += item.EstimateBytes() + 1
+		}
+		return total
+	case KindObject:
+		total := 2
+		for _, field := range value.fields {
+			total += len(field.Key) + 4 + field.Value.EstimateBytes()
+		}
+		return total
+	case KindCustom:
+		inner := 4
+		if value.inner != nil {
+			inner = value.inner.EstimateBytes()
+		}
+		return len(value.text) + inner + 24
+	default:
+		return 16
+	}
+}
+
 // NumberText retains the original spelling of parsed finite JSON numbers for
 // application coercion, including integer literals larger than int64. Number
 // still supplies a float64 approximation, and Stringify still uses the existing

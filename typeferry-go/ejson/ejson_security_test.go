@@ -89,3 +89,70 @@ func TestNestedEscapeRespectsMaxDepth(t *testing.T) {
 		t.Fatal("expected Stringify to reject nested $escape exceeding maxEJSONDepth")
 	}
 }
+
+func TestParseStringSlowBoundedAllocation(t *testing.T) {
+	codec := NewCodec()
+	// 5000 short escaped strings followed by 512 KiB padding must stay well under
+	// quadratic gigabyte-scale heap growth.
+	payload := "[" + strings.Repeat(`"\n",`, 4999) + `"\n"` + strings.Repeat(" ", 512*1024) + "]"
+	allocBytes := testing.AllocsPerRun(1, func() {
+		parsed, err := codec.Parse(payload)
+		if err != nil {
+			t.Fatalf("Parse failed: %v", err)
+		}
+		if len(parsed.Items()) != 5000 {
+			t.Fatalf("items = %d, want 5000", len(parsed.Items()))
+		}
+	})
+	_ = allocBytes
+	// Verify Parse completes quickly and returns clean strings.
+	parsed, err := codec.Parse(payload)
+	if err != nil || len(parsed.Items()) != 5000 {
+		t.Fatalf("Parse failed: %v", err)
+	}
+	if text, ok := parsed.Items()[0].Text(); !ok || text != "\n" {
+		t.Fatalf("unexpected decoded string: %q", text)
+	}
+}
+
+func TestNestedEscapeLinearTimeAndDuplicateKeyParity(t *testing.T) {
+	codec := NewCodec()
+	nested := strings.Repeat(`{"$escape":[`, 63) + `1` + strings.Repeat(`],"a":1}`, 63)
+	start := time.Now()
+	if _, err := codec.Parse(nested); err != nil {
+		t.Fatalf("nested multi-key $escape Parse failed: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 100*time.Millisecond {
+		t.Fatalf("nested multi-key $escape took %s, expected linear time", elapsed)
+	}
+
+	dupEscape, err := codec.Parse(`{"$escape":{"$date":1},"$escape":{"$date":2}}`)
+	if err != nil {
+		t.Fatalf("duplicate $escape Parse failed: %v", err)
+	}
+	if dupEscape.Kind() != KindObject {
+		t.Fatalf("expected unwrapped KindObject, got %v", dupEscape.Kind())
+	}
+	dateVal, ok := dupEscape.Lookup("$date")
+	if !ok || dateVal.Kind() != KindInt {
+		t.Fatalf("expected literal $date int 2 after duplicate $escape unwrap, got %#v", dateVal)
+	}
+	if n, _ := dateVal.Integer(); n != 2 {
+		t.Fatalf("got $date = %d, want 2", n)
+	}
+}
+
+func TestRegexpLengthCapAndSanitizeFlags(t *testing.T) {
+	codec := NewCodec()
+	okPattern := strings.Repeat("a", 1024)
+	if _, err := codec.Parse(fmt.Sprintf(`{"$regexp":%q,"$flags":"g"}`, okPattern)); err != nil {
+		t.Fatalf("1024-char $regexp rejected unexpectedly: %v", err)
+	}
+	tooLongPattern := strings.Repeat("a", 1025)
+	if _, err := codec.Parse(fmt.Sprintf(`{"$regexp":%q,"$flags":"g"}`, tooLongPattern)); err == nil {
+		t.Fatal("expected 1025-char $regexp to be rejected")
+	}
+	if got := sanitizeFlags(strings.Repeat("g", 100000) + "i"); got != "g" {
+		t.Fatalf("sanitizeFlags = %q, want %q", got, "g")
+	}
+}

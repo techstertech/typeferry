@@ -92,8 +92,15 @@ func (client *Client) listen(ctx context.Context) {
 			}
 			continue
 		}
-		_ = client.adapter.Receive(ctx, message.Payload)
+		client.receiveRecovered(ctx, message.Payload)
 	}
+}
+
+func (client *Client) receiveRecovered(ctx context.Context, payload string) {
+	defer func() {
+		_ = recover()
+	}()
+	_ = client.adapter.Receive(ctx, payload)
 }
 
 func (client *Client) Close() error {

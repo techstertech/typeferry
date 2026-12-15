@@ -3,9 +3,12 @@ package websocket
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"regexp"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -148,11 +151,18 @@ func (dispatcher *Dispatcher) Open(ctx context.Context) error {
 	}()
 	select {
 	case <-authCtx.Done():
+		dispatcher.lifecycle.Lock()
+		dispatcher.client.SetAuthenticated(false)
+		dispatcher.client.SetContext(ejson.Null())
+		dispatcher.lifecycle.Unlock()
 	case auth := <-result:
 		dispatcher.lifecycle.Lock()
 		if !dispatcher.closing && auth.err == nil && authCtx.Err() == nil {
 			acceptIdentity(dispatcher.client, auth.identity)
 			dispatcher.server.RefreshClientPresence(dispatcher.client)
+		} else {
+			dispatcher.client.SetAuthenticated(false)
+			dispatcher.client.SetContext(ejson.Null())
 		}
 		dispatcher.lifecycle.Unlock()
 	}
@@ -185,7 +195,24 @@ func (dispatcher *Dispatcher) prepare(ctx context.Context, text string) func() {
 	return work
 }
 
+func (dispatcher *Dispatcher) allowNonTextFrame() bool {
+	if dispatcher.limit == nil {
+		return true
+	}
+	return dispatcher.limit.take()
+}
+
 func (dispatcher *Dispatcher) prepareCall(ctx context.Context, text string) (func(), func()) {
+	if isTinyPongFrame(text) {
+		dispatcher.pendingPing.Store(false)
+		return nil, nil
+	}
+	if dispatcher.limit != nil && !dispatcher.limit.take() {
+		if id, ok := extractRateLimitedRPCID(text); ok {
+			dispatcher.sendFailure(ctx, id, protocol.ErrorRateLimit)
+		}
+		return nil, nil
+	}
 	frame, err := dispatcher.server.Codec().Parse(text)
 	if err != nil || frame.Kind() != ejson.KindObject {
 		return nil, nil
@@ -193,9 +220,6 @@ func (dispatcher *Dispatcher) prepareCall(ctx context.Context, text string) (fun
 	kind, _ := fieldText(frame, "t")
 	switch kind {
 	case protocol.MessagePing:
-		if dispatcher.limit != nil && !dispatcher.limit.take() {
-			return nil, nil
-		}
 		_ = dispatcher.send(ctx, ejson.Field{Key: "t", Value: ejson.String(protocol.MessagePong)})
 	case protocol.MessagePong:
 		dispatcher.pendingPing.Store(false)
@@ -207,12 +231,6 @@ func (dispatcher *Dispatcher) prepareCall(ctx context.Context, text string) (fun
 			if !idOK || id == "" {
 				return nil, nil
 			}
-		}
-		if dispatcher.limit != nil && !dispatcher.limit.take() {
-			if kind == protocol.MessageRPC {
-				dispatcher.sendFailure(ctx, id, protocol.ErrorRateLimit)
-			}
-			return nil, nil
 		}
 		method, methodOK := fieldText(frame, "method")
 		if !methodOK || method == "" {
@@ -270,6 +288,95 @@ func (dispatcher *Dispatcher) prepareCall(ctx context.Context, text string) (fun
 	return nil, nil
 }
 
+func isTinyPongFrame(text string) bool {
+	if len(text) > 64 {
+		return false
+	}
+	trimmed := strings.TrimSpace(text)
+	if trimmed == `{"t":"pong"}` {
+		return true
+	}
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(trimmed), &payload); err != nil {
+		return false
+	}
+	tVal, ok := payload["t"].(string)
+	return ok && tVal == protocol.MessagePong && len(payload) == 1
+}
+
+// extractRateLimitedRPCID reads top-level "t" and "id" using a streaming JSON
+// decoder without building an EJSON AST or decoding nested "params" values.
+func extractRateLimitedRPCID(text string) (string, bool) {
+	dec := json.NewDecoder(strings.NewReader(text))
+	tok, err := dec.Token()
+	if err != nil {
+		return "", false
+	}
+	if delim, ok := tok.(json.Delim); !ok || delim != '{' {
+		return "", false
+	}
+	var msgType, id string
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return "", false
+		}
+		key, ok := keyTok.(string)
+		if !ok {
+			return "", false
+		}
+		switch key {
+		case "t":
+			valTok, err := dec.Token()
+			if err != nil {
+				return "", false
+			}
+			msgType, _ = valTok.(string)
+		case "id":
+			valTok, err := dec.Token()
+			if err != nil {
+				return "", false
+			}
+			id, _ = valTok.(string)
+		default:
+			if err := skipJSONTokenValue(dec); err != nil {
+				return "", false
+			}
+		}
+		if msgType == protocol.MessageRPC && id != "" {
+			return id, true
+		}
+	}
+	return id, msgType == protocol.MessageRPC && id != ""
+}
+
+func skipJSONTokenValue(dec *json.Decoder) error {
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if _, ok := tok.(json.Delim); !ok {
+		return nil
+	}
+	depth := 1
+	for depth > 0 {
+		next, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		if d, ok := next.(json.Delim); ok {
+			switch d {
+			case '{', '[':
+				depth++
+			case '}', ']':
+				depth--
+			}
+		}
+	}
+	_ = io.EOF
+	return nil
+}
+
 func (dispatcher *Dispatcher) sendFailure(ctx context.Context, id, message string) {
 	_ = dispatcher.send(ctx,
 		ejson.Field{Key: "t", Value: ejson.String(protocol.MessageRPCResponse)},
@@ -301,6 +408,8 @@ func (dispatcher *Dispatcher) Close() {
 	dispatcher.closeOnce.Do(func() {
 		dispatcher.lifecycle.Lock()
 		dispatcher.closing = true
+		dispatcher.client.SetAuthenticated(false)
+		dispatcher.client.SetContext(ejson.Null())
 		dispatcher.lifecycle.Unlock()
 
 		dispatcher.cancel()

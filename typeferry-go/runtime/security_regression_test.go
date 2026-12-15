@@ -394,3 +394,85 @@ func TestRevalidateOnDeliveryRechecksAuthorizationAndEvictsRevokedSubscriber(t *
 		t.Fatalf("expected revoked subscriber to be evicted from room, size = %d", size)
 	}
 }
+
+func TestMethodCacheSkipsOversizedKeysAndRecoversValidatorMiddlewarePanics(t *testing.T) {
+	server := NewServer()
+	calls := 0
+	if err := server.AddMethod("big", func(_ context.Context, _ *Client, v ejson.Value) (ejson.Value, error) {
+		calls++
+		return v, nil
+	}, MethodOptions{Cache: true}); err != nil {
+		t.Fatal(err)
+	}
+	huge := ejson.String(strings.Repeat("x", maxMethodCacheKeyBytes+10))
+	for range 2 {
+		if _, err := server.Call(context.Background(), "big", huge, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if calls != 2 || len(server.methods["big"].cache) != 0 {
+		t.Fatalf("oversized key should bypass cache: calls=%d entries=%d", calls, len(server.methods["big"].cache))
+	}
+
+	if err := server.AddMethod("panicVal", func(context.Context, *Client, ejson.Value) (ejson.Value, error) {
+		return ejson.Null(), nil
+	}, MethodOptions{Validate: func(ejson.Value) (ejson.Value, []ValidationIssue) {
+		panic("boom")
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := server.Call(context.Background(), "panicVal", ejson.Null(), nil); err == nil {
+		t.Fatal("expected recovered error from validator panic")
+	}
+
+	if err := server.AddMethod("panicMW", func(context.Context, *Client, ejson.Value) (ejson.Value, error) {
+		return ejson.Null(), nil
+	}, MethodOptions{Middleware: []Middleware{func(context.Context, *Client, ejson.Value) (ejson.Value, error) {
+		panic("boom-mw")
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := server.Call(context.Background(), "panicMW", ejson.Null(), nil); err == nil {
+		t.Fatal("expected recovered error from middleware panic")
+	}
+}
+
+func TestSubscriptionRejectsConcurrentLogoutOrIdentitySwitchAndRecoversHookPanic(t *testing.T) {
+	server := NewServer()
+	if err := server.AddEvent("public.feed", EventOptions{
+		ShouldSubscribe: func(c *Client, _ string, _ string) bool {
+			// Simulate concurrent rpc:logout during ShouldSubscribe on a non-Protected event.
+			c.SetAuthenticated(false)
+			c.SetContext(ejson.Null())
+			return true
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.AddEvent("panic.feed", EventOptions{
+		RevalidateOnDelivery: true,
+		ShouldSubscribe: func(*Client, string, string) bool {
+			panic("hook panic")
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	c := NewClient("c-epoch")
+	c.SetAuthenticated(true)
+	c.SetSocket(&recordingSocket{})
+	server.AddClient(c)
+
+	res, err := server.Call(context.Background(), protocol.MethodOn, ejson.Object(
+		ejson.Field{Key: "events", Value: ejson.Array(ejson.String("public.feed"), ejson.String("panic.feed"))},
+	), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := res.Lookup("public.feed"); func() bool { b, _ := v.Boolean(); return b }() {
+		t.Fatal("expected concurrent logout/authEpoch change to reject non-Protected subscription")
+	}
+	if v, _ := res.Lookup("panic.feed"); func() bool { b, _ := v.Boolean(); return b }() {
+		t.Fatal("expected panicking ShouldSubscribe to recover as denied")
+	}
+}
