@@ -37,10 +37,14 @@ release verification rules live in [`SECURITY.md`](../../SECURITY.md).
   [7] CI/CD & Release Supply Chain (GitHub Actions, SHA-pinned, SLSA v1 + SPDX SBOM)
 ```
 
-1. **Client boundary (`typeferry-ts/src/client/`, `src/workos/react/`):**
-   Untrusted browsers or external scripts can forge HTTP bodies, `Origin`,
+1. **Client & native bridge boundary (`typeferry-ts/src/client/`, `src/native/`, `src/workos/react/`, `src/application/`):**
+   Untrusted browsers, external scripts, or navigated iOS WebViews can forge HTTP bodies, `Origin`,
    `Referer`, `X-Forwarded-For`, `?uuid=`, `?token=`, and WebSocket frames.
-   Clients never receive server secrets or raw internal exception traces.
+   Native iOS plugin bridges enforce `trustedWebView()` origin checks and navigation document fencing,
+   cap response/download sizes, and validate safe download URLs and filenames. Vite development servers
+   bind to `127.0.0.1` by default (with explicit `development.host` / `TYPEFERRY_DEV_HOST` opt-in) and
+   derive `allowedHosts` explicitly instead of setting `allowedHosts: true`. Clients never receive server
+   secrets or raw internal exception traces.
 2. **Reverse-proxy boundary:**
    Server transports treat only the socket peer (or an explicitly configured
    host adapter callback) as authoritative client identity and never promote raw
@@ -48,7 +52,7 @@ release verification rules live in [`SECURITY.md`](../../SECURITY.md).
 3. **Protocol server boundary (`POST /__h`, `/typeferry-ws`):**
    Every runtime validates `Origin` before body parsing, rate-limit charging, or
    auth; enforces finite HTTP body and WebSocket frame ceilings; bounds EJSON
-   nesting and prototype keys; and isolates rooms with UTF-8 length-prefixed
+   nesting (depth 128), `$escape` shapes, `$regexp` length (1024 chars), and prototype keys; and isolates rooms with UTF-8 length-prefixed
    keys (`typeferry:<byteLen>:<channel>:<event>`).
 4. **Plugin boundary (`src/workos/`, `src/sqlite/`, `src/mongodb/`):**
    WorkOS BFF (Backend for Frontend) owns sealed session cookies, PKCE S256
@@ -64,8 +68,10 @@ release verification rules live in [`SECURITY.md`](../../SECURITY.md).
    the raw request body before evicting sessions or organization memberships.
 7. **Supply-chain boundary:**
    Workflows pin actions to immutable 40-character commit SHAs, enforce
-   least-privilege `contents: read` permissions, guard npm lifecycle scripts,
-   and sign GitHub Release tarballs with SLSA v1 provenance and SPDX SBOMs.
+   least-privilege `contents: read` permissions, run `verify-install-scripts.mjs`
+   against lockfiles and installed `node_modules` trees before `npm ci`, pin container
+   images by digest, strip production Docker source maps, and sign GitHub Release
+   tarballs with SLSA v1 provenance and SPDX SBOMs.
 
 ---
 

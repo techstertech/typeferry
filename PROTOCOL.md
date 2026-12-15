@@ -382,13 +382,13 @@ round-trip every form listed below exactly as the TS implementation does
 | Native value       | JSON form                                    | Notes |
 |--------------------|----------------------------------------------|-------|
 | `Date`             | `{"$date": <ms since epoch, integer>}`       | Full JS date interval, inclusive of ±8640000000000000 ms; invalid dates encode their NaN time as JSON null |
-| `RegExp`           | `{"$regexp": <source>, "$flags": <flags>}`   | On decode, flags are filtered to `[gimuy]`, deduplicated, capped at 50 chars (`built-in-converters.ts`); JS/TS caps `$regexp` pattern length at 1024 characters |
+| `RegExp`           | `{"$regexp": <source>, "$flags": <flags>}`   | On decode, flags are filtered to `[gimuy]`, deduplicated, capped at 50 chars (`built-in-converters.ts`); implementations MUST reject `$regexp` pattern lengths exceeding 1024 characters |
 | `NaN`              | `{"$InfNaN": 0}`                              | (`built-in-converters.ts`) |
 | `Infinity`         | `{"$InfNaN": 1}`                              | |
 | `-Infinity`        | `{"$InfNaN": -1}`                             | |
 | `Uint8Array`       | `{"$binary": <base64>}`                       | Standard Base64, MIME alphabet (`built-in-converters.ts`) |
 | Custom typed       | `{"$type": <typeName>, "$value": <toJSONValue result>}` | Requires registration via `EJSON.addType(name, factory)` (`built-in-converters.ts`) |
-| Escape literal     | `{"$escape": <inner>}`                        | Used when a literal object shape matches a tag form, to avoid accidental decode (`built-in-converters.ts`) |
+| Escape literal     | `{"$escape": <inner>}`                        | Used when a literal object shape matches a tag form, to avoid accidental decode (`built-in-converters.ts`); `<inner>` MUST be a JSON object and nesting depth MUST remain bounded (128 levels) |
 
 For tag detection, each converter MUST check **both** that the tag key is
 present **and** that the object's key count matches exactly

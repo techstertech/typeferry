@@ -77,6 +77,11 @@ def test_ir_unit_table_case(
             reset_custom_types()
         return
 
+    if operation == "ejson.parse_error":
+        with pytest.raises((ValueError, TypeError, RecursionError)):
+            ejson_parse(case["encoded"])
+        return
+
     if operation == "redis.publish":
         encoded = build_redis_envelope(
             case["event"],

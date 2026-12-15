@@ -36,41 +36,51 @@ func TestIRUnitTableEJSON(t *testing.T) {
 		if err := json.Unmarshal(data, &table); err != nil {
 			t.Fatal(err)
 		}
-		if table.Operation != "ejson.roundtrip" {
-			t.Fatalf("unexpected operation %q", table.Operation)
-		}
-
-		for _, tc := range table.Cases {
-			t.Run(tc.Name, func(t *testing.T) {
-				codec := NewCodec()
-				for _, typeName := range tc.CustomTypes {
-					name := typeName
-					if err := codec.RegisterType(name, func(value Value) (Value, error) {
-						return Custom(name, value), nil
-					}); err != nil {
+		switch table.Operation {
+		case "ejson.roundtrip":
+			for _, tc := range table.Cases {
+				t.Run(tc.Name, func(t *testing.T) {
+					codec := NewCodec()
+					for _, typeName := range tc.CustomTypes {
+						name := typeName
+						if err := codec.RegisterType(name, func(value Value) (Value, error) {
+							return Custom(name, value), nil
+						}); err != nil {
+							t.Fatal(err)
+						}
+					}
+					native := rehydrate(t, tc.Value)
+					encoded, err := codec.Stringify(native, tc.Canonical)
+					if err != nil {
 						t.Fatal(err)
 					}
-				}
-				native := rehydrate(t, tc.Value)
-				encoded, err := codec.Stringify(native, tc.Canonical)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if encoded != tc.Encoded {
-					t.Fatalf("encode = %q, want %q", encoded, tc.Encoded)
-				}
-				decoded, err := codec.Parse(tc.Encoded)
-				if err != nil {
-					t.Fatal(err)
-				}
-				reencoded, err := codec.Stringify(decoded, tc.Canonical)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if reencoded != tc.Encoded {
-					t.Fatalf("roundtrip = %q, want %q", reencoded, tc.Encoded)
-				}
-			})
+					if encoded != tc.Encoded {
+						t.Fatalf("encode = %q, want %q", encoded, tc.Encoded)
+					}
+					decoded, err := codec.Parse(tc.Encoded)
+					if err != nil {
+						t.Fatal(err)
+					}
+					reencoded, err := codec.Stringify(decoded, tc.Canonical)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if reencoded != tc.Encoded {
+						t.Fatalf("roundtrip = %q, want %q", reencoded, tc.Encoded)
+					}
+				})
+			}
+		case "ejson.parse_error":
+			for _, tc := range table.Cases {
+				t.Run(tc.Name, func(t *testing.T) {
+					codec := NewCodec()
+					if _, err := codec.Parse(tc.Encoded); err == nil {
+						t.Fatalf("expected parse error for %s", tc.Name)
+					}
+				})
+			}
+		default:
+			t.Fatalf("unexpected operation %q", table.Operation)
 		}
 	}
 }

@@ -499,6 +499,11 @@ export const EjsonUnitCaseSchema = z.strictObject({
   customTypes: z.array(z.string().min(1)).optional(),
 })
 
+export const EjsonParseErrorUnitCaseSchema = z.strictObject({
+  name: z.string().min(1),
+  encoded: z.string(),
+})
+
 export const RedisPublishUnitCaseSchema = z.strictObject({
   name: z.string().min(1),
   event: z.string().min(1),
@@ -711,6 +716,12 @@ export const UnitTableDocumentSchema = z.discriminatedUnion('operation', [
     kind: z.literal('unit-table'),
     operation: z.literal('ejson.roundtrip'),
     cases: z.array(EjsonUnitCaseSchema).min(1),
+  }),
+  z.strictObject({
+    ...BaseSpecMetadataFields,
+    kind: z.literal('unit-table'),
+    operation: z.literal('ejson.parse_error'),
+    cases: z.array(EjsonParseErrorUnitCaseSchema).min(1),
   }),
   z.strictObject({
     ...BaseSpecMetadataFields,

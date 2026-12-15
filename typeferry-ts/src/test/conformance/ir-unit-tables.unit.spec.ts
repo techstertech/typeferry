@@ -95,6 +95,14 @@ describe('TFTest IR v1 unit tables [ts]', () => {
           }
           break
 
+        case 'ejson.parse_error':
+          for (const testCase of document.cases) {
+            it(testCase.name, () => {
+              expect(() => EJSON.parse(testCase.encoded)).toThrow()
+            })
+          }
+          break
+
         case 'redis.publish':
           for (const testCase of document.cases) {
             it(testCase.name, () => {

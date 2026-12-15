@@ -1,0 +1,28 @@
+{
+  "$schema": "../../../schema/tftest-ir-v1.schema.json",
+  "schemaVersion": 1,
+  "kind": "unit-table",
+  "id": "unit.ejson.parse-errors",
+  "title": "EJSON bounded parser rejection cases",
+  "protocolRefs": [
+    "PROTOCOL.md#3"
+  ],
+  "requires": [
+    "ejson"
+  ],
+  "operation": "ejson.parse_error",
+  "cases": [
+    {
+      "name": "001-regexp-length-cap.case: $regexp pattern over 1024 characters is rejected",
+      "encoded": "{\"$regexp\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"$flags\":\"i\"}"
+    },
+    {
+      "name": "002-escape-depth-limit.case: $escape nested beyond depth 128 is rejected",
+      "encoded": "{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$escape\":{\"$date\":0}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}"
+    },
+    {
+      "name": "003-escape-non-object.case: non-object $escape payload is rejected",
+      "encoded": "{\"$escape\":123}"
+    }
+  ]
+}
