@@ -132,7 +132,9 @@ class Server(ServerChannel):
         self.is_auth_enabled = True
         self.auth = setup.auth
         self._log_in = setup.log_in
-        self.add_method(Methods.RPC_LOGIN.value, setup.log_in)
+        self.add_method(
+            Methods.RPC_LOGIN.value, setup.log_in, MethodOptions(sensitive=True)
+        )
 
     def set_channel_authorization(self, checker: ChannelChecker) -> None:
         self.should_allow_channel_subscribe = checker

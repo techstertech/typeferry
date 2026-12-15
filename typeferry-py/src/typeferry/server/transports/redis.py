@@ -155,12 +155,14 @@ def parse_redis_envelope(
 
     if signing_secret:
         raw_sig = decoded.get("sig")
-        if not isinstance(raw_sig, str):
+        if not isinstance(raw_sig, str) or not raw_sig.isascii():
             return None
         expected_sig = sign_redis_envelope(
             event, channel, message, exclude_uuid, signing_secret
         )
-        if not hmac.compare_digest(raw_sig, expected_sig):
+        if not hmac.compare_digest(
+            raw_sig.encode("ascii"), expected_sig.encode("ascii")
+        ):
             return None
 
     return event, channel, message, exclude_uuid
@@ -303,10 +305,12 @@ class RedisTransport:
                 continue
             try:
                 text = data if isinstance(data, str) else data.decode("utf-8")
+                parsed = parse_redis_envelope(
+                    text, signing_secret=self.signing_secret
+                )
             except Exception:
                 _log.exception("Malformed TypeFerry Redis message")
                 continue
-            parsed = parse_redis_envelope(text, signing_secret=self.signing_secret)
             if parsed is None:
                 continue
             event, channel, message, exclude_uuid = parsed

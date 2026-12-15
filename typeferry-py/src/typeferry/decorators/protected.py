@@ -26,6 +26,7 @@ def protected(obj: Any) -> Any:
     if callable(obj):
         method_meta = get_method_metadata(obj)
         method_meta.protected = True
+        method_meta.public = False
         return obj
 
     raise TypeError("@protected expects a class or callable")

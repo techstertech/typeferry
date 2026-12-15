@@ -16,6 +16,7 @@ from typeferry.decorators import (
     public,
     register,
     schema,
+    sensitive,
     use,
 )
 from typeferry.server.schema import (
@@ -271,3 +272,42 @@ def test_schema_accepts_custom_validator_directly() -> None:
     @method
     @schema(Always())
     async def _op(_self: Any, _node: Any, _p: Any) -> None: ...
+
+
+def test_decorator_precedence_mro_isolation_and_sensitive() -> None:
+    @protected
+    @namespace("admin")
+    class Base:
+        @method
+        async def op(self, _node: Any, _p: Any) -> None: ...
+
+    @namespace("public_sub")
+    class Sub(Base):
+        pass
+
+    srv = _server()
+    base_names = register(srv, Base())
+    sub_names = register(srv, Sub())
+    assert base_names == ["admin.op"]
+    assert sub_names == ["public_sub.op"]
+
+    class Precedence:
+        @method
+        @protected
+        @public
+        @sensitive
+        async def locked(self, _node: Any, _p: Any) -> None: ...
+
+        @method
+        @cached
+        @no_cache
+        async def memo(self, _node: Any, _p: Any) -> None: ...
+
+    register(srv, Precedence())
+    locked = srv.get_method("locked")
+    assert locked is not None
+    assert locked.is_protected is True
+    assert locked.is_sensitive is True
+    memo = srv.get_method("memo")
+    assert memo is not None
+    assert memo.fn.__name__ == "memoized"

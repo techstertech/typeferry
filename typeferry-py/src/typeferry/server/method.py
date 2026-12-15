@@ -9,7 +9,9 @@ cache-key computation via ``EJSON.stringify``, ambient context via
 
 from __future__ import annotations
 
+import copy
 import inspect
+import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -33,6 +35,8 @@ Middleware = Callable[..., Any]
 
 DEFAULT_MAX_AGE_MS = 60_000
 DEFAULT_MAX_CACHE_ENTRIES = 1000
+MAX_METHOD_CACHE_KEY_BYTES = 16 * 1024
+MAX_METHOD_CACHE_TOTAL_BYTES = 16 * 1024 * 1024
 REDACTED_METHOD_TELEMETRY = "[REDACTED]"
 
 
@@ -154,6 +158,33 @@ class Method:
         return returned
 
 
+def _estimate_value_bytes(value: Any, seen: set[int] | None = None) -> int:
+    if value is None or isinstance(value, (bool, int, float)):
+        return 16
+    if isinstance(value, str):
+        return len(value.encode("utf-8", errors="replace")) + 2
+    if isinstance(value, (bytes, bytearray)):
+        return len(value) * 4 // 3 + 16
+    obj_id = id(value)
+    visited = seen if seen is not None else set()
+    if obj_id in visited:
+        return 16
+    visited.add(obj_id)
+    try:
+        if isinstance(value, dict):
+            return 2 + sum(
+                len(str(k).encode("utf-8", errors="replace"))
+                + 4
+                + _estimate_value_bytes(v, visited)
+                for k, v in value.items()
+            )
+        if isinstance(value, (list, tuple)):
+            return 2 + sum(_estimate_value_bytes(item, visited) + 1 for item in value)
+        return sys.getsizeof(value)
+    finally:
+        visited.discard(obj_id)
+
+
 def _memoize(
     fn: MethodFunction, *, max_age_ms: int, max_entries: int = DEFAULT_MAX_CACHE_ENTRIES
 ) -> MethodFunction:
@@ -165,35 +196,58 @@ def _memoize(
     canceled executions never enter the cache.
     """
 
-    cache: dict[str, tuple[Any, float]] = {}
+    cache: dict[str, tuple[Any, float, int]] = {}
+    total_bytes = 0
+
+    def _evict_key(k: str) -> None:
+        nonlocal total_bytes
+        removed = cache.pop(k, None)
+        if removed is not None:
+            total_bytes = max(0, total_bytes - removed[2])
 
     async def memoized(node: ClientNode | None, params: Any) -> Any:
+        nonlocal total_bytes
         if node is not None and (node.authenticated or node.is_server):
             return await _call_possibly_async(fn, node, params)
 
         key = stringify(params)
-        now_ms = time.monotonic() * 1000
-        hit = cache.get(key)
-        if hit is not None and (now_ms - hit[1]) < max_age_ms:
-            return hit[0]
-        if hit is not None:
-            cache.pop(key, None)
+        key_bytes = len(key.encode("utf-8"))
+        if key_bytes <= MAX_METHOD_CACHE_KEY_BYTES:
+            now_ms = time.monotonic() * 1000
+            hit = cache.get(key)
+            if hit is not None and (now_ms - hit[1]) < max_age_ms:
+                return copy.deepcopy(hit[0])
+            if hit is not None:
+                _evict_key(key)
 
         result = await _call_possibly_async(fn, node, params)
         if node is not None and (node.authenticated or node.is_server):
             return result
+        if key_bytes > MAX_METHOD_CACHE_KEY_BYTES:
+            return result
+
+        stored_result = copy.deepcopy(result)
+        entry_bytes = key_bytes + _estimate_value_bytes(stored_result)
+        if entry_bytes > MAX_METHOD_CACHE_TOTAL_BYTES:
+            return result
 
         settled_ms = time.monotonic() * 1000
-        if len(cache) >= max_entries:
-            expired = [k for k, (_, ts) in cache.items() if (settled_ms - ts) >= max_age_ms]
+        _evict_key(key)
+        if len(cache) >= max_entries or total_bytes + entry_bytes > MAX_METHOD_CACHE_TOTAL_BYTES:
+            expired = [
+                k for k, (_, ts, _) in cache.items() if (settled_ms - ts) >= max_age_ms
+            ]
             for k in expired:
-                cache.pop(k, None)
-            if len(cache) >= max_entries:
-                oldest = next(iter(cache), None)
-                if oldest is not None:
-                    cache.pop(oldest, None)
+                _evict_key(k)
+            while (
+                len(cache) >= max_entries
+                or total_bytes + entry_bytes > MAX_METHOD_CACHE_TOTAL_BYTES
+            ) and cache:
+                oldest = next(iter(cache))
+                _evict_key(oldest)
 
-        cache[key] = (result, settled_ms)
+        cache[key] = (stored_result, settled_ms, entry_bytes)
+        total_bytes += entry_bytes
         return result
 
     return memoized

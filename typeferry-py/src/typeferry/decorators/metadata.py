@@ -26,6 +26,7 @@ class MethodMetadata:
     is_method: bool = False
     protected: bool | None = None
     public: bool = False
+    sensitive: bool = False
     cache: bool = False
     cache_max_age_ms: int | None = None
     no_cache: bool = False
@@ -36,16 +37,15 @@ class MethodMetadata:
 def get_method_metadata(fn: Callable[..., Any]) -> MethodMetadata:
     """Return (or create) the :class:`MethodMetadata` for a function."""
 
-    import contextlib
-
     metadata: MethodMetadata | None = getattr(fn, _ATTR, None)
     if metadata is None:
         metadata = MethodMetadata()
-        # Some callables (e.g. bound methods on built-in types) don't
-        # allow attribute assignment; fall back to returning the stub
-        # the caller can discard.
-        with contextlib.suppress(AttributeError, TypeError):
+        try:
             setattr(fn, _ATTR, metadata)
+        except (AttributeError, TypeError) as exc:
+            raise TypeError(
+                f"Cannot attach TypeFerry decorator metadata to {fn!r}"
+            ) from exc
     return metadata
 
 
@@ -61,8 +61,19 @@ class ClassMetadata:
 
 
 def get_class_metadata(cls: type) -> ClassMetadata:
-    metadata: ClassMetadata | None = getattr(cls, _CLASS_ATTR, None)
-    if metadata is None:
+    own: ClassMetadata | None = cls.__dict__.get(_CLASS_ATTR)
+    if own is not None:
+        return own
+
+    inherited: ClassMetadata | None = getattr(cls, _CLASS_ATTR, None)
+    if isinstance(inherited, ClassMetadata):
+        metadata = ClassMetadata(
+            namespace=inherited.namespace,
+            protected_default=inherited.protected_default,
+            cache_default=inherited.cache_default,
+            cache_max_age_default_ms=inherited.cache_max_age_default_ms,
+        )
+    else:
         metadata = ClassMetadata()
-        setattr(cls, _CLASS_ATTR, metadata)
+    setattr(cls, _CLASS_ATTR, metadata)
     return metadata

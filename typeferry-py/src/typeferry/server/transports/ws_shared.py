@@ -82,6 +82,7 @@ async def handle_rpc(
 
     try:
         result = await method_instance.exec(params, node)
+        await send_response(node, rpc_id, result=result)
     except PublicError as err:
         await send_response(node, rpc_id, error=err.message)
         return
@@ -113,8 +114,6 @@ async def handle_rpc(
         )
         await send_response(node, rpc_id, error=Errors.INTERNAL_ERROR.value)
         return
-
-    await send_response(node, rpc_id, result=result)
 
 
 async def handle_rpc_void(

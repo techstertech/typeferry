@@ -17,6 +17,31 @@ def _reject_json_constant(value: str) -> NoReturn:
     raise ValueError(f"Invalid JSON number constant: {value}")
 
 
+def _check_structural_depth(source: str, max_depth: int = MAX_EJSON_DEPTH) -> None:
+    if source.count("{") + source.count("[") <= max_depth:
+        return
+    depth = 0
+    in_string = False
+    escaped = False
+    for ch in source:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            continue
+        if ch == '"':
+            in_string = True
+        elif ch in "{[":
+            depth += 1
+            if depth > max_depth:
+                raise ValueError("EJSON nesting depth exceeds maximum")
+        elif ch in "}]" and depth > 0:
+            depth -= 1
+
+
 def _check_depth(value: Any, max_depth: int = MAX_EJSON_DEPTH, depth: int = 0) -> None:
     if isinstance(value, (dict, list)):
         if depth >= max_depth:
@@ -34,7 +59,11 @@ def parse(source: str) -> Any:
 
     if not isinstance(source, str):
         raise TypeError("EJSON.parse argument should be a string")
-    decoded = json.loads(source, parse_constant=_reject_json_constant)
+    _check_structural_depth(source, MAX_EJSON_DEPTH)
+    try:
+        decoded = json.loads(source, parse_constant=_reject_json_constant)
+    except RecursionError as exc:
+        raise ValueError("EJSON nesting depth exceeds maximum") from exc
     _check_depth(decoded)
     return from_json_value(decoded)
 

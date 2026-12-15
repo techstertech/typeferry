@@ -34,6 +34,7 @@ from typeferry.decorators.namespace import namespace
 from typeferry.decorators.protected import protected, public
 from typeferry.decorators.register import register
 from typeferry.decorators.schema import schema
+from typeferry.decorators.sensitive import sensitive
 from typeferry.decorators.use import use
 
 __all__ = [
@@ -47,5 +48,6 @@ __all__ = [
     "public",
     "register",
     "schema",
+    "sensitive",
     "use",
 ]

@@ -54,6 +54,7 @@ if TYPE_CHECKING:
 
 _log = logging.getLogger(__name__)
 DEFAULT_MAX_WS_MESSAGE_BYTES = 1024 * 1024
+DEFAULT_MAX_CONCURRENT_RPCS = 64
 
 
 class StarletteSocket:
@@ -62,10 +63,12 @@ class StarletteSocket:
     + stable identity).
     """
 
-    __slots__ = ("_ws", "readyState")
+    __slots__ = ("_send_lock", "_ws", "_ws_closed", "readyState")
 
     def __init__(self, ws: WebSocket) -> None:
         self._ws = ws
+        self._ws_closed = False
+        self._send_lock = asyncio.Lock()
         self.readyState: int = SocketState.OPEN
 
     def _update_ready_state(self) -> None:
@@ -78,18 +81,23 @@ class StarletteSocket:
             self.readyState = SocketState.CLOSED
 
     async def send(self, data: str) -> None:
-        self._update_ready_state()
-        if self.readyState != SocketState.OPEN:
-            return
-        try:
-            await asyncio.wait_for(self._ws.send_text(data), timeout=5.0)
-        except Exception:
-            self.readyState = SocketState.CLOSED
+        send_failed = False
+        async with self._send_lock:
+            self._update_ready_state()
+            if self.readyState != SocketState.OPEN or self._ws_closed:
+                return
+            try:
+                await asyncio.wait_for(self._ws.send_text(data), timeout=5.0)
+            except Exception:
+                send_failed = True
+        if send_failed:
+            await self.close(code=1001)
 
     async def close(self, code: int = 1000) -> None:
-        if self.readyState == SocketState.CLOSED:
-            return
         self.readyState = SocketState.CLOSED
+        if self._ws_closed:
+            return
+        self._ws_closed = True
         with contextlib.suppress(Exception):
             await self._ws.close(code=code)
 
@@ -118,6 +126,7 @@ class WebSocketTransport:
         *,
         allow_originless: bool = False,
         max_message_bytes: int = DEFAULT_MAX_WS_MESSAGE_BYTES,
+        max_concurrent_rpcs: int = DEFAULT_MAX_CONCURRENT_RPCS,
         rate_limit: RateLimit | bool | None = True,
         allow_query_token: bool = True,
     ) -> None:
@@ -127,6 +136,12 @@ class WebSocketTransport:
             or max_message_bytes <= 0
         ):
             raise ValueError("max_message_bytes must be a positive integer")
+        if (
+            isinstance(max_concurrent_rpcs, bool)
+            or not isinstance(max_concurrent_rpcs, int)
+            or max_concurrent_rpcs <= 0
+        ):
+            raise ValueError("max_concurrent_rpcs must be a positive integer")
         warn_if_origins_omitted_in_production("WebSocket", origins)
         self.server = server
         self.rooms = RoomRegistry()
@@ -134,6 +149,7 @@ class WebSocketTransport:
         self.origins = None if origins is None else set(origins)
         self.allow_originless = allow_originless
         self.max_message_bytes = max_message_bytes
+        self.max_concurrent_rpcs = max_concurrent_rpcs
         self.allow_query_token = bool(allow_query_token)
         if rate_limit is True:
             self.rate_limit: RateLimit | None = RateLimit()
@@ -199,6 +215,7 @@ class WebSocketTransport:
             else None
         )
 
+        in_flight_tasks: set[asyncio.Task[None]] = set()
         try:
             await authenticate_node(
                 self.server,
@@ -211,7 +228,7 @@ class WebSocketTransport:
                     query={name: value for name, value in ws.query_params.items()},
                 ),
             )
-            await self._receive_loop(node, ws, socket, limiter)
+            await self._receive_loop(node, ws, socket, limiter, in_flight_tasks)
         except WebSocketDisconnect:
             pass
         except Exception:
@@ -219,6 +236,10 @@ class WebSocketTransport:
             self.server.emit_server_event(ServerEvents.SOCKET_ERROR, node)
         finally:
             ping_task.cancel()
+            for task in list(in_flight_tasks):
+                task.cancel()
+            if in_flight_tasks:
+                await asyncio.gather(*in_flight_tasks, return_exceptions=True)
             self._ping_tasks.pop(id(socket), None)
             self._pong_received.pop(id(socket), None)
             self.rooms.leave_all(socket)
@@ -231,10 +252,14 @@ class WebSocketTransport:
         ws: WebSocket,
         socket: StarletteSocket,
         limiter: SlidingWindowLimiter | None = None,
+        in_flight_tasks: set[asyncio.Task[None]] | None = None,
     ) -> None:
-        while True:
+        tasks = in_flight_tasks if in_flight_tasks is not None else set()
+        while socket.readyState == SocketState.OPEN and not node._closed:
             message = await ws.receive()
             if message.get("type") == "websocket.disconnect":
+                return
+            if socket.readyState != SocketState.OPEN or node._closed:
                 return
             raw_bytes = message.get("bytes")
             if raw_bytes is not None:
@@ -277,25 +302,40 @@ class WebSocketTransport:
                     if isinstance(rpc_id, str) and rpc_id:
                         await send_response(node, rpc_id, error=Errors.INVALID_REQUEST.value)
                     continue
-                await handle_rpc(
-                    self.server,
-                    node,
-                    rpc_id,
-                    method_name,
-                    envelope.get("params"),
+                if len(tasks) >= self.max_concurrent_rpcs:
+                    await send_response(
+                        node, rpc_id, error=Errors.RATE_LIMIT_EXCEEDED.value
+                    )
+                    continue
+                task = asyncio.create_task(
+                    handle_rpc(
+                        self.server,
+                        node,
+                        rpc_id,
+                        method_name,
+                        envelope.get("params"),
+                    )
                 )
+                tasks.add(task)
+                task.add_done_callback(tasks.discard)
             elif msg_type == "rpc:void":
                 method_name = envelope.get("method")
                 if not isinstance(method_name, str) or not method_name:
                     continue
                 if limiter is not None and not limiter.try_consume(node.uuid)[0]:
                     continue
-                await handle_rpc_void(
-                    self.server,
-                    node,
-                    method_name,
-                    envelope.get("params"),
+                if len(tasks) >= self.max_concurrent_rpcs:
+                    continue
+                task = asyncio.create_task(
+                    handle_rpc_void(
+                        self.server,
+                        node,
+                        method_name,
+                        envelope.get("params"),
+                    )
                 )
+                tasks.add(task)
+                task.add_done_callback(tasks.discard)
             elif msg_type == "pong":
                 self._pong_received[id(socket)] = True
             elif msg_type == "ping":

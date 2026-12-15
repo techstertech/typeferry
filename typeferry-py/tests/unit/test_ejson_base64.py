@@ -65,3 +65,10 @@ def test_invalid_length_rejected() -> None:
 def test_invalid_char_rejected() -> None:
     with pytest.raises(ValueError, match="character"):
         decode_base64("!!!!")
+
+
+def test_non_zero_padding_bits_rejected() -> None:
+    with pytest.raises(ValueError, match="padding"):
+        decode_base64("YR==")
+    with pytest.raises(ValueError, match="padding"):
+        decode_base64("YWI=") is not None and decode_base64("YWJ=")

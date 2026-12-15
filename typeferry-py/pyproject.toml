@@ -29,7 +29,9 @@ redis = [
   "redis>=5.2",
 ]
 auth = [
+  "cryptography>=44.0",
   "google-auth>=2.38",
+  "httpx>=0.28",
   # Constrain vulnerable transitive releases used by the auth integrations.
   "certifi>=2026.10.18",
   "pyasn1>=0.6.5",

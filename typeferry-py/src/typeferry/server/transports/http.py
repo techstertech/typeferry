@@ -73,6 +73,24 @@ def _discard_auth_error(task: asyncio.Task[Any]) -> None:
         task.exception()
 
 
+class _DuplicateOriginGuardMiddleware:
+    """Reject duplicate Origin headers before CORSMiddleware processes OPTIONS."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope.get("type") == "http":
+            origin_count = sum(
+                1 for name, _ in scope.get("headers", ()) if name.lower() == b"origin"
+            )
+            if origin_count > 1:
+                response = Response("", status_code=403)
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
 class HttpTransport:
     """Starlette-backed HTTP transport bound to a :class:`Server`.
 
@@ -118,6 +136,9 @@ class HttpTransport:
         ):
             raise ValueError("auth_timeout_ms must be a positive integer")
 
+        if origins is not None and "*" in origins:
+            raise ValueError("Wildcard '*' is not allowed in HttpTransport origins")
+
         warn_if_origins_omitted_in_production("HTTP", origins)
 
         self.server = server
@@ -147,11 +168,12 @@ class HttpTransport:
             middleware.append(
                 Middleware(SecurityHeadersMiddleware, headers=resolved_security_headers)
             )
-        if origins is not None:
+        middleware.append(Middleware(_DuplicateOriginGuardMiddleware))
+        if self.origins is not None:
             middleware.append(
                 Middleware(
                     CORSMiddleware,
-                    allow_origins=origins,
+                    allow_origins=self.origins,
                     allow_credentials=True,
                     allow_methods=["POST", "OPTIONS"],
                     allow_headers=[
@@ -237,6 +259,18 @@ class HttpTransport:
                 )
 
             result = await method.exec(payload.get("params"), node)
+            # Encode inside try so non-EJSON or over-deep results return INTERNAL_ERROR.
+            response_body: dict[str, Any] = {
+                "type": PayloadType.RESULT.value,
+                "method": method_name,
+                "result": result,
+            }
+            if uuid is not None:
+                response_body["uuid"] = uuid
+            return _ejson_response(
+                response_body,
+                headers=self._drain_response_headers(node),
+            )
         except PublicError as err:
             # PublicError: TS envelope carries uuid, no method.
             return self._error(
@@ -289,27 +323,11 @@ class HttpTransport:
                 uuid,
                 None,
                 is_void,
-                headers=self._drain_response_headers(node) if node is not None else None,
+                headers=self._drain_safe_response_headers(node) if node is not None else None,
             )
         finally:
             if node is not None:
                 self.server._remove_client_from_user_index(node)
-
-        # Per PROTOCOL.md §2.1.3 / TS parity: void suppresses error
-        # responses, NOT success responses. The success body is always
-        # returned (callers that truly want silence should use the WS
-        # transport's rpc:void, which IS fully silent).
-        response_body: dict[str, Any] = {
-            "type": PayloadType.RESULT.value,
-            "method": method_name,
-            "result": result,
-        }
-        if uuid is not None:
-            response_body["uuid"] = uuid
-        return _ejson_response(
-            response_body,
-            headers=self._drain_response_headers(node),
-        )
 
     # ------------------------------------------------------------------
     # Helpers
@@ -393,6 +411,13 @@ class HttpTransport:
         )
         return list(pending)
 
+    def _drain_safe_response_headers(self, node: ClientNode) -> list[tuple[str, str]]:
+        return [
+            (name, value)
+            for name, value in self._drain_response_headers(node)
+            if _is_safe_header_pair(name, value)
+        ]
+
     def _error(
         self,
         message: str,
@@ -462,6 +487,23 @@ def _parse_transport(body: str) -> dict[str, Any] | None:
     return decoded
 
 
+def _is_safe_header_pair(name: str, value: str) -> bool:
+    if not name or any(ch in name for ch in ("\r", "\n", "\x00", ":")):
+        return False
+    return not any(ch in value for ch in ("\r", "\n", "\x00"))
+
+
+def _append_validated_headers(
+    response: Response, headers: list[tuple[str, str]] | None
+) -> None:
+    if not headers:
+        return
+    for name, value in headers:
+        if not _is_safe_header_pair(name, value):
+            raise ValueError(f"Invalid response header: {name!r}")
+        response.headers.append(name, value)
+
+
 def _ejson_response(
     body: dict[str, Any], *, headers: list[tuple[str, str]] | None = None
 ) -> Response:
@@ -471,17 +513,13 @@ def _ejson_response(
         status_code=200,
         media_type="text/plain; charset=utf-8",
     )
-    if headers:
-        for name, value in headers:
-            response.headers.append(name, value)
+    _append_validated_headers(response, headers)
     return response
 
 
 def _empty_200(*, headers: list[tuple[str, str]] | None = None) -> Response:
     response = Response("", status_code=200, media_type="text/plain; charset=utf-8")
-    if headers:
-        for name, value in headers:
-            response.headers.append(name, value)
+    _append_validated_headers(response, headers)
     return response
 
 

@@ -11,16 +11,19 @@ padding, URL-safe handling, and whitespace than the TS implementation.
 
 from __future__ import annotations
 
+import base64
+import binascii
+
 BASE64_ALPHABET = (
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 )
 
 _INVALID_CHAR = 0xFF
+_URLSAFE_TRANSLATE = str.maketrans("-_", "+/")
 
 _LOOKUP = bytearray([_INVALID_CHAR] * 256)
 for _i, _c in enumerate(BASE64_ALPHABET):
     _LOOKUP[ord(_c)] = _i
-# Accept URL-safe input as well.
 _LOOKUP[ord("-")] = 62
 _LOOKUP[ord("_")] = 63
 
@@ -61,49 +64,22 @@ def decode_base64(value: str) -> bytes:
 
     if len(value) % 4 != 0:
         raise ValueError("Invalid base64 string length")
+    if not value:
+        return b""
 
     pad_index = value.find("=")
     if pad_index != -1:
         pad_count = len(value) - pad_index
         if pad_count not in (1, 2) or value[pad_index:] != "=" * pad_count:
             raise ValueError("Invalid base64 padding")
-    valid_length = len(value) if pad_index == -1 else pad_index
-    placeholder_length = 0 if valid_length == len(value) else 4 - (valid_length % 4)
-
-    output_length = (valid_length + placeholder_length) * 3 // 4 - placeholder_length
-    out = bytearray(output_length)
-
-    byte_index = 0
-    end = valid_length - 4 if placeholder_length > 0 else valid_length
-    index = 0
-    while index < end:
-        chunk = (
-            (_read_char(value, index) << 18)
-            | (_read_char(value, index + 1) << 12)
-            | (_read_char(value, index + 2) << 6)
-            | _read_char(value, index + 3)
-        )
-        out[byte_index] = (chunk >> 16) & 0xFF
-        out[byte_index + 1] = (chunk >> 8) & 0xFF
-        out[byte_index + 2] = chunk & 0xFF
-        byte_index += 3
-        index += 4
-
-    if placeholder_length == 2:
-        b0 = _read_char(value, index)
-        b1 = _read_char(value, index + 1)
-        if (b1 & 0x0F) != 0:
+        last_code = _read_char(value, pad_index - 1)
+        if (pad_count == 2 and (last_code & 0x0F) != 0) or (
+            pad_count == 1 and (last_code & 0x03) != 0
+        ):
             raise ValueError("Invalid base64 padding bits")
-        chunk = (b0 << 2) | (b1 >> 4)
-        out[byte_index] = chunk & 0xFF
-    elif placeholder_length == 1:
-        b0 = _read_char(value, index)
-        b1 = _read_char(value, index + 1)
-        b2 = _read_char(value, index + 2)
-        if (b2 & 0x03) != 0:
-            raise ValueError("Invalid base64 padding bits")
-        chunk = (b0 << 10) | (b1 << 4) | (b2 >> 2)
-        out[byte_index] = (chunk >> 8) & 0xFF
-        out[byte_index + 1] = chunk & 0xFF
 
-    return bytes(out)
+    normalized = value.translate(_URLSAFE_TRANSLATE) if ("-" in value or "_" in value) else value
+    try:
+        return base64.b64decode(normalized, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError("Invalid base64 character") from exc

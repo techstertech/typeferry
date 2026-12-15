@@ -38,6 +38,7 @@ class ClientNode:
     remote_address: str
     user_agent: str
     is_server: bool
+    auth_epoch: int
     _closed: bool
 
     def __init__(
@@ -58,6 +59,7 @@ class ClientNode:
         self.remote_address = ""
         self.user_agent = ""
         self.is_server = False
+        self.auth_epoch = 0
         self._closed = False
 
         if headers:
@@ -73,6 +75,7 @@ class ClientNode:
 
     @authenticated.setter
     def authenticated(self, value: bool) -> None:
+        self.auth_epoch += 1
         self.is_authenticated = value
         if not value:
             self.set_context(None)
@@ -88,6 +91,7 @@ class ClientNode:
         index to take effect.
         """
 
+        self.auth_epoch += 1
         self.context = context if (self.authenticated and context) else {}
         self._refresh_user_id()
 
@@ -172,6 +176,10 @@ class ClientNode:
         if self._closed:
             return
         self._closed = True
+        self.authenticated = False
+
+        if self.socket is not None and self.server.websocket_transport is not None:
+            self.server.websocket_transport.rooms.leave_all(self.socket)
 
         if self.socket is not None:
             close = self.socket.close()

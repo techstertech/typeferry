@@ -324,7 +324,9 @@ async def test_session_and_jwt_hardening(monkeypatch: pytest.MonkeyPatch) -> Non
 
 @pytest.mark.asyncio
 async def test_redis_channel_type_validation_and_parallel_propagate() -> None:
-    from typeferry.server.transports.redis import RedisTransport
+    from typeferry.server.transports.redis import (
+        RedisTransport,
+    )
 
     server = Server(ServerOptions())
     transport = WebSocketTransport(server)
@@ -487,7 +489,9 @@ async def test_python_post_review_hardening_regressions() -> None:
     # 6) Redis _listen ignores unknown channel without allocating Server.channels entry and falsy bad channel
     r_srv = Server(ServerOptions())
     r_srv.add_event("ping")
-    from typeferry.server.transports.redis import RedisTransport
+    from typeferry.server.transports.redis import (
+        RedisTransport,
+    )
 
     rt = RedisTransport(r_srv)
 
@@ -776,3 +780,193 @@ async def test_p2_security_hardening_and_parity(
             }
 
     await rt_signed._listen(TamperedFeed())
+
+
+@pytest.mark.asyncio
+async def test_wave2_py_security_regressions() -> None:
+    from typeferry.server.transports.redis import (
+        RedisTransport,
+        build_redis_envelope,
+        parse_redis_envelope,
+    )
+    from typeferry.server.transports.websocket import StarletteSocket
+
+    # 1) Non-ASCII sig in Redis envelope must be rejected cleanly and not kill _listen
+    assert (
+        parse_redis_envelope(
+            json.dumps(
+                {
+                    "event": "live.feed",
+                    "channel": "room-1",
+                    "message": '{"t":"event"}',
+                    "sig": "🔥",
+                }
+            ),
+            signing_secret="test-secret",
+        )
+        is None
+    )
+    delivered: list[str] = []
+    srv = Server(ServerOptions())
+    ws_t = WebSocketTransport(srv)
+    srv.websocket_transport = ws_t
+    srv.add_event("live.feed")
+
+    class GoodSock:
+        readyState = SocketState.OPEN
+
+        async def send(self, data: str) -> None:
+            delivered.append(data)
+
+        async def close(self, code: int = 1000) -> None:
+            self.readyState = SocketState.CLOSED
+
+    ws_t.rooms.join(GoodSock(), get_room_name("room-1", "live.feed"))
+    rt = RedisTransport(srv, signing_secret="test-secret")
+    valid_frame = build_redis_envelope(
+        "live.feed",
+        "room-1",
+        '{"t":"event","ok":true}',
+        signing_secret="test-secret",
+    )
+
+    class MixedFeed:
+        async def listen(self) -> Any:
+            yield {
+                "type": "message",
+                "data": json.dumps(
+                    {
+                        "event": "live.feed",
+                        "channel": "room-1",
+                        "message": "{}",
+                        "sig": "🔥",
+                    }
+                ),
+            }
+            yield {"type": "message", "data": valid_frame}
+
+    await rt._listen(MixedFeed())
+    assert delivered == ['{"t":"event","ok":true}']
+
+    # 2) StarletteSocket closes underlying WS even after send() timeout/failure
+    class FailingWS:
+        client_state = None
+        application_state = None
+
+        def __init__(self) -> None:
+            self.closed_codes: list[int] = []
+
+        async def send_text(self, _data: str) -> None:
+            raise TimeoutError("send stalled")
+
+        async def close(self, code: int = 1000) -> None:
+            self.closed_codes.append(code)
+
+    failing_ws = FailingWS()
+    ssock = StarletteSocket(failing_ws)  # type: ignore[arg-type]
+    await ssock.send("hello")
+    assert ssock.readyState == SocketState.CLOSED
+    assert failing_ws.closed_codes == [1001]
+
+    # 3) Server.set_auth marks rpc:login as sensitive
+    from typeferry.server.server import AuthSetup
+
+    auth_srv = Server(ServerOptions())
+    auth_srv.set_auth(
+        AuthSetup(
+            auth=lambda _n, _c: False,
+            log_in=lambda _n, _p: {"token": "jwt-secret"},
+        )
+    )
+    events_log: list[dict[str, Any]] = []
+    auth_srv.on_server_event(ServerEvents.METHOD_EXECUTION, events_log.append)
+    await auth_srv.call("rpc:login", {"password": "pw"})
+    assert events_log[-1]["params"] == "[REDACTED]"
+    assert events_log[-1]["result"] == "[REDACTED]"
+
+    # 4) HttpTransport rejects wildcard '*', rejects duplicate Origin on OPTIONS, and guards encode errors
+    with pytest.raises(ValueError, match="Wildcard"):
+        HttpTransport(auth_srv, origins=["*"])
+
+    auth_srv.add_method("bad.return", lambda _n, _p: {1, 2, 3})
+    http_t = HttpTransport(auth_srv, origins=["https://app.example"])
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(http_t.app), base_url="http://test"
+    ) as client:
+        dup_opt = await client.request(
+            "OPTIONS",
+            "/__h",
+            headers=[
+                ("Origin", "https://app.example"),
+                ("Origin", "https://evil.example"),
+                ("Access-Control-Request-Method", "POST"),
+            ],
+        )
+        assert dup_opt.status_code == 403
+
+        bad_res = await client.post(
+            "/__h",
+            headers={"Origin": "https://app.example"},
+            content=json.dumps({"payload": {"uuid": "u1", "method": "bad.return"}}),
+        )
+        assert bad_res.status_code == 200
+        assert json.loads(bad_res.text)["message"] == Errors.INTERNAL_ERROR.value
+
+    # 5) WS Presentation.encode errors return INTERNAL_ERROR instead of killing connection
+    ws_srv = Server(ServerOptions())
+    ws_srv.add_method("bad.ws", lambda _n, _p: object())
+    ws_srv.add_method("ok.ws", lambda _n, _p: "alive")
+    ws_enc_t = WebSocketTransport(ws_srv)
+    ws_srv.websocket_transport = ws_enc_t
+    with (
+        TestClient(Starlette(routes=ws_enc_t.routes())) as tc,
+        tc.websocket_connect(TYPEFERRY_WS_PATH) as ws,
+    ):
+        assert ws.receive_json() == {"t": "auth", "authenticated": False}
+        ws.send_text(json.dumps({"t": "rpc", "id": "b1", "method": "bad.ws"}))
+        err_frame = ws.receive_json()
+        assert err_frame["id"] == "b1"
+        assert err_frame["error"] == Errors.INTERNAL_ERROR.value
+        ws.send_text(json.dumps({"t": "rpc", "id": "g1", "method": "ok.ws"}))
+        ok_frame = ws.receive_json()
+        assert ok_frame == {"t": "rpc:res", "id": "g1", "result": "alive"}
+
+    # 6) Method cache deep-copies values and skips >16 KiB keys
+    cache_calls = 0
+
+    def get_obj(_n: Any, _p: Any) -> dict[str, Any]:
+        nonlocal cache_calls
+        cache_calls += 1
+        return {"items": [1]}
+
+    m_srv = Server(ServerOptions())
+    m_srv.add_method("cached.obj", get_obj, MethodOptions(cache=True))
+    anon = ClientNode(m_srv)
+    first_val = await m_srv.call_method_on_node("cached.obj", {"k": 1}, anon)
+    first_val["items"].append(999)
+    second_val = await m_srv.call_method_on_node("cached.obj", {"k": 1}, anon)
+    assert second_val == {"items": [1]}
+    assert cache_calls == 1
+
+    big_key = "x" * (17 * 1024)
+    await m_srv.call_method_on_node("cached.obj", big_key, anon)
+    await m_srv.call_method_on_node("cached.obj", big_key, anon)
+    assert cache_calls == 3
+
+    # 7) rpc:on TOCTOU auth_epoch blocks concurrent logout on non-protected event
+    ep_srv = Server(ServerOptions())
+    ep_ws = WebSocketTransport(ep_srv)
+    ep_srv.websocket_transport = ep_ws
+
+    async def mutating_check(n: ClientNode, _ev: str, _ch: str) -> bool:
+        n.authenticated = False
+        return True
+
+    ep_srv.add_event("pub.feed", EventOptions(should_subscribe=mutating_check))
+    ep_sock = GoodSock()
+    ep_node = ClientNode(ep_srv, socket=ep_sock)
+    ep_node.authenticated = True
+    res = await ep_srv.call_method_on_node(
+        "rpc:on", {"events": ["pub.feed"]}, ep_node
+    )
+    assert res == {"pub.feed": False}

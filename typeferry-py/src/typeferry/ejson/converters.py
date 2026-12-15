@@ -151,6 +151,11 @@ _DATE_CONVERTER = Converter(
 
 
 _VALID_FLAG_CHARS = set("gimuy")
+MAX_REGEXP_PATTERN_LENGTH = 1024
+
+
+def _utf16_length(value: str) -> int:
+    return len(value.encode("utf-16-le")) // 2
 
 
 def _sanitize_flags(raw: str) -> str:
@@ -175,6 +180,8 @@ def _regexp_from_json(obj: dict[str, Any]) -> EJSONRegExp:
     flags = obj["$flags"]
     if not isinstance(source, str) or not isinstance(flags, str):
         raise ValueError("$regexp and $flags must be strings")
+    if _utf16_length(source) > MAX_REGEXP_PATTERN_LENGTH:
+        raise ValueError("$regexp pattern exceeds maximum length")
     return EJSONRegExp(source=source, flags=_sanitize_flags(flags))
 
 

@@ -49,11 +49,15 @@ class SessionManager(Protocol):
 class InMemorySessionManager:
     """Reference implementation for single-instance deployments and tests."""
 
+    _MAX_SESSIONS = 10_000
+    _SWEEP_COOLDOWN_SECONDS = 30.0
+
     def __init__(self, config: AuthConfig) -> None:
         self.config = config
         self._sessions: dict[str, Session] = {}
         self._grace_used_at_ms: dict[str, float] = {}
         self._cleanup_task: asyncio.Task[None] | None = None
+        self._last_sweep_mono: float = 0.0
 
     # ------------------------------------------------------------------
     # Public API
@@ -62,8 +66,7 @@ class InMemorySessionManager:
     async def create_session(
         self, user_id: str, device_info: DeviceInfo | None = None
     ) -> TokenPair:
-        if len(self._sessions) >= 10_000:
-            self._cleanup()
+        self._enforce_capacity()
         family_id = _fresh_id()
         token = _fresh_id()
         session_id = _fresh_id()
@@ -96,7 +99,10 @@ class InMemorySessionManager:
     async def revoke_session(self, session_id: str) -> bool:
         for session in self._sessions.values():
             if session.id == session_id:
-                session.is_revoked = True
+                if session.replaced_by is not None:
+                    self._revoke_family_sync(session.family_id)
+                else:
+                    session.is_revoked = True
                 return True
         return False
 
@@ -177,11 +183,24 @@ class InMemorySessionManager:
     # Internals
     # ------------------------------------------------------------------
 
+    def _enforce_capacity(self) -> None:
+        if len(self._sessions) < self._MAX_SESSIONS:
+            return
+        now_mono = time.monotonic()
+        if (now_mono - self._last_sweep_mono) >= self._SWEEP_COOLDOWN_SECONDS:
+            self._cleanup()
+            self._last_sweep_mono = now_mono
+        while len(self._sessions) >= self._MAX_SESSIONS:
+            oldest = next(iter(self._sessions), None)
+            if oldest is None:
+                break
+            self._sessions.pop(oldest, None)
+            self._grace_used_at_ms.pop(oldest, None)
+
     async def _rotate_session(
         self, session: Session, device_info: DeviceInfo | None
     ) -> TokenPair:
-        if len(self._sessions) >= 10_000:
-            self._cleanup()
+        self._enforce_capacity()
 
         new_token = _fresh_id()
         new_session_id = _fresh_id()

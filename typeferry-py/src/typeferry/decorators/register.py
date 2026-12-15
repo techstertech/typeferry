@@ -90,6 +90,7 @@ def _build_options(method_meta: MethodMetadata, class_meta: Any) -> MethodOption
 
     kwargs: dict[str, Any] = {
         "protected": protected,
+        "sensitive": method_meta.sensitive,
         "cache": cache,
         "middleware": list(method_meta.middleware),
         "schema": method_meta.schema,

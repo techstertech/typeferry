@@ -370,3 +370,137 @@ async def test_refresh_expired_session_returns_none(monkeypatch: pytest.MonkeyPa
     real_time = time.time
     monkeypatch.setattr(time, "time", lambda: real_time() + 2 * 86400)
     assert await manager.refresh_session(pair.refresh_token) is None
+
+
+def test_cookie_env_detection_and_attribute_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("NODE_ENV", raising=False)
+    monkeypatch.delenv("TYPEFERRY_ENV", raising=False)
+    monkeypatch.setenv("PYTHON_ENV", "production")
+    prod_cookie = set_refresh_token_cookie(
+        "tok", CookieOptions(name="rt", max_age_days=7)
+    )
+    assert "Secure" in prod_cookie
+
+    monkeypatch.delenv("PYTHON_ENV", raising=False)
+    monkeypatch.setenv("TYPEFERRY_ENV", "production")
+    assert "Secure" in clear_refresh_token_cookie("rt", same_site="None", secure=True)
+
+    with pytest.raises(ValueError):
+        set_refresh_token_cookie("tok", CookieOptions(name="bad;name", max_age_days=1))
+    with pytest.raises(ValueError):
+        set_refresh_token_cookie(
+            "tok", CookieOptions(name="rt", max_age_days=1, same_site="None", secure=False)
+        )
+    assert get_refresh_token_from_cookie_header("=val", "") is None
+
+
+@pytest.mark.asyncio
+async def test_session_revoke_rotated_family_and_google_oauth_hardening() -> None:
+    import base64 as b64
+    import json as json_mod
+
+    import httpx
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
+    from typeferry.auth.oauth.google import GoogleOAuthConfig, GoogleOAuthProvider
+
+    manager = InMemorySessionManager(_config())
+    pair1 = await manager.create_session("u-rot")
+    pair2 = await manager.refresh_session(pair1.refresh_token)
+    assert pair2 is not None
+    s1 = manager._sessions[pair1.refresh_token]
+    assert await manager.revoke_session(s1.id) is True
+    assert await manager.refresh_session(pair2.refresh_token) is None
+
+    # Google OAuth hardening: strict client_id, email_verified bool, redirect blocking, JWKS caching, nbf
+    with pytest.raises(ValueError):
+        GoogleOAuthProvider(GoogleOAuthConfig(client_id="", client_secret="sec"))
+
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pub_nums = private_key.public_key().public_numbers()
+
+    def _b64u(raw: bytes) -> str:
+        return b64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+    n_bytes = pub_nums.n.to_bytes((pub_nums.n.bit_length() + 7) // 8, "big")
+    e_bytes = pub_nums.e.to_bytes((pub_nums.e.bit_length() + 7) // 8, "big")
+
+    def _sign_id_token(claims: dict[str, Any]) -> str:
+        hdr = _b64u(json_mod.dumps({"alg": "RS256", "kid": "k1"}).encode())
+        bdy = _b64u(json_mod.dumps(claims).encode())
+        signing_input = f"{hdr}.{bdy}".encode("ascii")
+        sig = private_key.sign(signing_input, padding.PKCS1v15(), hashes.SHA256())
+        return f"{hdr}.{bdy}.{_b64u(sig)}"
+
+    jwks_fetches = 0
+    current_claims: dict[str, Any] = {
+        "iss": "https://accounts.google.com",
+        "aud": "cid-1",
+        "sub": "g-sub-1",
+        "email": "u@example.test",
+        "email_verified": "false",
+        "iat": int(time.time()),
+        "exp": int(time.time()) + 300,
+    }
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        nonlocal jwks_fetches
+        if request.url.path == "/redirect":
+            return httpx.Response(302, headers={"Location": "https://evil.example/token"})
+        if request.url.path == "/token":
+            return httpx.Response(200, json={"id_token": _sign_id_token(current_claims)})
+        if request.url.path == "/keys":
+            jwks_fetches += 1
+            return httpx.Response(
+                200,
+                headers={"Cache-Control": "public, max-age=300"},
+                json={
+                    "keys": [
+                        {
+                            "kid": "k1",
+                            "kty": "RSA",
+                            "alg": "RS256",
+                            "use": "sig",
+                            "n": _b64u(n_bytes),
+                            "e": _b64u(e_bytes),
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(404)
+
+    redirect_provider = GoogleOAuthProvider(
+        GoogleOAuthConfig(
+            client_id="cid-1",
+            client_secret="sec-1",
+            token_endpoint="https://google.test/redirect",
+            jwks_endpoint="https://google.test/keys",
+        ),
+        http_transport=httpx.MockTransport(_handler),
+    )
+    with pytest.raises(ValueError, match="HTTP 302"):
+        await redirect_provider.exchange_code("code-1")
+
+    provider = GoogleOAuthProvider(
+        GoogleOAuthConfig(
+            client_id="cid-1",
+            client_secret="sec-1",
+            token_endpoint="https://google.test/token",
+            jwks_endpoint="https://google.test/keys",
+        ),
+        http_transport=httpx.MockTransport(_handler),
+    )
+    # String "false" for email_verified must evaluate to False, not True!
+    user = await provider.exchange_code("code-1")
+    assert user.email_verified is False
+    # Second call reuses cached JWKS.
+    current_claims["email_verified"] = True
+    user2 = await provider.exchange_code("code-2")
+    assert user2.email_verified is True
+    assert jwks_fetches == 1
+
+    # Future nbf outside skew fails.
+    current_claims["nbf"] = int(time.time()) + 600
+    with pytest.raises(ValueError, match="not yet valid"):
+        await provider.exchange_code("code-3")

@@ -58,18 +58,22 @@ async def _rpc_on(server: Server, node: ClientNode | None, params: Any) -> dict[
     if not events:
         return {}
 
+    auth_epoch = node.auth_epoch
     channel_allowed = await _resolve_channel_permission(server, node, channel)
 
     result: dict[str, bool] = {}
     for event_name in events:
         if (
             not channel_allowed
+            or node.auth_epoch != auth_epoch
             or node.socket is None
             or node.socket.readyState != SocketState.OPEN
         ):
             result[event_name] = False
             continue
-        result[event_name] = await _can_subscribe(server, node, event_name, channel)
+        result[event_name] = await _can_subscribe(
+            server, node, event_name, channel, auth_epoch
+        )
     return result
 
 
@@ -109,7 +113,7 @@ async def _rpc_logout(server: Server, node: ClientNode | None, _params: Any) -> 
 
 
 async def _can_subscribe(
-    server: Server, node: ClientNode, event_name: str, channel: str
+    server: Server, node: ClientNode, event_name: str, channel: str, auth_epoch: int
 ) -> bool:
     event = server.events.get(event_name)
     if event is None:
@@ -121,7 +125,9 @@ async def _can_subscribe(
     if not allowed:
         return False
 
-    # Re-check after awaiting in case authentication was revoked mid-flight.
+    # Re-check after awaiting in case authentication or identity changed mid-flight.
+    if node.auth_epoch != auth_epoch:
+        return False
     if event.is_protected and not node.authenticated:
         return False
 

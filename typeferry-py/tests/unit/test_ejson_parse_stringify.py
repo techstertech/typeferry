@@ -81,3 +81,17 @@ def test_mixed_payload_round_trip() -> None:
 def test_ejson_namespace_mirrors_module() -> None:
     assert EJSON.parse is parse
     assert EJSON.stringify is stringify
+
+
+def test_parse_rejects_deep_json_with_value_error_instead_of_recursion_error() -> None:
+    payload = "[" * 20_000 + "1" + "]" * 20_000
+    with pytest.raises(ValueError, match="depth"):
+        parse(payload)
+
+
+def test_regexp_pattern_length_capped_at_1024() -> None:
+    ok_payload = json.dumps({"$regexp": "a" * 1024, "$flags": "g"})
+    assert parse(ok_payload).source == "a" * 1024
+    too_long_payload = json.dumps({"$regexp": "a" * 1025, "$flags": "g"})
+    with pytest.raises(ValueError, match="length"):
+        parse(too_long_payload)

@@ -45,6 +45,7 @@ def cached(obj: Any = None, *, max_age_ms: int = DEFAULT_MAX_AGE_MS) -> Any:
             if callable(inner):
                 meta = get_method_metadata(inner)
                 meta.cache = True
+                meta.no_cache = False
                 meta.cache_max_age_ms = max_age_ms
                 return inner
             raise TypeError("@cached expects a class or callable")
@@ -60,6 +61,7 @@ def cached(obj: Any = None, *, max_age_ms: int = DEFAULT_MAX_AGE_MS) -> Any:
     if callable(obj):
         meta = get_method_metadata(obj)
         meta.cache = True
+        meta.no_cache = False
         meta.cache_max_age_ms = max_age_ms
         return obj
 
