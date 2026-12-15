@@ -15,6 +15,45 @@ interface RequestLike {
   headers?: { cookie?: string }
 }
 
+const COOKIE_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
+const UNSAFE_ATTRIBUTE_CHARS = /[\r\n\0;]/
+const ALLOWED_SAME_SITE = new Map<string, string>([
+  ['strict', 'Strict'],
+  ['lax', 'Lax'],
+  ['none', 'None'],
+])
+
+function validateAndBuildCookieAttributes(
+  options: Pick<CookieOptions, 'name' | 'secure' | 'sameSite' | 'path'>,
+): {
+  readonly name: string
+  readonly secure: boolean
+  readonly sameSite: string
+  readonly path: string
+} {
+  if (!options.name || !COOKIE_NAME_PATTERN.test(options.name)) {
+    throw new Error(`Invalid cookie name: ${options.name}`)
+  }
+
+  const path = options.path ?? '/'
+  if (!path.startsWith('/') || UNSAFE_ATTRIBUTE_CHARS.test(path)) {
+    throw new Error(`Invalid cookie path: ${path}`)
+  }
+
+  const rawSameSite = options.sameSite ?? 'Lax'
+  const sameSite = ALLOWED_SAME_SITE.get(rawSameSite.toLowerCase())
+  if (!sameSite) {
+    throw new Error(`Invalid SameSite cookie attribute: ${rawSameSite}`)
+  }
+
+  const secure = options.secure ?? process.env.NODE_ENV === 'production'
+  if (sameSite === 'None' && !secure) {
+    throw new Error('SameSite=None cookies require Secure=true')
+  }
+
+  return { name: options.name, secure, sameSite, path }
+}
+
 /**
  * Set an HttpOnly refresh token cookie.
  *
@@ -28,23 +67,19 @@ export function setRefreshTokenCookie(
   options: CookieOptions,
 ): void {
   const maxAge = options.maxAgeDays * 24 * 60 * 60
-  const secure = options.secure ?? process.env.NODE_ENV === 'production'
-  /**
-   * Lax prevents CSRF on cross-site POST while still sending the cookie
-   * on same-site navigations and Vite HMR reloads. Strict caused the
-   * refresh cookie to be dropped during dev hot reloads.
-   */
-  const sameSite = options.sameSite ?? 'Lax'
-  const path = options.path ?? '/'
+  if (!Number.isFinite(maxAge) || maxAge < 0) {
+    throw new RangeError('Cookie maxAgeDays must be a non-negative finite number')
+  }
+  const { name, secure, sameSite, path } = validateAndBuildCookieAttributes(options)
 
   // URL-encode token to handle special characters (;, =, etc.)
   const encodedToken = encodeURIComponent(token)
 
   const parts = [
-    `${options.name}=${encodedToken}`,
+    `${name}=${encodedToken}`,
     'HttpOnly',
     `Path=${path}`,
-    `Max-Age=${maxAge}`,
+    `Max-Age=${Math.floor(maxAge)}`,
     `SameSite=${sameSite}`,
   ]
 
@@ -65,12 +100,10 @@ export function clearRefreshTokenCookie(
   res: ResponseLike,
   options: Pick<CookieOptions, 'name' | 'secure' | 'sameSite' | 'path'>,
 ): void {
-  const secure = options.secure ?? process.env.NODE_ENV === 'production'
-  const sameSite = options.sameSite ?? 'Lax'
-  const path = options.path ?? '/'
+  const { name, secure, sameSite, path } = validateAndBuildCookieAttributes(options)
 
   const parts = [
-    `${options.name}=`,
+    `${name}=`,
     'HttpOnly',
     `Path=${path}`,
     'Max-Age=0',
@@ -97,6 +130,7 @@ export function getRefreshTokenFromRequest(
   req: RequestLike,
   cookieName: string,
 ): string | undefined {
+  if (!cookieName) return undefined
   // Check parsed cookies first (if cookie-parser middleware was used)
   // cookie-parser auto-decodes, so no need to decode again
   if (req.cookies?.[cookieName]) {

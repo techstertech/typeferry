@@ -310,4 +310,34 @@ describe('getRefreshTokenFromRequest', () => {
     const result = getRefreshTokenFromRequest(req, 'my.cookie[0]')
     expect(result).toBe('value123')
   })
+
+  it('validates cookie attributes and ignores empty cookieName on extraction', () => {
+    const res = { setHeader: vi.fn() }
+    expect(() =>
+      setRefreshTokenCookie(res, 'tok', {
+        name: 'bad;name',
+        maxAgeDays: 7,
+      }),
+    ).toThrow(/Invalid cookie name/)
+
+    expect(() =>
+      setRefreshTokenCookie(res, 'tok', {
+        name: 'refresh_token',
+        maxAgeDays: 7,
+        sameSite: 'None',
+        secure: false,
+      }),
+    ).toThrow(/Secure=true/)
+
+    expect(() =>
+      clearRefreshTokenCookie(res, {
+        name: 'refresh_token',
+        path: '/ok\r\nevil',
+      }),
+    ).toThrow(/Invalid cookie path/)
+
+    expect(
+      getRefreshTokenFromRequest({ headers: { cookie: '=oops' } }, ''),
+    ).toBeUndefined()
+  })
 })

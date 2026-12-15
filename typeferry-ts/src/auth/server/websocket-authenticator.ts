@@ -79,14 +79,23 @@ export function extractWebSocketCredential(
   const maxLength = options.maxCredentialLength ?? DEFAULT_MAX_CREDENTIAL_LENGTH
   const tokenPattern = options.tokenPattern ?? DEFAULT_JWT_PATTERN
 
-  const native = Object.hasOwn(handshake.headers, headerName)
+  const targetHeaderLower = headerName.toLowerCase()
+  let headerToken: string | undefined
+  let headerMatches = 0
+  for (const [key, value] of Object.entries(handshake.headers)) {
+    if (key.toLowerCase() === targetHeaderLower) {
+      headerMatches += 1
+      headerToken = value
+    }
+  }
+  if (headerMatches > 1) return null
+
+  const native = headerMatches === 1
   const browser = Object.hasOwn(handshake.query, queryParam)
 
   if (native && browser) return null
 
-  const token = native
-    ? handshake.headers[headerName]
-    : handshake.query[queryParam]
+  const token = native ? headerToken : handshake.query[queryParam]
 
   if (!token || token.length > maxLength || !tokenPattern.test(token)) {
     return null

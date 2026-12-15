@@ -172,5 +172,34 @@ describe('createNativeAuthRoutes', () => {
       },
     })
     expect(mismatchOrigin.status).toBe(403)
+
+    // /exchange enforces CSRF checks and application/json Content-Type.
+    const exchangeCrossSite = await router.request('http://app.example/api/native/auth/exchange', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'sec-fetch-site': 'cross-site',
+      },
+      body: JSON.stringify({
+        code: 'a'.repeat(43),
+        codeVerifier: 'v'.repeat(43),
+        redirectUri,
+      }),
+    })
+    expect(exchangeCrossSite.status).toBe(403)
+
+    const exchangeBadMime = await router.request('http://app.example/api/native/auth/exchange', {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain' },
+      body: '{}',
+    })
+    expect(exchangeBadMime.status).toBe(415)
+
+    const authorizeBadMime = await router.request('http://app.example/api/native/auth/authorize', {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain', 'x-api-key': 'valid-browser-jwt' },
+      body: '{}',
+    })
+    expect(authorizeBadMime.status).toBe(415)
   })
 })

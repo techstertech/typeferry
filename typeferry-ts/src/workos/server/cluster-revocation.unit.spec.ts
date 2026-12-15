@@ -137,4 +137,49 @@ describe('createWorkOSClusterRevocation', () => {
       ),
     ).toThrow(/signingSecret/i)
   })
+
+  it('recovers started flag when subscribe rejects and isolates throwing eviction handlers', async () => {
+    const { pubA, subA } = createPubSubPair()
+    let failFirst = true
+    let listenerRef: ((msg: string, ch: string) => void) | undefined
+    const flakySub: WorkOSRedisLike = {
+      ...subA,
+      subscribe: async (channel, listener) => {
+        if (failFirst) {
+          failFirst = false
+          throw new Error('transient redis subscribe failure')
+        }
+        listenerRef = listener
+        await subA.subscribe?.(channel, listener)
+      },
+    }
+
+    const cluster = createWorkOSClusterRevocation(
+      { pub: pubA, sub: flakySub },
+      {
+        evictSession: () => {
+          throw new Error('handler failure')
+        },
+        evictUser: () => 0,
+        evictOrganizationMember: () => 0,
+      },
+    )
+
+    await expect(cluster.start()).rejects.toThrow('transient redis subscribe failure')
+    await expect(cluster.start()).resolves.toBeUndefined()
+
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(() =>
+      listenerRef?.(
+        JSON.stringify({
+          instanceId: 'peer-1',
+          event: { type: 'session.revoked', sessionId: 's1' },
+        }),
+        'typeferry:workos:revocation',
+      ),
+    ).not.toThrow()
+    expect(errSpy).toHaveBeenCalled()
+    errSpy.mockRestore()
+    await cluster.stop()
+  })
 })

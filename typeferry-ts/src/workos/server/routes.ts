@@ -515,52 +515,72 @@ export function mountWorkOSRoutes(app: Hono, deps: WorkOSRouteDeps): void {
     let userId: string | undefined
     let organizationId: string | undefined
 
-    if (sealedCookie) {
-      const resolved = await deps.resolveHttpSession(sealedCookie, {
-        allowRefresh: false,
-      })
-
-      if (resolved.context) {
-        sessionId = resolved.context.sessionId
-        userId = resolved.context.workosUserId
-        organizationId = resolved.context.organizationId ?? undefined
-      }
-
-      try {
-        const cookieSession = deps.workos.userManagement.loadSealedSession({
-          sessionData: sealedCookie,
-          cookiePassword: deps.cookiePassword,
+    try {
+      if (sealedCookie) {
+        const resolved = await deps.resolveHttpSession(sealedCookie, {
+          allowRefresh: false,
         })
-        const absoluteReturnTo = returnToPath
-          ? new URL(returnToPath, new URL(deps.redirectUri).origin).toString()
-          : undefined
-        logoutUrl = await cookieSession.getLogoutUrl(
-          absoluteReturnTo === undefined
-            ? undefined
-            : { returnTo: absoluteReturnTo },
-        )
-      } catch {
-        logoutUrl = null
-      }
 
-      if (sessionId === undefined && logoutUrl !== null) {
+        if (resolved.context) {
+          sessionId = resolved.context.sessionId
+          userId = resolved.context.workosUserId
+          organizationId = resolved.context.organizationId ?? undefined
+        }
+
         try {
-          const fallbackSessionId = new URL(logoutUrl).searchParams.get(
-            'session_id',
+          const cookieSession = deps.workos.userManagement.loadSealedSession({
+            sessionData: sealedCookie,
+            cookiePassword: deps.cookiePassword,
+          })
+          const absoluteReturnTo = returnToPath
+            ? new URL(returnToPath, new URL(deps.redirectUri).origin).toString()
+            : undefined
+          logoutUrl = await cookieSession.getLogoutUrl(
+            absoluteReturnTo === undefined
+              ? undefined
+              : { returnTo: absoluteReturnTo },
           )
-          if (fallbackSessionId && fallbackSessionId.length > 0) {
-            sessionId = fallbackSessionId
-          }
         } catch {
-          // Ignore malformed logout URLs when extracting fallback session_id.
+          logoutUrl = null
+        }
+
+        if (sessionId === undefined && logoutUrl !== null) {
+          try {
+            const fallbackSessionId = new URL(logoutUrl).searchParams.get(
+              'session_id',
+            )
+            if (fallbackSessionId && fallbackSessionId.length > 0) {
+              sessionId = fallbackSessionId
+            }
+          } catch {
+            // Ignore malformed logout URLs when extracting fallback session_id.
+          }
+        }
+
+        if (sessionId && deps.workos.userManagement.revokeSession) {
+          try {
+            await deps.workos.userManagement.revokeSession({ sessionId })
+          } catch (error) {
+            console.error(
+              '[TypeFerry/WorkOS] Remote WorkOS session revocation failed:',
+              error,
+            )
+          }
         }
       }
-
+    } finally {
       if (sessionId) {
-        await deps.revocationStore.markSessionRevoked(
-          sessionId,
-          deps.revocationTtlMs,
-        )
+        try {
+          await deps.revocationStore.markSessionRevoked(
+            sessionId,
+            deps.revocationTtlMs,
+          )
+        } catch (error) {
+          console.error(
+            '[TypeFerry/WorkOS] Session revocation store write failed:',
+            error,
+          )
+        }
         deps.evictSession(sessionId, userId)
 
         if (deps.onRevocation) {
@@ -570,12 +590,19 @@ export function mountWorkOSRoutes(app: Hono, deps: WorkOSRouteDeps): void {
             ...(userId === undefined ? {} : { userId }),
             ...(organizationId === undefined ? {} : { organizationId }),
           }
-          await deps.onRevocation(event)
+          try {
+            await deps.onRevocation(event)
+          } catch (error) {
+            console.error(
+              '[TypeFerry/WorkOS] Logout revocation listener failed:',
+              error,
+            )
+          }
         }
       }
-    }
 
-    appendSetCookie(c, clearSessionCookieHeader(deps.cookieConfig))
+      appendSetCookie(c, clearSessionCookieHeader(deps.cookieConfig))
+    }
 
     const body: WorkOSLogoutEnvelope = { logoutUrl }
     return c.json(body, 200)

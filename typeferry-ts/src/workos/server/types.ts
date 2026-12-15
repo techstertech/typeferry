@@ -179,6 +179,10 @@ export interface WorkOSClientLike {
       readonly sessionData: string
       readonly cookiePassword: string
     }): WorkOSCookieSessionLike
+    /**
+     * Optional server-side session revocation API exposed by WorkOS user management.
+     */
+    revokeSession?(options: { readonly sessionId: string }): Promise<void>
   }
   readonly webhooks?: {
     constructEvent(options: {

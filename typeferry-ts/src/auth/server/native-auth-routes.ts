@@ -50,6 +50,8 @@ export interface NativeAuthRoutesOptions<TGrantValue> {
   readonly redirectUris: readonly string[]
   /** Cookie configuration for the native HttpOnly refresh token cookie. */
   readonly cookie: CookieOptions
+  /** Allowed browser origins permitted on credentialed/state-changing routes. */
+  readonly allowedOrigins?: readonly string[]
   /** Route paths (default: `/api/native/auth/{authorize,exchange,refresh,logout}`). */
   readonly endpoints?: NativeAuthEndpoints
   /** Custom user-facing error copy overriding built-in defaults. */
@@ -112,6 +114,41 @@ function readCookieToken(
 
 function resolveResponseCookieAdapter(c: Context) {
   return { setHeader: (name: string, value: string) => c.header(name, value) }
+}
+
+function isJsonContentType(c: Context): boolean {
+  const raw = c.req.header('content-type')
+  if (!raw) return false
+  const mime = raw.split(';', 1)[0]?.trim().toLowerCase()
+  return mime === 'application/json'
+}
+
+function isAllowedNativeOrigin(
+  c: Context,
+  allowedOrigins: readonly string[] | undefined,
+): boolean {
+  const secFetchSite = c.req.header('sec-fetch-site')?.trim().toLowerCase()
+  if (
+    secFetchSite !== undefined &&
+    secFetchSite !== 'same-origin' &&
+    secFetchSite !== 'none'
+  ) {
+    return false
+  }
+
+  const origin = c.req.header('origin')
+  if (origin === undefined) return true
+  if (!origin || origin.includes(',')) return false
+
+  if (allowedOrigins && allowedOrigins.length > 0) {
+    return allowedOrigins.includes(origin)
+  }
+
+  try {
+    return origin === new URL(c.req.url).origin
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -181,32 +218,42 @@ export function registerNativeAuthRoutes<TGrantValue>(
     ...(options.now ? { now: options.now } : {}),
   })
 
-  app.use(`${basePath}/*`, async (c, next) => {
-    c.header('Cache-Control', 'no-store')
-    c.header('Referrer-Policy', 'no-referrer')
+  const csrfProtectedEndpoints = new Set<string>([
+    endpoints.exchange,
+    endpoints.refresh,
+    endpoints.logout,
+  ])
+  const allEndpoints = new Set<string>([
+    endpoints.authorize,
+    endpoints.exchange,
+    endpoints.refresh,
+    endpoints.logout,
+  ])
+  const maxBodyBytes = options.bodyLimitBytes ?? DEFAULT_BODY_LIMIT_BYTES
+  const sizeLimiter = bodyLimit({ maxSize: maxBodyBytes })
 
-    if (
-      c.req.path === endpoints.refresh ||
-      c.req.path === endpoints.logout
-    ) {
-      const origin = c.req.header('origin')
+  for (const endpointPath of allEndpoints) {
+    app.use(endpointPath, async (c, next) => {
+      c.header('Cache-Control', 'no-store')
+      c.header('Referrer-Policy', 'no-referrer')
+
       if (
-        c.req.header('sec-fetch-site') === 'cross-site' ||
-        (origin && origin !== new URL(c.req.url).origin)
+        csrfProtectedEndpoints.has(endpointPath) &&
+        !isAllowedNativeOrigin(c, options.allowedOrigins)
       ) {
         return c.json({ error: errors.crossSiteDenied }, 403)
       }
-    }
 
-    await next()
-  })
+      await next()
+    })
 
-  app.use(
-    `${basePath}/*`,
-    bodyLimit({ maxSize: options.bodyLimitBytes ?? DEFAULT_BODY_LIMIT_BYTES }),
-  )
+    app.use(endpointPath, sizeLimiter)
+  }
 
   app.post(endpoints.authorize, async (c) => {
+    if (!isJsonContentType(c)) {
+      return c.json({ error: errors.invalidRequest }, 415)
+    }
     const parsed = authorizationSchema.safeParse(
       await c.req.json().catch(() => null),
     )
@@ -231,6 +278,9 @@ export function registerNativeAuthRoutes<TGrantValue>(
   })
 
   app.post(endpoints.exchange, async (c) => {
+    if (!isJsonContentType(c)) {
+      return c.json({ error: errors.invalidRequest }, 415)
+    }
     const parsed = exchangeSchema.safeParse(
       await c.req.json().catch(() => null),
     )

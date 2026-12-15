@@ -179,4 +179,22 @@ describe('createWebSocketAuthenticator', () => {
     await vi.advanceTimersByTimeAsync(550)
     expect(node.closeCalls).toBe(1)
   })
+
+  it('extracts headers case-insensitively and rejects duplicate case-variant headers', () => {
+    expect(
+      extractWebSocketCredential(
+        handshakeWith({ headers: { Authorization: sampleJwt } }),
+        { headerName: 'authorization' },
+      ),
+    ).toEqual({ token: sampleJwt, native: true })
+
+    expect(
+      extractWebSocketCredential(
+        handshakeWith({
+          headers: { Authorization: sampleJwt, authorization: sampleJwt },
+        }),
+        { headerName: 'authorization' },
+      ),
+    ).toBeNull()
+  })
 })

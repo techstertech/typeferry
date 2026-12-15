@@ -177,14 +177,23 @@ export function createWorkOSClusterRevocation(
   const onMessage = (message: string): void => {
     const envelope = parseClusterEnvelope(message, signingSecret)
     if (!envelope || envelope.instanceId === instanceId) return
-    dispatchLocalEviction(envelope.event)
+    try {
+      dispatchLocalEviction(envelope.event)
+    } catch (error) {
+      console.error('[TypeFerry/WorkOS] Cluster eviction handler failed:', error)
+    }
   }
 
   return {
     async start(): Promise<void> {
       if (started || stopped) return
       started = true
-      await options.sub.subscribe?.(channel, onMessage)
+      try {
+        await options.sub.subscribe?.(channel, onMessage)
+      } catch (error) {
+        started = false
+        throw error
+      }
     },
 
     async publish(event: WorkOSRevocationEvent): Promise<void> {

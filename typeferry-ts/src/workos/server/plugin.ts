@@ -56,6 +56,53 @@ const FORBIDDEN_NATIVE_REDIRECT_SCHEMES = new Set([
   'about:',
 ])
 
+function readSingleHeader(
+  headers: Record<string, string | readonly string[] | undefined>,
+  name: string,
+): string | undefined {
+  const lowerName = name.toLowerCase()
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() !== lowerName) continue
+    if (typeof value === 'string') return value
+    if (Array.isArray(value)) return value.join(', ')
+  }
+  return undefined
+}
+
+function hasAllowedRequestOrigin(
+  headers: Record<string, string | readonly string[] | undefined>,
+  allowedOrigins: ReadonlySet<string>,
+  allowOriginlessNative: boolean,
+): boolean {
+  const rawOrigin = readSingleHeader(headers, 'origin')
+  if (rawOrigin !== undefined) {
+    if (!rawOrigin || rawOrigin.includes(',')) return false
+    return allowedOrigins.has(rawOrigin)
+  }
+
+  if (!allowOriginlessNative) return false
+
+  const secFetchSite = readSingleHeader(headers, 'sec-fetch-site')
+  if (
+    secFetchSite !== undefined &&
+    secFetchSite.trim().toLowerCase() !== 'same-origin'
+  ) {
+    return false
+  }
+
+  const referer = readSingleHeader(headers, 'referer')
+  if (referer !== undefined) {
+    try {
+      const parsedReferer = new URL(referer)
+      if (!allowedOrigins.has(parsedReferer.origin)) return false
+    } catch {
+      return false
+    }
+  }
+
+  return true
+}
+
 function sha256Hex(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex')
 }
@@ -537,6 +584,7 @@ export function createWorkOSPlugin(options: WorkOSPluginOptions): WorkOSPlugin {
 
     const operation = (async (): Promise<SessionResolutionResult> => {
       try {
+        const refreshStartedAt = now()
         const cookieSession = options.workos.userManagement.loadSealedSession({
           sessionData: sealedSession,
           cookiePassword: options.cookiePassword,
@@ -579,21 +627,28 @@ export function createWorkOSPlugin(options: WorkOSPluginOptions): WorkOSPlugin {
             : { impersonator: refreshResult.impersonator }),
         })
 
-        if (rotatedCookie) {
-          let minFreshMs: number | undefined
-          if (baseContext.organizationId) {
-            try {
-              const invalidatedAt = await revocationStore.getOrgMemberInvalidatedAt(
-                baseContext.workosUserId,
-                baseContext.organizationId,
-              )
-              if (invalidatedAt !== null) {
-                minFreshMs = invalidatedAt + 1
+        let minFreshMs: number | undefined
+        if (baseContext.organizationId) {
+          const invalidatedAt = await revocationStore.getOrgMemberInvalidatedAt(
+            baseContext.workosUserId,
+            baseContext.organizationId,
+          )
+          if (invalidatedAt !== null) {
+            // An org invalidation recorded after refresh started may predate WorkOS's
+            // upstream response; reject rather than advancing the rotated cookie timestamp past it.
+            if (invalidatedAt > refreshStartedAt) {
+              return {
+                authenticated: false,
+                context: null,
+                publicSession: null,
+                shouldClearCookie: true,
               }
-            } catch {
-              // Fall back to current clock if revocation store read fails.
             }
+            minFreshMs = invalidatedAt + 1
           }
+        }
+
+        if (rotatedCookie) {
           recordMintedCookie(rotatedCookie, minFreshMs)
         }
 
@@ -931,6 +986,10 @@ export function createWorkOSPlugin(options: WorkOSPluginOptions): WorkOSPlugin {
     return finalContext ?? false
   }
 
+  const allowOriginlessNative = Boolean(
+    validated.nativeRedirectUris && validated.nativeRedirectUris.size > 0,
+  )
+
   const wsOptions: WorkOSPlugin['wsOptions'] = {
     allowQueryToken: false,
     // Read-only: NEVER calls `session.refresh()` during WebSocket upgrade because
@@ -949,6 +1008,17 @@ export function createWorkOSPlugin(options: WorkOSPluginOptions): WorkOSPlugin {
 
       if (ticket !== undefined) {
         return resolveWsTicket(ticket)
+      }
+
+      if (
+        sealedCookie &&
+        !hasAllowedRequestOrigin(
+          handshake.headers,
+          validated.allowedOrigins,
+          allowOriginlessNative,
+        )
+      ) {
+        return false
       }
 
       const resolved = await resolveSealedCookie(sealedCookie, {
@@ -1017,9 +1087,14 @@ export function createWorkOSPlugin(options: WorkOSPluginOptions): WorkOSPlugin {
           evictOrganizationMember,
         },
       )
-      void clusterRevocation.start()
+      void clusterRevocation.start().catch(error => {
+        console.error(
+          '[TypeFerry/WorkOS] Cluster revocation subscription failed:',
+          error,
+        )
+      })
       server.once(ServerEvents.CLOSED, () => {
-        void clusterRevocation?.stop()
+        void clusterRevocation?.stop().catch(() => undefined)
       })
     }
 
@@ -1037,6 +1112,16 @@ export function createWorkOSPlugin(options: WorkOSPluginOptions): WorkOSPlugin {
           ? cookieHeader.join('; ')
           : cookieHeader
         const sealedCookie = parseCookieValue(rawCookieHeader, cookieConfig.name)
+        if (
+          sealedCookie &&
+          !hasAllowedRequestOrigin(
+            this.req?.headers ?? {},
+            validated.allowedOrigins,
+            allowOriginlessNative,
+          )
+        ) {
+          return false
+        }
         const allowRefresh = autoRefreshOnHttpRpc && this.res !== undefined
         const resolved = await resolveSealedCookie(sealedCookie, {
           allowRefresh,

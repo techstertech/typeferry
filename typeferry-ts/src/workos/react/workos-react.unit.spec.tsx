@@ -466,4 +466,45 @@ describe('typeferry/workos/react', () => {
     unmount()
     expect(installedResolver).toBeUndefined()
   })
+
+  it('blocks unsafe logoutUrl schemes and malformed BroadcastChannel session_updated payloads', async () => {
+    const client = new MockClient()
+    const navigate = vi.fn()
+    const validSession = buildPublicSession()
+    client.options = {
+      httpFetch: vi.fn<typeof fetch>(async input => {
+        const url = String(input)
+        if (url.endsWith('/session')) {
+          return jsonResponse({ authenticated: true, session: validSession })
+        }
+        if (url.endsWith('/logout')) {
+          return jsonResponse({ logoutUrl: 'javascript:alert(1)' })
+        }
+        return jsonResponse({}, 404)
+      }),
+    }
+
+    const wrapper = ({ children }: { readonly children: React.ReactNode }) => (
+      <ClientProvider clientInstance={client as never}>
+        <WorkOSProvider navigate={navigate}>{children}</WorkOSProvider>
+      </ClientProvider>
+    )
+
+    const { result } = renderHook(() => useWorkOSSession(), { wrapper })
+    await waitFor(() => expect(result.current.authenticated).toBe(true))
+
+    // Malformed BroadcastChannel payload must not corrupt session state.
+    const peer = new FakeBroadcastChannel('typeferry-workos-sync')
+    act(() => {
+      peer.postMessage({ type: 'session_updated', session: { bad: true } })
+    })
+    expect(result.current.session).toEqual(validSession)
+    peer.close()
+
+    await act(async () => {
+      await result.current.logout()
+    })
+    expect(navigate).not.toHaveBeenCalled()
+    expect(result.current.authenticated).toBe(false)
+  })
 })

@@ -574,5 +574,22 @@ describe('InMemorySessionManager', () => {
       expect(await manager.refreshSession(t1.refreshToken)).toBeNull()
       expect(await manager.refreshSession(t3!.refreshToken)).toBeNull()
     })
+
+    it('revokes entire token family when revokeSession targets a rotated ancestor session', async () => {
+      const t1 = await manager.createSession('user-1')
+      const [initialSession] = await manager.getUserSessions('user-1')
+      const t2 = await manager.refreshSession(t1.refreshToken)
+      expect(t2).not.toBeNull()
+
+      expect(await manager.revokeSession(initialSession!.id)).toBe(true)
+      expect(await manager.refreshSession(t2!.refreshToken)).toBeNull()
+    })
+
+    it('bounds total stored sessions at 10,000 entries', async () => {
+      for (let i = 0; i < 10_005; i += 1) {
+        await manager.createSession(`user-${i % 20}`)
+      }
+      expect(manager.size).toBeLessThanOrEqual(10_000)
+    })
   })
 })

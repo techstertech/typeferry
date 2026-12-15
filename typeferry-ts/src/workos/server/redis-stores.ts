@@ -247,7 +247,7 @@ export class RedisWorkOSRevocationStore implements WorkOSRevocationStore {
 
 /**
  * Redis-backed single-use store for native WebSocket handshake tickets.
- * Consumes tickets atomically via `GETDEL` (or Lua `GET` + `DEL` fallback).
+ * Consumes tickets atomically via `GETDEL` or Lua `GET` + `DEL`.
  */
 export class RedisWorkOSWebSocketTicketStore
   implements WorkOSWebSocketTicketStore
@@ -256,6 +256,11 @@ export class RedisWorkOSWebSocketTicketStore
   private readonly keyPrefix: string
 
   constructor(client: WorkOSRedisLike, options: RedisWorkOSStoreOptions = {}) {
+    if (!client.getDel && !client.eval) {
+      throw new Error(
+        'RedisWorkOSWebSocketTicketStore requires a Redis client with getDel() or eval() for atomic ticket consumption',
+      )
+    }
     this.client = client
     this.keyPrefix = resolveKeyPrefix(options.keyPrefix)
   }
@@ -292,11 +297,6 @@ export class RedisWorkOSWebSocketTicketStore
         arguments: [],
       })
       raw = typeof result === 'string' ? result : null
-    } else {
-      raw = await this.client.get(key)
-      if (raw !== null && this.client.del) {
-        await this.client.del(key)
-      }
     }
 
     if (!raw) return null

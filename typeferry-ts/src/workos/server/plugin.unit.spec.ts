@@ -5,6 +5,7 @@ import { Server } from '../../server/server'
 import { ServerEvents } from '../../utils'
 import { createFakeWorkOS } from '../testing'
 import { createWorkOSPlugin } from './plugin'
+import { InMemoryWorkOSRevocationStore } from './revocation-store'
 
 const VALID_PASSWORD = 'a-very-strong-cookie-password-32-bytes!'
 const VALID_REDIRECT_URI = 'https://app.example.com/oauth/workos/callback'
@@ -149,11 +150,11 @@ describe('createWorkOSPlugin unit invariants', () => {
     const result = await plugin.wsOptions.handshakeAuthenticator!(node, {
       path: '/typeferry-ws',
       headers: {
+        origin: 'https://app.example.com',
         cookie: `wos-session=${encodeURIComponent(sealedSession!)}`,
       },
       query: {},
     })
-
     expect(result).not.toBe(false)
     if (result === false) throw new Error('expected auth context')
 
@@ -215,6 +216,7 @@ describe('createWorkOSPlugin unit invariants', () => {
         null,
         {
           headers: {
+            origin: 'https://app.example.com',
             cookie: `wos-session=${encodeURIComponent(sealedSession!)}`,
           },
           path: '/__h',
@@ -280,6 +282,7 @@ describe('createWorkOSPlugin unit invariants', () => {
     const wsResult = await plugin.wsOptions.handshakeAuthenticator!(node, {
       path: '/typeferry-ws',
       headers: {
+        origin: 'https://app.example.com',
         cookie: `wos-session=${encodeURIComponent(sealedSession!)}`,
       },
       query: {},
@@ -365,6 +368,7 @@ describe('createWorkOSPlugin unit invariants', () => {
     const authResult = await plugin.wsOptions.handshakeAuthenticator!(node, {
       path: '/typeferry-ws',
       headers: {
+        origin: 'https://app.example.com',
         cookie: `wos-session=${encodeURIComponent(sealedSession!)}`,
       },
       query: {},
@@ -381,5 +385,172 @@ describe('createWorkOSPlugin unit invariants', () => {
     expect(plugin.evictSession((authResult as { sessionId: string }).sessionId, 'user_logout_idx')).toBe(0)
     expect(plugin.evictUser('user_logout_idx')).toBe(0)
     expect(closeSpy).not.toHaveBeenCalled()
+  })
+
+  it('enforces allowedOrigins on cookie WS/HTTP RPC, rejects stale mid-flight refreshes, and revokes/clears on logout even when upstream throws', async () => {
+    const fake = createFakeWorkOS({
+      nowMs: 1_700_000_000_000,
+      accessTokenTtlMs: 60_000,
+    })
+    fake.seedUser({ id: 'user_wave4', email: 'w4@acme.example' })
+    fake.setMembership({
+      userId: 'user_wave4',
+      organizationId: 'org_w4',
+      role: 'admin',
+      permissions: ['all:read'],
+    })
+
+    const code = fake.issueAuthCode({
+      userId: 'user_wave4',
+      organizationId: 'org_w4',
+    })
+    const { sealedSession } = await fake.workos.userManagement.authenticateWithCode({
+      clientId: 'client_1',
+      code,
+      session: { sealSession: true, cookiePassword: VALID_PASSWORD },
+    })
+
+    const revokeSessionSpy = vi.fn(async () => {
+      throw new Error('upstream revoke timeout')
+    })
+    const wrappedWorkos = {
+      ...fake.workos,
+      userManagement: {
+        ...fake.workos.userManagement,
+        loadSealedSession: (opts: {
+          readonly sessionData: string
+          readonly cookiePassword: string
+        }) => {
+          const inner = fake.workos.userManagement.loadSealedSession(opts)
+          return {
+            ...inner,
+            getLogoutUrl: async () => {
+              throw new Error('upstream logout url unavailable')
+            },
+          }
+        },
+        revokeSession: revokeSessionSpy,
+      },
+      ...(fake.workos.webhooks === undefined
+        ? {}
+        : { webhooks: fake.workos.webhooks }),
+    }
+
+    const revocationStore = new InMemoryWorkOSRevocationStore({
+      now: () => fake.getNow(),
+    })
+
+    const plugin = createWorkOSPlugin({
+      workos: wrappedWorkos,
+      clientId: 'client_1',
+      redirectUri: VALID_REDIRECT_URI,
+      cookiePassword: VALID_PASSWORD,
+      allowedOrigins: ['https://app.example'],
+      revocationStore,
+      now: () => fake.getNow(),
+    })
+
+    server = new Server({ port: 0, ws: plugin.wsOptions })
+    await server.isReady()
+    plugin.attach(server)
+
+    const node = new ClientNode(server)
+    // Cross-origin and missing-origin cookie WS handshakes must be denied.
+    expect(
+      await plugin.wsOptions.handshakeAuthenticator!(node, {
+        path: '/typeferry-ws',
+        headers: {
+          origin: 'https://evil.example',
+          cookie: `wos-session=${encodeURIComponent(sealedSession!)}`,
+        },
+        query: {},
+      }),
+    ).toBe(false)
+    expect(
+      await plugin.wsOptions.handshakeAuthenticator!(node, {
+        path: '/typeferry-ws',
+        headers: {
+          cookie: `wos-session=${encodeURIComponent(sealedSession!)}`,
+        },
+        query: {},
+      }),
+    ).toBe(false)
+
+    // Matching origin cookie HTTP RPC with no origin header is rejected.
+    const httpDenyNode = new ClientNode(server, null, {
+      headers: {
+        origin: 'https://evil.example',
+        cookie: `wos-session=${encodeURIComponent(sealedSession!)}`,
+      },
+      path: '/__h',
+      get: () => undefined,
+    })
+    expect(await server.auth!.call(httpDenyNode, {})).toBe(false)
+
+    // Mid-flight org invalidation occurring after refresh starts must reject stale refresh.
+    fake.advanceTime(61_000)
+    const gate = fake.pauseNextRefresh()
+    const refreshReq = plugin.resolveRequestSession(
+      {
+        headers: {
+          cookie: `wos-session=${encodeURIComponent(sealedSession!)}`,
+        },
+      },
+      undefined,
+      { allowRefresh: true },
+    )
+    await gate.entered
+    fake.advanceTime(5)
+    await revocationStore.markOrgMemberInvalidated(
+      'user_wave4',
+      'org_w4',
+      fake.getNow(),
+      60_000,
+    )
+    gate.resume()
+    const refreshOutcome = await refreshReq
+    expect(refreshOutcome.authenticated).toBe(false)
+
+    // Fresh WS auth succeeds (next second after invalidation), then POST /logout calls revokeSession and clears cookie/sockets even when getLogoutUrl throws.
+    fake.advanceTime(1_000)
+    const validWs = new ClientNode(server, {
+      readyState: 1,
+      send: vi.fn(),
+      close: vi.fn(),
+    })
+    const code2 = fake.issueAuthCode({
+      userId: 'user_wave4',
+      organizationId: 'org_w4',
+    })
+    const { sealedSession: sealed2 } =
+      await fake.workos.userManagement.authenticateWithCode({
+        clientId: 'client_1',
+        code: code2,
+        session: { sealSession: true, cookiePassword: VALID_PASSWORD },
+      })
+    const ctx = await plugin.wsOptions.handshakeAuthenticator!(validWs, {
+      path: '/typeferry-ws',
+      headers: {
+        origin: 'https://app.example',
+        cookie: `wos-session=${encodeURIComponent(sealed2!)}`,
+      },
+      query: {},
+    })
+    expect(ctx).not.toBe(false)
+    validWs.authenticated = true
+    validWs.setContext(ctx as Record<string, unknown>)
+    server.emit(ServerEvents.AUTHENTICATION, validWs)
+
+    const logoutRes = await server.app.request('/oauth/workos/logout', {
+      method: 'POST',
+      headers: {
+        origin: 'https://app.example',
+        cookie: `wos-session=${encodeURIComponent(sealed2!)}`,
+      },
+    })
+    expect(logoutRes.status).toBe(200)
+    expect(revokeSessionSpy).toHaveBeenCalledTimes(1)
+    expect(logoutRes.headers.get('set-cookie')).toContain('Max-Age=0')
+    expect(await revocationStore.isSessionRevoked((ctx as { sessionId: string }).sessionId)).toBe(true)
   })
 })

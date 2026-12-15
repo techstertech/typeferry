@@ -10,6 +10,9 @@ import type {
 } from '../types'
 import { signAccessToken } from './jwt-utils'
 
+const MAX_IN_MEMORY_SESSIONS = 10_000
+const SWEEP_COOLDOWN_MS = 10_000
+
 /**
  * In-memory session manager implementation.
  * Useful for testing, development, or single-instance deployments.
@@ -25,6 +28,7 @@ export class InMemorySessionManager implements SessionManager {
   private rotatedAtMonotonic = new Map<string, number>()
   private config: AuthConfig
   private cleanupInterval: NodeJS.Timeout
+  private lastSweepAtMs = 0
 
   constructor(config: AuthConfig) {
     this.config = config
@@ -53,6 +57,7 @@ export class InMemorySessionManager implements SessionManager {
       ...(deviceInfo === undefined ? {} : { deviceInfo }),
     }
 
+    this.ensureCapacity()
     this.sessions.set(token, session)
 
     return this.buildTokenPair(token, userId, sessionId)
@@ -83,7 +88,11 @@ export class InMemorySessionManager implements SessionManager {
   async revokeSession(sessionId: string): Promise<boolean> {
     for (const session of this.sessions.values()) {
       if (session.id === sessionId) {
-        session.isRevoked = true
+        if (session.replacedBy) {
+          await this.revokeFamily(session.familyId)
+        } else {
+          session.isRevoked = true
+        }
         return true
       }
     }
@@ -202,9 +211,27 @@ export class InMemorySessionManager implements SessionManager {
     session.replacedBy = newToken
     session.usedAt = Date.now()
     this.rotatedAtMonotonic.set(session.token, performance.now())
+    this.ensureCapacity()
     this.sessions.set(newToken, newSession)
 
     return this.buildTokenPair(newToken, session.userId, newSessionId)
+  }
+
+  private ensureCapacity(): void {
+    if (this.sessions.size < MAX_IN_MEMORY_SESSIONS) return
+
+    const nowMs = Date.now()
+    if (nowMs - this.lastSweepAtMs >= SWEEP_COOLDOWN_MS) {
+      this.cleanup()
+      this.lastSweepAtMs = nowMs
+    }
+
+    while (this.sessions.size >= MAX_IN_MEMORY_SESSIONS) {
+      const oldestKey = this.sessions.keys().next().value
+      if (oldestKey === undefined) break
+      this.sessions.delete(oldestKey)
+      this.rotatedAtMonotonic.delete(oldestKey)
+    }
   }
 
   /**

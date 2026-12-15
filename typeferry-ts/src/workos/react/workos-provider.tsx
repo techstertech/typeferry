@@ -119,6 +119,33 @@ function defaultNavigate(url: string): void {
   }
 }
 
+function isSafeLogoutRedirectUrl(url: string): boolean {
+  if (url.startsWith('/') && !url.startsWith('//') && !url.startsWith('/\\')) {
+    return true
+  }
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:'
+  } catch {
+    return false
+  }
+}
+
+function isValidSyncSession(value: unknown): value is WorkOSPublicSession {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false
+  }
+  const candidate = value as Partial<WorkOSPublicSession>
+  return (
+    typeof candidate.sessionId === 'string' &&
+    candidate.sessionId.length > 0 &&
+    typeof candidate.user === 'object' &&
+    candidate.user !== null &&
+    Array.isArray(candidate.roles) &&
+    Array.isArray(candidate.permissions)
+  )
+}
+
 function encodeBase64Url(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes))
     .replaceAll('+', '-')
@@ -454,13 +481,15 @@ export function WorkOSProvider({
 
     channel.onmessage = (event: MessageEvent<unknown>): void => {
       const payload = event.data
-      if (typeof payload !== 'object' || payload === null) return
+      if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+        return
+      }
 
       const msg = payload as Partial<SyncMessage>
       if (msg.type === 'logout') {
         commitSession(null)
         if (client) void client.setContextAndReInit({})
-      } else if (msg.type === 'session_updated' && msg.session) {
+      } else if (msg.type === 'session_updated' && isValidSyncSession(msg.session)) {
         commitSession(msg.session)
         if (client) void client.setContextAndReInit({})
       }
@@ -672,7 +701,7 @@ export function WorkOSProvider({
         return
       }
 
-      if (data.logoutUrl) {
+      if (data.logoutUrl && isSafeLogoutRedirectUrl(data.logoutUrl)) {
         if (client) await client.close()
         navigate(data.logoutUrl)
         return

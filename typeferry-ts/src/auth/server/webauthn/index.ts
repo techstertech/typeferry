@@ -42,6 +42,8 @@ export interface ResolveWebAuthnConfigOptions {
  * Derives WebAuthn Relying Party settings from runtime configuration and fails
  * closed when an authoritative HTTPS host URL is missing outside fallback mode.
  */
+const LOCAL_WEBAUTHN_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
+
 export function resolveWebAuthnConfig(options: ResolveWebAuthnConfigOptions = {}): WebAuthnConfig {
   const host = options.host?.trim()
 
@@ -50,6 +52,11 @@ export function resolveWebAuthnConfig(options: ResolveWebAuthnConfigOptions = {}
   }
 
   const parsedUrl = new URL(host || options.fallbackHost || 'http://localhost:8000')
+  const isLoopback = LOCAL_WEBAUTHN_HOSTS.has(parsedUrl.hostname)
+  if (parsedUrl.protocol !== 'https:' && !(parsedUrl.protocol === 'http:' && isLoopback)) {
+    throw new Error('WebAuthn origin must use HTTPS unless targeting localhost or loopback.')
+  }
+
   const rpId = options.rpId?.trim() || parsedUrl.hostname
   const rpName = options.rpName?.trim() || options.defaultRpName || 'TypeFerry App'
 
@@ -61,11 +68,11 @@ export function resolveWebAuthnConfig(options: ResolveWebAuthnConfigOptions = {}
 }
 
 export const webAuthnRegistrationCredentialSchema = z.object({
-  id: z.string(),
-  rawId: z.string(),
+  id: z.string().min(1).max(1024),
+  rawId: z.string().min(1).max(1024),
   response: z.object({
-    clientDataJSON: z.string(),
-    attestationObject: z.string(),
+    clientDataJSON: z.string().min(1),
+    attestationObject: z.string().min(1),
     transports: z.array(z.string()).optional(),
     publicKeyAlgorithm: z.number().optional(),
     publicKey: z.string().optional(),
@@ -77,12 +84,12 @@ export const webAuthnRegistrationCredentialSchema = z.object({
 })
 
 export const webAuthnAuthenticationCredentialSchema = z.object({
-  id: z.string(),
-  rawId: z.string(),
+  id: z.string().min(1).max(1024),
+  rawId: z.string().min(1).max(1024),
   response: z.object({
-    clientDataJSON: z.string(),
-    authenticatorData: z.string(),
-    signature: z.string(),
+    clientDataJSON: z.string().min(1),
+    authenticatorData: z.string().min(1),
+    signature: z.string().min(1),
     userHandle: z.string().optional(),
   }),
   type: z.literal('public-key'),

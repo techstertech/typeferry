@@ -217,4 +217,21 @@ describe('server WebAuthn handlers', () => {
       }),
     ).rejects.toThrow('errors:authenticationFailed')
   })
+
+  it('requires HTTPS for non-loopback origins and rejects empty credential IDs', () => {
+    expect(() =>
+      resolveWebAuthnConfig({ host: 'http://app.example.com' }),
+    ).toThrow(/HTTPS/)
+    expect(() =>
+      resolveWebAuthnConfig({ host: 'http://127.0.0.1:3000' }),
+    ).not.toThrow()
+    expect(
+      webAuthnRegistrationCredentialSchema.safeParse({
+        id: '',
+        rawId: 'cred-1',
+        type: 'public-key',
+        response: { clientDataJSON: 'c', attestationObject: 'a' },
+      }).success,
+    ).toBe(false)
+  })
 })

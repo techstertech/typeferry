@@ -175,4 +175,15 @@ describe('WorkOS Redis stores', () => {
     )
     expect(await store.consume('badprofile')).toBeNull()
   })
+
+  it('fails closed at construction time when Redis client lacks getDel and eval', () => {
+    expect(
+      () =>
+        new RedisWorkOSWebSocketTicketStore({
+          get: async () => null,
+          set: async () => 'OK',
+          del: async () => 1,
+        }),
+    ).toThrow(/getDel\(\) or eval\(\)/)
+  })
 })
