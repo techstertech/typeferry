@@ -5,7 +5,7 @@ go 1.27
 toolchain go1.27.5
 
 require (
-	github.com/coder/websocket v1.8.15
+	github.com/coder/websocket v1.8.16
 	github.com/redis/go-redis/v9 v9.24.1
 )
 
