@@ -23,6 +23,18 @@
     {
       "name": "003-escape-non-object.case: non-object $escape payload is rejected",
       "encoded": "{\"$escape\":123}"
+    },
+    {
+      "name": "004-binary-newline.case: $binary with embedded CR/LF is rejected",
+      "encoded": "{\"$binary\":\"QUJDRA==\\r\\n\\r\\n\"}"
+    },
+    {
+      "name": "005-binary-nonzero-pad-2.case: $binary with non-zero 4-bit padding (==) is rejected",
+      "encoded": "{\"$binary\":\"AB==\"}"
+    },
+    {
+      "name": "006-binary-nonzero-pad-1.case: $binary with non-zero 2-bit padding (=) is rejected",
+      "encoded": "{\"$binary\":\"AAB=\"}"
     }
   ]
 }

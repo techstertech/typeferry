@@ -404,8 +404,9 @@ ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/
 ```
 
 Decoder MUST additionally accept URL-safe input (`-` → 62, `_` → 63)
-(`src/ejson/base64.ts`). Inputs whose length is not a multiple of 4
-MUST be rejected.
+(`src/ejson/base64.ts`). Inputs whose length is not a multiple of 4,
+that contain embedded whitespace or CR/LF, or that have non-zero trailing
+padding bits MUST be rejected.
 
 ### 3.3 Canonical stable-stringify
 

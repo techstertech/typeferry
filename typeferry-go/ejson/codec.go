@@ -559,10 +559,13 @@ func (codec *Codec) decodeObject(fields []Field) (Value, error) {
 			if len(encoded)%4 != 0 {
 				return Value{}, errors.New("invalid base64 length")
 			}
+			if strings.ContainsAny(encoded, "\r\n") {
+				return Value{}, errors.New("invalid base64 character")
+			}
 			if strings.ContainsAny(encoded, "-_") {
 				encoded = strings.NewReplacer("-", "+", "_", "/").Replace(encoded)
 			}
-			data, err := base64.StdEncoding.DecodeString(encoded)
+			data, err := base64.StdEncoding.Strict().DecodeString(encoded)
 			if err != nil {
 				return Value{}, err
 			}

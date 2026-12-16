@@ -96,6 +96,18 @@ export function decodeBase64(value: string): Uint8Array | ReturnType<typeof newB
     throw new Error('Invalid base64 character')
   }
 
+  const padIndex = value.indexOf('=')
+  if (padIndex !== -1) {
+    const padCount = value.length - padIndex
+    const lastCode = readBase64Char(value, padIndex - 1)
+    if (
+      (padCount === 2 && (lastCode & 0x0f) !== 0) ||
+      (padCount === 1 && (lastCode & 0x03) !== 0)
+    ) {
+      throw new Error('Invalid base64 padding bits')
+    }
+  }
+
   if (typeof Buffer !== 'undefined' && typeof Uint8Array !== 'undefined') {
     const normalized =
       value.includes('-') || value.includes('_')

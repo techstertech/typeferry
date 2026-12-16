@@ -177,4 +177,57 @@ describe('Method dispatch, middleware pre-wrapping, cache eviction, and telemetr
     fakeServer.offAny(anyListener)
     expect(channel.hasEventObservers(ServerEvents.METHOD_EXECUTION)).toBe(false)
   })
+
+  it('bypasses keys >16 KiB, skips >16 MiB results without evicting, and evicts oldest entries beyond 16 MiB total', async () => {
+    const { fakeServer } = createFakeServer()
+    let invocations = 0
+
+    const method = new Method(
+      fakeServer as any,
+      'test.cache-bounds',
+      (params: { kind: string; payload?: string; id?: number }) => {
+        invocations += 1
+        if (params.kind === 'small') {
+          return { id: params.id, seq: invocations }
+        }
+        if (params.kind === 'oversized-result') {
+          return 'x'.repeat(17 * 1024 * 1024)
+        }
+        return `${params.id}:${'y'.repeat(6 * 1024 * 1024)}`
+      },
+      { cache: true, maxAge: 60_000 },
+    )
+
+    const node = createFakeNode()
+
+    // Keys exceeding 16 KiB bypass cache lookup and storage.
+    const largeKeyParams = { kind: 'small', payload: 'k'.repeat(17 * 1024) }
+    const firstLarge = (await method.exec(largeKeyParams, node)) as { seq: number }
+    const secondLarge = (await method.exec(largeKeyParams, node)) as { seq: number }
+    expect(firstLarge.seq).toBe(1)
+    expect(secondLarge.seq).toBe(2)
+
+    // Populate a valid small entry, then return an oversized >16 MiB result.
+    await method.exec({ kind: 'small', id: 1 }, node)
+    expect(invocations).toBe(3)
+    await method.exec({ kind: 'oversized-result' }, node)
+    await method.exec({ kind: 'oversized-result' }, node)
+    expect(invocations).toBe(5)
+
+    // Valid small entry must remain cached after the oversized result miss.
+    await method.exec({ kind: 'small', id: 1 }, node)
+    expect(invocations).toBe(5)
+
+    // Three 6 MiB entries exceed 16 MiB total and must evict the oldest (id=10).
+    await method.exec({ kind: 'chunk', id: 10 }, node)
+    await method.exec({ kind: 'chunk', id: 11 }, node)
+    await method.exec({ kind: 'chunk', id: 12 }, node)
+    expect(invocations).toBe(8)
+
+    await method.exec({ kind: 'chunk', id: 12 }, node)
+    expect(invocations).toBe(8)
+
+    await method.exec({ kind: 'chunk', id: 10 }, node)
+    expect(invocations).toBe(9)
+  })
 })

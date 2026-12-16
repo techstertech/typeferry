@@ -83,9 +83,70 @@ export function redactMethodTelemetry(
 interface MemoizeOptions {
   maxAge?: number
   maxEntries?: number
+  maxKeyBytes?: number
+  maxTotalBytes?: number
 }
 
 const DEFAULT_MAX_CACHE_ENTRIES = 1000
+const DEFAULT_MAX_CACHE_KEY_BYTES = 16 * 1024
+const DEFAULT_MAX_CACHE_TOTAL_BYTES = 16 * 1024 * 1024
+
+interface MemoizedEntry<TResult> {
+  value: Promise<TResult> | TResult
+  timestamp: number
+  sizeBytes: number
+}
+
+function estimateValueBytes(
+  value: unknown,
+  limit: number,
+  seen?: Set<object>,
+): number {
+  if (typeof value === 'string') {
+    return value.length > limit
+      ? limit + 1
+      : Buffer.byteLength(value, 'utf8') + 2
+  }
+  if (typeof value === 'number' || typeof value === 'boolean') return 8
+  if (value === null || value === undefined) return 4
+  if (typeof value === 'bigint' || typeof value === 'symbol') return 16
+  if (typeof value === 'function') return 32
+  if (value instanceof Uint8Array || value instanceof ArrayBuffer) {
+    return value.byteLength + 16
+  }
+  if (value instanceof Date) return 16
+  if (value instanceof RegExp) {
+    return value.source.length + value.flags.length + 16
+  }
+
+  const obj = value as object
+  const activeSeen = seen ?? new Set<object>()
+  if (activeSeen.has(obj)) return 16
+  activeSeen.add(obj)
+
+  try {
+    let total = 2
+    if (Array.isArray(obj)) {
+      for (let i = 0; i < obj.length; i += 1) {
+        total += estimateValueBytes(obj[i], limit - total, activeSeen) + 1
+        if (total > limit) return total
+      }
+      return total
+    }
+
+    const record = obj as Record<string, unknown>
+    for (const key of Object.keys(record)) {
+      total +=
+        Buffer.byteLength(key, 'utf8') +
+        4 +
+        estimateValueBytes(record[key], limit - total, activeSeen)
+      if (total > limit) return total
+    }
+    return total
+  } finally {
+    activeSeen.delete(obj)
+  }
+}
 
 function isThenable<TResult>(
   value: Promise<TResult> | TResult,
@@ -97,39 +158,65 @@ function isThenable<TResult>(
   )
 }
 
+function deleteMemoizedEntry<TResult>(
+  cache: Map<string | undefined, MemoizedEntry<TResult>>,
+  totalBytesRef: { value: number },
+  key: string | undefined,
+): void {
+  const existing = cache.get(key)
+  if (!existing) return
+  cache.delete(key)
+  totalBytesRef.value = Math.max(0, totalBytesRef.value - existing.sizeBytes)
+}
+
 function storeMemoizedEntry<TResult>(
-  cache: Map<string | undefined, { value: Promise<TResult> | TResult; timestamp: number }>,
+  cache: Map<string | undefined, MemoizedEntry<TResult>>,
+  totalBytesRef: { value: number },
   key: string | undefined,
   value: Promise<TResult> | TResult,
+  sizeBytes: number,
   timestamp: number,
   maxAge: number,
   maxEntries: number,
+  maxTotalBytes: number,
 ): void {
-  if (cache.has(key)) cache.delete(key)
+  deleteMemoizedEntry(cache, totalBytesRef, key)
 
-  if (cache.size >= maxEntries) {
+  if (
+    cache.size >= maxEntries ||
+    totalBytesRef.value + sizeBytes > maxTotalBytes
+  ) {
     for (const [entryKey, entry] of cache) {
       if (timestamp - entry.timestamp < maxAge) break
-      cache.delete(entryKey)
+      deleteMemoizedEntry(cache, totalBytesRef, entryKey)
     }
-    if (cache.size >= maxEntries) {
+    while (
+      cache.size > 0 &&
+      (cache.size >= maxEntries ||
+        totalBytesRef.value + sizeBytes > maxTotalBytes)
+    ) {
       const oldest = cache.keys().next()
-      if (!oldest.done) cache.delete(oldest.value)
+      if (oldest.done) break
+      deleteMemoizedEntry(cache, totalBytesRef, oldest.value)
     }
   }
 
-  cache.set(key, { value, timestamp })
+  cache.set(key, { value, timestamp, sizeBytes })
+  totalBytesRef.value += sizeBytes
 }
 
 function customMemoize<TParameters, TResult>(
   fn: MethodFunction<TParameters, TResult>,
   options: MemoizeOptions = {}
 ): MethodFunction<TParameters, TResult> {
-  const cache = new Map<
-    string | undefined,
-    { value: Promise<TResult> | TResult; timestamp: number }
-  >()
-  const { maxAge = 60000, maxEntries = DEFAULT_MAX_CACHE_ENTRIES } = options
+  const cache = new Map<string | undefined, MemoizedEntry<TResult>>()
+  const totalBytesRef = { value: 0 }
+  const {
+    maxAge = 60000,
+    maxEntries = DEFAULT_MAX_CACHE_ENTRIES,
+    maxKeyBytes = DEFAULT_MAX_CACHE_KEY_BYTES,
+    maxTotalBytes = DEFAULT_MAX_CACHE_TOTAL_BYTES,
+  } = options
 
   return function (this: ClientNode, parameters): Promise<TResult> | TResult {
     // Inline authorization must run even when the same caller repeats a request,
@@ -137,36 +224,51 @@ function customMemoize<TParameters, TResult>(
     if (this.authenticated || this.isServer) return fn.call(this, parameters)
 
     const key = EJSON.stringify(parameters) // Normalize method params
-    const now = Date.now()
-    const cached = cache.get(key)
+    const keyBytes = key === undefined ? 0 : Buffer.byteLength(key, 'utf8')
+    const canCacheKey = keyBytes <= maxKeyBytes
 
-    if (cached && now - cached.timestamp < maxAge) {
-      return cached.value
+    if (canCacheKey) {
+      const now = Date.now()
+      const cached = cache.get(key)
+
+      if (cached && now - cached.timestamp < maxAge) {
+        return cached.value
+      }
+      if (cached) deleteMemoizedEntry(cache, totalBytesRef, key)
     }
-    if (cached) cache.delete(key)
 
     const result = fn.call(this, parameters)
 
+    const tryStore = (
+      entryValue: Promise<TResult> | TResult,
+      measuredValue: unknown,
+    ): void => {
+      if (!canCacheKey || this.authenticated || this.isServer) return
+      const entryBytes =
+        keyBytes + estimateValueBytes(measuredValue, maxTotalBytes)
+      if (entryBytes > maxTotalBytes) return
+      storeMemoizedEntry(
+        cache,
+        totalBytesRef,
+        key,
+        entryValue,
+        entryBytes,
+        Date.now(),
+        maxAge,
+        maxEntries,
+        maxTotalBytes,
+      )
+    }
+
     if (!isThenable(result)) {
-      if (!this.authenticated && !this.isServer) {
-        storeMemoizedEntry(cache, key, result, Date.now(), maxAge, maxEntries)
-      }
+      tryStore(result, result)
       return result
     }
 
     // Do not poison the shared anonymous cache pre-settlement or when the
     // execution elevates authentication / server privilege before resolving.
     return Promise.resolve(result).then(resolved => {
-      if (!this.authenticated && !this.isServer) {
-        storeMemoizedEntry(
-          cache,
-          key,
-          Promise.resolve(resolved) as Promise<TResult>,
-          Date.now(),
-          maxAge,
-          maxEntries,
-        )
-      }
+      tryStore(Promise.resolve(resolved) as Promise<TResult>, resolved)
       return resolved
     })
   }

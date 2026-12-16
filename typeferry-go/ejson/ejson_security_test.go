@@ -156,3 +156,21 @@ func TestRegexpLengthCapAndSanitizeFlags(t *testing.T) {
 		t.Fatalf("sanitizeFlags = %q, want %q", got, "g")
 	}
 }
+
+func TestBinaryBase64Strictness(t *testing.T) {
+	codec := NewCodec()
+	for _, valid := range []string{`{"$binary":"AQID"}`, `{"$binary":"-_8="}`, `{"$binary":""}`} {
+		if _, err := codec.Parse(valid); err != nil {
+			t.Fatalf("valid $binary %s rejected unexpectedly: %v", valid, err)
+		}
+	}
+	for _, invalid := range []string{
+		`{"$binary":"QUJDRA==\r\n\r\n"}`,
+		`{"$binary":"AB=="}`,
+		`{"$binary":"AAB="}`,
+	} {
+		if _, err := codec.Parse(invalid); err == nil {
+			t.Fatalf("expected invalid $binary %s to be rejected", invalid)
+		}
+	}
+}

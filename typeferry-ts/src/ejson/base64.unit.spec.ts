@@ -47,6 +47,9 @@ describe('base64 helpers', () => {
     expect(() => decodeBase64('abc')).toThrow(/Invalid base64 string length/)
     expect(() => decodeBase64('ab=d')).toThrow(/Invalid base64 character/)
     expect(() => decodeBase64('ab$d')).toThrow(/Invalid base64 character/)
+    expect(() => decodeBase64('QUJDRA==\r\n\r\n')).toThrow(/Invalid base64 character/)
+    expect(() => decodeBase64('AB==')).toThrow(/Invalid base64 padding bits/)
+    expect(() => decodeBase64('AAB=')).toThrow(/Invalid base64 padding bits/)
   })
 
   it('enforces strict base64 validation in the non-Buffer browser fallback', () => {
@@ -59,6 +62,9 @@ describe('base64 helpers', () => {
       expect(() => decodeBase64('abc')).toThrow(/Invalid base64 string length/)
       expect(() => decodeBase64('ab=d')).toThrow(/Invalid base64 character/)
       expect(() => decodeBase64('ab$d')).toThrow(/Invalid base64 character/)
+      expect(() => decodeBase64('QUJDRA==\r\n\r\n')).toThrow(/Invalid base64 character/)
+      expect(() => decodeBase64('AB==')).toThrow(/Invalid base64 padding bits/)
+      expect(() => decodeBase64('AAB=')).toThrow(/Invalid base64 padding bits/)
     } finally {
       Reflect.set(globalThis, 'Buffer', originalBuffer)
     }
