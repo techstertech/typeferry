@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: implemented
 project: typeferry
 project-root: /Users/leonardo/Repositories/typeferry
 created: 2026-12-16
@@ -211,22 +211,22 @@ export function createOrderedDeltaReconciler<T, TEvent>(
 
 ## Execution checklist
 
-- [ ] Extend `SyncedResourceSnapshot`, `SyncedResource`, `SettleOptimisticOptions`, and delta reconciler contracts in [`typeferry-ts/src/sync/contracts.ts`](../typeferry-ts/src/sync/contracts.ts).
-- [ ] Implement `activate()`, `activated`, and `{ activate }` options on `setBaseData` / `settleOptimistic` in [`typeferry-ts/src/sync/resource.ts`](../typeferry-ts/src/sync/resource.ts).
-- [ ] Implement `createOrderedDeltaReconciler` in `typeferry-ts/src/sync/delta-reconciler.ts` and export it from [`typeferry-ts/src/sync/index.ts`](../typeferry-ts/src/sync/index.ts).
-- [ ] Add unit tests in `typeferry-ts/src/sync/resource.unit.spec.ts`, `typeferry-ts/src/sync/delta-reconciler.unit.spec.ts`, and `typeferry-ts/src/react/hooks/use-synced-resource.unit.spec.tsx`.
-- [ ] Add browser integration test coverage in `typeferry-ts/src/sync/sync.browser.spec.ts` covering IndexedDB persistence gating and overlay rebase under streaming.
-- [ ] Update [`docs/typescript/client.md`](../docs/typescript/client.md), [`typeferry-ts/README.md`](../typeferry-ts/README.md), and [`skills/typeferry/SKILL.md`](../skills/typeferry/SKILL.md) with ordered-stream reconciliation examples.
-- [ ] Run full verification gates (`npm run typecheck`, ESLint, `npm run test:unit`, `npm run test:browser`, `package-contract.unit.spec.ts`, and `npm run build`).
+- [x] Extend `SyncedResourceSnapshot`, `SyncedResource`, `SettleOptimisticOptions`, and delta reconciler contracts in [`typeferry-ts/src/sync/contracts.ts`](../typeferry-ts/src/sync/contracts.ts).
+- [x] Implement `activate()`, `activated`, and `{ activate }` options on `setBaseData` / `settleOptimistic` in [`typeferry-ts/src/sync/resource.ts`](../typeferry-ts/src/sync/resource.ts).
+- [x] Implement `createOrderedDeltaReconciler` in `typeferry-ts/src/sync/delta-reconciler.ts` and export it from [`typeferry-ts/src/sync/index.ts`](../typeferry-ts/src/sync/index.ts).
+- [x] Add unit tests in `typeferry-ts/src/sync/resource.unit.spec.ts`, `typeferry-ts/src/sync/delta-reconciler.unit.spec.ts`, and `typeferry-ts/src/react/hooks/use-synced-resource.unit.spec.tsx`.
+- [x] Add browser integration test coverage in `typeferry-ts/src/sync/sync.browser.spec.ts` covering IndexedDB persistence gating and overlay rebase under streaming.
+- [x] Update [`docs/typescript/client.md`](../docs/typescript/client.md), [`typeferry-ts/README.md`](../typeferry-ts/README.md), and [`skills/typeferry/references/client.md`](../skills/typeferry/references/client.md) with ordered-stream reconciliation guidance.
+- [x] Run verification gates (`npm run lint`, `npm run typecheck`, `npm run test:unit`, targeted Chromium `sync.browser.spec.ts`, `package-contract.unit.spec.ts`, `npm run build`, and `npm pack --dry-run`).
 
 ## Verification results
 
-- **Executed during spec authoring:**
-  - Read [`typeferry-ts/src/sync/contracts.ts`](../typeferry-ts/src/sync/contracts.ts), [`typeferry-ts/src/sync/resource.ts`](../typeferry-ts/src/sync/resource.ts), [`typeferry-ts/src/sync/index.ts`](../typeferry-ts/src/sync/index.ts), and Companion [`specs/2026-12-13-local-first-sync-and-optimistic-ui.md`](2026-12-13-local-first-sync-and-optimistic-ui.md) to verify existing types, `activate` call sites, and naming conventions.
-  - Verified all relative document and test links resolve within `/Users/leonardo/Repositories/typeferry`.
-- **Planned (pending spec approval and implementation):**
-  - `npm --prefix typeferry-ts run typecheck`
-  - `npm --prefix typeferry-ts run lint`
-  - `npm --prefix typeferry-ts run test:unit` (including `package-contract.unit.spec.ts`)
-  - `npm --prefix typeferry-ts run test:browser`
-  - `npm --prefix typeferry-ts run build`
+- **Executed (Node.js `24.19.0`, npm `11.17.0` in `typeferry-ts/`):**
+  - `npm run lint`: passed (`eslint src/`)
+  - `npm run typecheck`: passed (`tsc --noEmit`)
+  - `npm run test:unit`: passed (`232` test files, `2534` tests, including `package-contract.unit.spec.ts`)
+  - `npm run test:browser -- src/sync/sync.browser.spec.ts`: passed (`1` test file, `2` Chromium IndexedDB tests)
+  - `npm run build`: passed
+  - `npm pack --dry-run`: passed (`typeferry-0.41.0.tgz`, `949` files)
+- **Acceptance criteria summary:** All `7` acceptance criteria verified passed across unit and Chromium browser tests.
+- **Skipped / not executed:** `test:integration`, full non-sync `test:browser` specs, Python, and Go suites (not run; changes are strictly client-only under `typeferry/sync` with zero `PROTOCOL.md` or server runtime impact).

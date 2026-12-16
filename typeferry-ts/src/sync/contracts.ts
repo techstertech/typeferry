@@ -131,9 +131,27 @@ export interface SyncedResourceSnapshot<T> {
   readonly loading: boolean
   readonly refreshing: boolean
   readonly hydrated: boolean
+  readonly activated: boolean
   readonly source: SyncResourceSource
   readonly updatedAt: number | null
   readonly pendingMutationIds: readonly string[]
+}
+
+/** Optional metadata when committing an authoritative or cached baseline snapshot. */
+export interface SetBaseDataOptions {
+  readonly source?: 'cache' | 'server' | undefined
+  readonly updatedAt?: number | undefined
+  readonly persist?: boolean | undefined
+  readonly etag?: string | undefined
+  readonly activate?: boolean | undefined
+}
+
+/** Optional flags when settling an optimistic mutation with an authoritative server value. */
+export interface SettleOptimisticOptions {
+  readonly activate?: boolean | undefined
+  readonly persist?: boolean | undefined
+  readonly updatedAt?: number | undefined
+  readonly etag?: string | undefined
 }
 
 /** Configuration options for `createSyncedResource`. */
@@ -159,21 +177,18 @@ export interface SyncedResource<T> {
   getServerSnapshot: () => SyncedResourceSnapshot<T>
   subscribe: (listener: () => void) => () => void
   hydrate: () => Promise<boolean>
+  activate: () => void
   ensure: () => Promise<void>
   refresh: (force?: boolean) => Promise<void>
   invalidate: (force?: boolean) => Promise<void>
   queueRefresh: (force?: boolean) => Promise<void>
-  setBaseData: (
-    data: T,
-    options?: {
-      readonly source?: 'cache' | 'server' | undefined
-      readonly updatedAt?: number | undefined
-      readonly persist?: boolean | undefined
-      readonly etag?: string | undefined
-    },
-  ) => void
+  setBaseData: (data: T, options?: SetBaseDataOptions) => void
   applyOptimistic: (mutationId: string, updater: OptimisticUpdater<T>) => void
-  settleOptimistic: (mutationId: string, authoritativeBase?: T) => void
+  settleOptimistic: (
+    mutationId: string,
+    authoritativeBase?: T,
+    options?: SettleOptimisticOptions,
+  ) => void
   rollbackOptimistic: (mutationId: string) => void
   setOwnerKey: (ownerKey: string, options?: { readonly resetData?: boolean | undefined }) => void
   reset: () => void
@@ -297,4 +312,68 @@ export function isOfflineMutationRefusedError(
     (error as { isOfflineRefusal?: unknown }).isOfflineRefusal === true ||
     (error as { code?: unknown }).code === 'OFFLINE_MUTATION_REFUSED'
   )
+}
+
+/** Result returned by `OrderedDeltaReconciler.reconcile`. */
+export type DeltaReconcileOutcome =
+  | {
+      readonly action: 'applied'
+      readonly revision: number
+      readonly persisted: boolean
+    }
+  | { readonly action: 'ignored-unloaded' }
+  | { readonly action: 'ignored-mismatch' }
+  | { readonly action: 'ignored-stale'; readonly revision: number }
+  | {
+      readonly action: 'invalidated-gap'
+      readonly expectedRevision: number
+      readonly receivedRevision: number
+    }
+  | { readonly action: 'invalidated-epoch' }
+  | { readonly action: 'invalidated-non-incremental' }
+
+/** Consumer-supplied projection and fencing hooks for ordered event streams. */
+export interface OrderedDeltaReconcilerOptions<T, TEvent> {
+  readonly resource: SyncedResource<T>
+  readonly getSnapshotRevision: (snapshot: T) => number
+  readonly getSnapshotEpoch?:
+    | ((snapshot: T) => string | number | null | undefined)
+    | undefined
+  readonly getEventRevision: (event: TEvent) => number
+  readonly getEventEpoch?:
+    | ((event: TEvent) => string | number | null | undefined)
+    | undefined
+  readonly matchesSnapshot?:
+    | ((snapshot: T, event: TEvent) => boolean)
+    | undefined
+  /**
+   * Apply a contiguous (`currentRevision + 1`) delta onto `baseData`.
+   * Return `null` when the event requires an authoritative snapshot reload.
+   */
+  readonly applyDelta: (snapshot: T, event: TEvent) => T | null
+  /**
+   * Gate IndexedDB persistence per committed delta. Defaults to `false` so hot
+   * streaming deltas update memory and UI while avoiding write amplification.
+   */
+  readonly shouldPersist?:
+    | ((nextSnapshot: T, event: TEvent) => boolean)
+    | undefined
+  /**
+   * Whether events arriving while `baseData === null` trigger `resource.invalidate()`.
+   * Defaults to `false`.
+   */
+  readonly invalidateOnUnloaded?: boolean | undefined
+  readonly onGap?:
+    | ((
+        expectedRevision: number,
+        receivedRevision: number,
+        event: TEvent,
+      ) => void)
+    | undefined
+  readonly onError?: ((error: unknown, event: TEvent) => void) | undefined
+}
+
+/** Reconciler interface normalizing ordered stream pushes over a `SyncedResource`. */
+export interface OrderedDeltaReconciler<TEvent> {
+  reconcile(event: TEvent): DeltaReconcileOutcome
 }

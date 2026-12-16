@@ -1,4 +1,5 @@
 export * from './contracts'
+export * from './delta-reconciler'
 export * from './indexeddb'
 export * from './outbox'
 export * from './resource'

@@ -42,7 +42,7 @@ Agents can read the version-specific application guide in
 | `typeferry/sqlite/server` | `node:sqlite` runtime, transactions, and live SQL publications |
 | `typeferry/sqlite/react` | React `useSqliteLivePublication` hook |
 | `typeferry/offline` | Offline access profiles and store |
-| `typeferry/sync` | Local-first IndexedDB read cache, rebaseable overlays (`SyncedResource`), and policy-aware `MutationOutbox` |
+| `typeferry/sync` | Local-first IndexedDB read cache, rebaseable overlays (`SyncedResource`), ordered stream reconciliation (`createOrderedDeltaReconciler`), and policy-aware `MutationOutbox` |
 | `typeferry/pwa` | Browser service worker registration, `createAppUpdateController`, and manual updates |
 | `typeferry/pwa/sw` | Service worker event handlers (`network-first` or `cache-first` shell, SWR fallback, warm caching) |
 | `typeferry/workos/server` | WorkOS authentication and authorization |

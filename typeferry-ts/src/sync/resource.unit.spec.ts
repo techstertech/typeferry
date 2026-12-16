@@ -322,4 +322,64 @@ describe('createSyncedResource', () => {
     queued.dispose()
     reentrant.dispose()
   })
+
+  it('tracks explicit and commit-driven activation idempotently and resets on reset or owner change', async () => {
+    const onActivate = vi.fn()
+    const storage = createMemorySyncStorage({ broadcastChannelName: null })
+    const resource = createSyncedResource<{ readonly revision: number; readonly label: string }>({
+      key: 'stream-doc',
+      schemaVersion: 1,
+      storage,
+      ownerKey: 'owner-a',
+      activate: onActivate,
+      loader: async () => ({ revision: 1, label: 'server' }),
+    })
+
+    expect(resource.getSnapshot().activated).toBe(false)
+    expect(onActivate).not.toHaveBeenCalled()
+
+    // Explicit activate() runs once and flips snapshot.activated.
+    resource.activate()
+    resource.activate()
+    expect(onActivate).toHaveBeenCalledTimes(1)
+    expect(resource.getSnapshot().activated).toBe(true)
+
+    // Subsequent refresh() reuses the existing activation.
+    await resource.refresh()
+    expect(onActivate).toHaveBeenCalledTimes(1)
+
+    // Changing owner resets activation so the next commit/settle re-activates cleanly.
+    resource.setOwnerKey('owner-b')
+    expect(resource.getSnapshot().activated).toBe(false)
+
+    resource.applyOptimistic('m1', current => ({
+      revision: current?.revision ?? 0,
+      label: 'optimistic',
+    }))
+    resource.settleOptimistic(
+      'm1',
+      { revision: 2, label: 'committed' },
+      { activate: true },
+    )
+    expect(onActivate).toHaveBeenCalledTimes(2)
+    expect(resource.getSnapshot()).toMatchObject({
+      activated: true,
+      data: { revision: 2, label: 'committed' },
+      source: 'server',
+    })
+
+    // reset() clears activated; setBaseData({ activate: true }) re-activates.
+    resource.reset()
+    expect(resource.getSnapshot().activated).toBe(false)
+    resource.setBaseData({ revision: 3, label: 'direct' }, { activate: true })
+    expect(onActivate).toHaveBeenCalledTimes(3)
+    expect(resource.getSnapshot().activated).toBe(true)
+
+    // After dispose(), activate() is a no-op.
+    resource.dispose()
+    resource.reset()
+    resource.activate()
+    expect(onActivate).toHaveBeenCalledTimes(3)
+    storage.dispose?.()
+  })
 })

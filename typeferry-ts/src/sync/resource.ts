@@ -1,6 +1,8 @@
 import type {
   BoundOptimisticPatch,
   OptimisticUpdater,
+  SetBaseDataOptions,
+  SettleOptimisticOptions,
   StoredSyncRecord,
   SyncedResource,
   SyncedResourceOptions,
@@ -21,6 +23,7 @@ function createEmptySnapshot<T>(hydrated = false): SyncedResourceSnapshot<T> {
     loading: true,
     refreshing: false,
     hydrated,
+    activated: false,
     source: 'empty',
     updatedAt: null,
     pendingMutationIds: [],
@@ -78,6 +81,7 @@ export function createSyncedResource<T>(
   let loading = true
   let refreshing = false
   let hydrated = storage === undefined
+  let activated = false
   let serverGeneration = 0
   let lifetime = 0
   let disposed = false
@@ -109,6 +113,7 @@ export function createSyncedResource<T>(
       loading: nextLoading,
       refreshing,
       hydrated,
+      activated,
       source,
       updatedAt,
       pendingMutationIds: overlays.map(entry => entry.id),
@@ -116,6 +121,13 @@ export function createSyncedResource<T>(
     for (const listener of listeners) {
       listener()
     }
+  }
+
+  const activateOnce = (): boolean => {
+    if (disposed || activated) return false
+    activated = true
+    options.activate?.()
+    return true
   }
 
   const removeOverlayById = (mutationId: string): boolean => {
@@ -327,6 +339,12 @@ export function createSyncedResource<T>(
       }
     },
 
+    activate(): void {
+      if (activateOnce()) {
+        publish()
+      }
+    },
+
     ensure(): Promise<void> {
       if (disposed) return Promise.resolve()
       if (source === 'server' && baseData !== null) {
@@ -345,10 +363,11 @@ export function createSyncedResource<T>(
 
     refresh(force = false): Promise<void> {
       if (disposed) return Promise.resolve()
-      options.activate?.()
+      const didActivate = activateOnce()
       if (!isVisible()) {
         pendingRefresh = true
         pendingForce = pendingForce || force
+        if (didActivate) publish()
         return inFlight ?? Promise.resolve()
       }
       if (inFlight !== null) {
@@ -419,8 +438,11 @@ export function createSyncedResource<T>(
       return resource.queueRefresh(force)
     },
 
-    setBaseData(data: T, commitOptions = {}): void {
+    setBaseData(data: T, commitOptions: SetBaseDataOptions = {}): void {
       if (disposed) return
+      if (commitOptions.activate === true) {
+        activateOnce()
+      }
       const commitSource = commitOptions.source ?? 'server'
       const committedAt = commitOptions.updatedAt ?? now()
       const persist = commitOptions.persist ?? commitSource === 'server'
@@ -438,14 +460,27 @@ export function createSyncedResource<T>(
       publish()
     },
 
-    settleOptimistic(mutationId: string, authoritativeBase?: T): void {
+    settleOptimistic(
+      mutationId: string,
+      authoritativeBase?: T,
+      settleOptions: SettleOptimisticOptions = {},
+    ): void {
       if (disposed) return
+      const didActivate = settleOptions.activate === true ? activateOnce() : false
       const removed = removeOverlayById(mutationId)
       if (authoritativeBase !== undefined) {
-        commitBase(authoritativeBase, 'server', now(), true)
+        const committedAt = settleOptions.updatedAt ?? now()
+        const persist = settleOptions.persist ?? true
+        commitBase(
+          authoritativeBase,
+          'server',
+          committedAt,
+          persist,
+          settleOptions.etag,
+        )
         return
       }
-      if (removed) publish()
+      if (removed || didActivate) publish()
     },
 
     rollbackOptimistic(mutationId: string): void {
@@ -477,6 +512,7 @@ export function createSyncedResource<T>(
       loading = true
       refreshing = false
       hydrated = storage === undefined
+      activated = false
       pendingRefresh = false
       pendingForce = false
       inFlight = null

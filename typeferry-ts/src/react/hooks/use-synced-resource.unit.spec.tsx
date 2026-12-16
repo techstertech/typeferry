@@ -112,4 +112,35 @@ describe('typeferry sync React hooks', () => {
     resource.dispose()
     storage.dispose?.()
   })
+
+  it('exposes activated state through useSyncedResource across commit and reset', () => {
+    const onActivate = vi.fn()
+    const resource = createSyncedResource<{ readonly count: number }>({
+      key: 'counter',
+      schemaVersion: 1,
+      activate: onActivate,
+      loader: async () => ({ count: 1 }),
+    })
+
+    const { result, unmount } = renderHook(() => useSyncedResource(resource), {
+      wrapper: StrictMode,
+    })
+
+    expect(result.current.activated).toBe(false)
+
+    act(() => {
+      resource.setBaseData({ count: 2 }, { activate: true })
+    })
+    expect(result.current.activated).toBe(true)
+    expect(result.current.data).toEqual({ count: 2 })
+    expect(onActivate).toHaveBeenCalledTimes(1)
+
+    act(() => {
+      resource.reset()
+    })
+    expect(result.current.activated).toBe(false)
+
+    unmount()
+    resource.dispose()
+  })
 })
