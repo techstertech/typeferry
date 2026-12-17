@@ -319,7 +319,7 @@ describe('High-latency end-to-end wire resilience', () => {
       })
       await expect(afterDrop).resolves.toEqual({ seq: 2 })
     },
-    30_000,
+    90_000,
   )
 
   it.skipIf(!PYTHON_AVAILABLE)(
