@@ -41,7 +41,7 @@
   "dependencies": {
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "typeferry": "https://github.com/bomshield/typeferry/releases/download/v0.42.0/typeferry-0.42.0.tgz",
+    "typeferry": "https://github.com/bomshield/typeferry/releases/download/v0.42.1/typeferry-0.42.1.tgz",
     "zod": "4.6.7"
   },
   "devDependencies": {

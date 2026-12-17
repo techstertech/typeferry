@@ -28,6 +28,46 @@ const ALLOWED_INSTALL_SCRIPTS = {
   ]),
 }
 
+/**
+ * Digest-pinned lockfile entries whose npm registry metadata sets
+ * `hasInstallScript: true` (for example from legacy `gypfile` metadata) even
+ * though the exact audited tarball ships no `preinstall`, `install`, or
+ * `postinstall` script. Keeping these entries outside
+ * `ALLOWED_INSTALL_SCRIPTS` ensures any on-disk lifecycle script in
+ * `node_modules` still fails verification.
+ */
+const ALLOWED_LOCKFILE_NOOP_METADATA = {
+  'node_modules/fsevents': {
+    version: '2.3.3',
+    resolved: 'https://registry.npmjs.org/fsevents/-/fsevents-2.3.3.tgz',
+    integrity:
+      'sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==',
+    optional: true,
+    os: ['darwin'],
+  },
+}
+
+function isAllowedLockfileNoopMetadata(pkgPath, metadata) {
+  const expected = ALLOWED_LOCKFILE_NOOP_METADATA[pkgPath]
+  if (!expected || !metadata || typeof metadata !== 'object') {
+    return false
+  }
+
+  const osList = metadata.os
+  const matchesOs =
+    Array.isArray(osList) &&
+    osList.length === expected.os.length &&
+    expected.os.every((entry, idx) => osList[idx] === entry)
+
+  return (
+    metadata.version === expected.version &&
+    metadata.resolved === expected.resolved &&
+    metadata.integrity === expected.integrity &&
+    metadata.optional === expected.optional &&
+    matchesOs
+  )
+}
+
 const LIFECYCLE_SCRIPT_KEYS = ['preinstall', 'install', 'postinstall']
 
 function collectInstalledInstallScripts(targetDir, allowlist) {
@@ -142,7 +182,10 @@ function verifyTarget(repoRoot, target) {
     if (!pkgPath || !metadata || metadata.hasInstallScript !== true) continue
 
     checked += 1
-    if (!allowlist.has(pkgPath)) {
+    if (
+      !allowlist.has(pkgPath) &&
+      !isAllowedLockfileNoopMetadata(pkgPath, metadata)
+    ) {
       unexpected.add(pkgPath)
     }
   }

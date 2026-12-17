@@ -227,3 +227,106 @@ def test_install_script_guard_scans_installed_node_modules_and_precedes_npm_ci(
                 f"{workflow_name} must run verify-install-scripts.mjs before npm ci at line {npm_idx + 1}"
             )
 
+
+def test_install_script_guard_digest_pins_noop_fsevents_metadata(
+    tmp_path: Path,
+) -> None:
+    node = subprocess.run(
+        ["mise", "exec", "--", "node", "-p", "process.execPath"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    script = ROOT / "scripts" / "verify-install-scripts.mjs"
+
+    pinned_fsevents = {
+        "version": "2.3.3",
+        "resolved": "https://registry.npmjs.org/fsevents/-/fsevents-2.3.3.tgz",
+        "integrity": (
+            "sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw=="
+        ),
+        "hasInstallScript": True,
+        "optional": True,
+        "os": ["darwin"],
+    }
+
+    fake_template = tmp_path / "template"
+    fake_template.mkdir()
+    lockfile = fake_template / "package-lock.json"
+
+    def run_guard() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [node, str(script), "template"],
+            cwd=ROOT,
+            env={**os.environ, "TYPEFERRY_REPO_ROOT": str(tmp_path)},
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+
+    # 1. Exact digest-pinned metadata passes lockfile verification.
+    lockfile.write_text(
+        json.dumps(
+            {
+                "packages": {
+                    "": {"name": "typeferry-react-template"},
+                    "node_modules/esbuild": {"hasInstallScript": True},
+                    "node_modules/fsevents": pinned_fsevents,
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    ok = run_guard()
+    assert ok.returncode == 0, ok.stderr
+
+    # 2. Mutating any pinned field fails pre-install verification.
+    mutations = [
+        {"version": "2.3.4"},
+        {"resolved": "https://evil.example/fsevents-2.3.3.tgz"},
+        {"integrity": "sha512-deadbeef"},
+        {"optional": False},
+        {"os": ["linux"]},
+    ]
+    for patch in mutations:
+        lockfile.write_text(
+            json.dumps(
+                {
+                    "packages": {
+                        "": {"name": "typeferry-react-template"},
+                        "node_modules/esbuild": {"hasInstallScript": True},
+                        "node_modules/fsevents": {**pinned_fsevents, **patch},
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        bad = run_guard()
+        assert bad.returncode == 1, f"expected failure for mutation {patch}"
+        assert "node_modules/fsevents" in bad.stderr
+
+    # 3. Real on-disk lifecycle scripts still fail even when lockfile metadata matches.
+    lockfile.write_text(
+        json.dumps(
+            {
+                "packages": {
+                    "": {"name": "typeferry-react-template"},
+                    "node_modules/esbuild": {"hasInstallScript": True},
+                    "node_modules/fsevents": pinned_fsevents,
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    fsevents_dir = fake_template / "node_modules" / "fsevents"
+    fsevents_dir.mkdir(parents=True)
+    (fsevents_dir / "package.json").write_text(
+        json.dumps({"name": "fsevents", "scripts": {"postinstall": "echo pwned"}}),
+        encoding="utf-8",
+    )
+    bad_disk = run_guard()
+    assert bad_disk.returncode == 1
+    assert "node_modules/fsevents" in bad_disk.stderr
+
+
