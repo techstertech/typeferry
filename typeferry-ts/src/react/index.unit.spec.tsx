@@ -277,7 +277,7 @@ describe('React Hooks', () => {
 
       await test.client.isConnected()
 
-      const unsub = sinon.fake.returns(Promise.resolve())
+      const unsub = sinon.fake.returns(Promise.resolve({}))
 
       test.client.channel()!.unsubscribe = unsub
 

@@ -10,7 +10,6 @@ import type {
   ServerMethods,
 } from '../utils'
 import {
-  TypeFerryEvents,
   ClientEvents,
   Environment,
   Errors,
@@ -365,7 +364,7 @@ export class Client<
       LogLevel.DEBUG,
       'setContextAndReInit: waiting for INITIALIZED',
     )
-    await this.waitFor(ClientEvents.INITIALIZED, 10000)
+    await this.waitFor(ClientEvents.INITIALIZED, DEFAULT_REQUEST_TIMEOUT_MS)
     this.logger.auth(LogLevel.DEBUG, 'setContextAndReInit: done')
   }
 
@@ -389,13 +388,9 @@ export class Client<
     this.idleTimer?.destroy()
     this.visibilityManager.destroy()
 
-    // Clear event sub/unsub timeouts.
+    // Clear event sub/unsub timeouts and pending commits.
     this.channels.forEach(channel => {
-      channel.emit(TypeFerryEvents.COMMIT_PENDING_SUBSCRIPTIONS, {})
-    })
-
-    this.channels.forEach(channel => {
-      channel.emit(TypeFerryEvents.COMMIT_PENDING_UNSUBSCRIPTIONS, {})
+      channel.cancelPendingCommits()
     })
 
     await this.clientSocket.close()
@@ -464,9 +459,10 @@ export class Client<
   }
 
   async resubscribeAllChannels() {
-    for (const [, channel] of this.channels) {
-      await channel.resubscribe()
-    }
+    const activeChannels = Array.from(this.channels.values()).filter(
+      channel => channel.events.size > 0,
+    )
+    await Promise.all(activeChannels.map(channel => channel.resubscribe()))
   }
 
   async disconnect() {
@@ -555,7 +551,13 @@ export class Client<
       return new Promise((resolve, reject) => {
         const uuid = Presentation.uuid()
         const payload = { uuid, type: PayloadType.METHOD, method, params }
-        this.clientHttp.request<R>(payload, resolve, reject, lifetime?.signal)
+        this.clientHttp.request<R>(
+          payload,
+          resolve,
+          reject,
+          lifetime?.signal,
+          lifetime ? undefined : timeout,
+        )
       })
     }
 

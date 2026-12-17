@@ -1418,5 +1418,43 @@ describe('Client', () => {
         { timeout: 5000 },
       )
     })
+
+    it('resubscribes active channels in parallel and skips empty channels', async () => {
+      const chA = client.channel('a')!
+      const chB = client.channel('b')!
+      const chEmpty = client.channel('empty')!
+
+      chA.events.add('e1')
+      chB.events.add('e2')
+
+      const order: string[] = []
+      let releaseA: (() => void) | undefined
+      let releaseB: (() => void) | undefined
+
+      vi.spyOn(chA, 'resubscribe').mockImplementation(
+        () =>
+          new Promise<Record<string, boolean>>(resolve => {
+            order.push('start:a')
+            releaseA = () => resolve({ e1: true })
+          }),
+      )
+      vi.spyOn(chB, 'resubscribe').mockImplementation(
+        () =>
+          new Promise<Record<string, boolean>>(resolve => {
+            order.push('start:b')
+            releaseB = () => resolve({ e2: true })
+          }),
+      )
+      const emptySpy = vi.spyOn(chEmpty, 'resubscribe')
+
+      const pending = client.resubscribeAllChannels()
+
+      expect(order).toEqual(['start:a', 'start:b'])
+      expect(emptySpy).not.toHaveBeenCalled()
+
+      releaseA?.()
+      releaseB?.()
+      await pending
+    })
   })
 })

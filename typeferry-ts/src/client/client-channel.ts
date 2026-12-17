@@ -4,6 +4,11 @@ import EventEmitter2 from '../utils/event-emitter'
 import { TypeFerryEvents, createIterator, Methods } from '../utils'
 import type { Client } from './client'
 import { LogLevel } from './logger'
+import { DEFAULT_REQUEST_TIMEOUT_MS } from './request-lifetime'
+
+const SUBSCRIPTION_DEBOUNCE_MS = 100
+const SUBSCRIPTION_COMMIT_TIMEOUT_MS = DEFAULT_REQUEST_TIMEOUT_MS
+const CHANNEL_CLOSED_REASON = Symbol('TypeFerryChannelClosed')
 
 export class ClientChannel extends EventEmitter2 {
   client: Client | undefined
@@ -25,7 +30,106 @@ export class ClientChannel extends EventEmitter2 {
     this.client = client
   }
   private pendingSubscriptions: Set<string> = new Set()
-  private subscribeDebounceTimeout?: ReturnType<typeof setTimeout>
+  private subscribeDebounceTimeout?: ReturnType<typeof setTimeout> | undefined
+  private pendingSubscribeResolvers: Array<
+    (result: Record<string, boolean>) => void
+  > = []
+
+  private pendingUnsubscriptions: Set<string> = new Set()
+  private unsubscribeDebounceTimeout?: ReturnType<typeof setTimeout> | undefined
+  private pendingUnsubscribeResolvers: Array<
+    (result: Record<string, boolean>) => void
+  > = []
+
+  private activeCommitControllers: Set<AbortController> = new Set()
+
+  private async commitPending(
+    kind: 'subscribe' | 'unsubscribe',
+  ): Promise<void> {
+    const client = this.requireClient()
+    const channel = this.name
+    const isSubscribe = kind === 'subscribe'
+
+    if (isSubscribe) {
+      if (this.subscribeDebounceTimeout) {
+        clearTimeout(this.subscribeDebounceTimeout)
+        this.subscribeDebounceTimeout = undefined
+      }
+    } else if (this.unsubscribeDebounceTimeout) {
+      clearTimeout(this.unsubscribeDebounceTimeout)
+      this.unsubscribeDebounceTimeout = undefined
+    }
+
+    const pendingSet = isSubscribe
+      ? this.pendingSubscriptions
+      : this.pendingUnsubscriptions
+    const resolverQueue = isSubscribe
+      ? this.pendingSubscribeResolvers
+      : this.pendingUnsubscribeResolvers
+    const eventName = isSubscribe
+      ? TypeFerryEvents.COMMIT_PENDING_SUBSCRIPTIONS
+      : TypeFerryEvents.COMMIT_PENDING_UNSUBSCRIPTIONS
+    const method = isSubscribe ? Methods.RPC_ON : Methods.RPC_OFF
+
+    const allEvents = Array.from(pendingSet)
+    pendingSet.clear()
+    const resolvers = resolverQueue.splice(0, resolverQueue.length)
+
+    if (isEmpty(allEvents)) {
+      for (const resolve of resolvers) resolve({})
+      return
+    }
+
+    const controller = new AbortController()
+    this.activeCommitControllers.add(controller)
+
+    const timeoutTimer = setTimeout(() => {
+      controller.abort(new Error(`Timed out waiting for "${eventName}"`))
+    }, SUBSCRIPTION_COMMIT_TIMEOUT_MS)
+
+    const aborted = new Promise<never>((_resolve, reject) => {
+      const onAbort = (): void => reject(controller.signal.reason)
+      if (controller.signal.aborted) onAbort()
+      else controller.signal.addEventListener('abort', onAbort, { once: true })
+    })
+    aborted.catch(() => undefined)
+
+    let result: Record<string, boolean> = {}
+    try {
+      const callPromise = client.call<unknown, Record<string, boolean>>(
+        method,
+        { events: allEvents, channel },
+        {
+          httpFallback: false,
+          timeout: SUBSCRIPTION_COMMIT_TIMEOUT_MS,
+          signal: controller.signal,
+        },
+      )
+      callPromise.catch(() => undefined)
+      result = (await Promise.race([callPromise, aborted])) ?? {}
+    } catch (error) {
+      result = {}
+      const closed =
+        error === CHANNEL_CLOSED_REASON ||
+        controller.signal.reason === CHANNEL_CLOSED_REASON
+      if (!closed && controller.signal.aborted) {
+        client.logger.subscription(
+          LogLevel.ERROR,
+          isSubscribe
+            ? 'Failed to commit subscriptions'
+            : 'Failed to commit unsubscriptions',
+          { channel: this.name, events: Array.from(this.events) },
+          error instanceof Error ? error : new Error(String(error)),
+        )
+      }
+    } finally {
+      clearTimeout(timeoutTimer)
+      this.activeCommitControllers.delete(controller)
+    }
+
+    this.emit(eventName, result)
+    for (const resolve of resolvers) resolve(result)
+  }
 
   /**
    * Commits batched subscription requests via RPC.
@@ -33,24 +137,7 @@ export class ClientChannel extends EventEmitter2 {
    * lookups don't crash with "Cannot read properties of null".
    */
   async commitPendingSubscriptions(): Promise<void> {
-    const client = this.requireClient()
-    const channel = this.name
-    const allEvents = Array.from(this.pendingSubscriptions)
-    this.pendingSubscriptions.clear()
-
-    if (!isEmpty(allEvents)) {
-      let result: Record<string, boolean> = {}
-      try {
-        result =
-          (await client.call(Methods.RPC_ON, {
-            events: allEvents,
-            channel,
-          })) ?? {}
-      } catch {
-        result = {}
-      }
-      this.emit(TypeFerryEvents.COMMIT_PENDING_SUBSCRIPTIONS, result)
-    }
+    await this.commitPending('subscribe')
   }
 
   async subscribe(event: string | string[]) {
@@ -58,62 +145,29 @@ export class ClientChannel extends EventEmitter2 {
 
     if (isEmpty(events)) return {}
 
-    for (const event of events) {
-      this.events.add(event)
-      this.pendingSubscriptions.add(event)
+    for (const item of events) {
+      this.events.add(item)
+      this.pendingSubscriptions.add(item)
     }
 
     if (this.subscribeDebounceTimeout) {
       clearTimeout(this.subscribeDebounceTimeout)
     }
 
+    const promise = new Promise<Record<string, boolean>>(resolve => {
+      this.pendingSubscribeResolvers.push(resolve)
+    })
+
     this.subscribeDebounceTimeout = setTimeout(
       this.commitPendingSubscriptions.bind(this),
-      100,
+      SUBSCRIPTION_DEBOUNCE_MS,
     )
 
-    try {
-      // Wait longer (15s) during reconnection when network may be slow
-      const [result] = await this.waitFor(
-        TypeFerryEvents.COMMIT_PENDING_SUBSCRIPTIONS,
-        15000,
-      )
-
-      return result
-    } catch (error) {
-      this.requireClient().logger.subscription(
-        LogLevel.ERROR,
-        'Failed to commit subscriptions',
-        { channel: this.name, events: Array.from(this.events) },
-        error as Error,
-      )
-      return {}
-    }
+    return promise
   }
 
-  private pendingUnsubscriptions: Set<string> = new Set()
-  private unsubscribeDebounceTimeout?: ReturnType<typeof setTimeout>
-
   async commitPendingUnsubscriptions() {
-    const client = this.requireClient()
-    const channel = this.name
-    const allEvents = Array.from(this.pendingUnsubscriptions)
-    this.pendingUnsubscriptions.clear()
-
-    if (!isEmpty(allEvents)) {
-      let result = null
-
-      try {
-        result = await client.call(Methods.RPC_OFF, {
-          events: allEvents,
-          channel,
-        })
-      } catch {
-        result = {}
-      }
-
-      this.emit(TypeFerryEvents.COMMIT_PENDING_UNSUBSCRIPTIONS, result)
-    }
+    await this.commitPending('unsubscribe')
   }
 
   async unsubscribe(event: string | string[]) {
@@ -121,37 +175,57 @@ export class ClientChannel extends EventEmitter2 {
 
     if (isEmpty(events)) return {}
 
-    for (const event of events) {
-      this.events.delete(event)
-      this.pendingUnsubscriptions.add(event)
+    for (const item of events) {
+      this.events.delete(item)
+      this.pendingUnsubscriptions.add(item)
     }
 
     if (this.unsubscribeDebounceTimeout) {
       clearTimeout(this.unsubscribeDebounceTimeout)
     }
 
+    const promise = new Promise<Record<string, boolean>>(resolve => {
+      this.pendingUnsubscribeResolvers.push(resolve)
+    })
+
     this.unsubscribeDebounceTimeout = setTimeout(
       this.commitPendingUnsubscriptions.bind(this),
-      100,
+      SUBSCRIPTION_DEBOUNCE_MS,
     )
 
-    try {
-      // Wait longer (15s) during reconnection when network may be slow
-      const [result] = await this.waitFor(
-        TypeFerryEvents.COMMIT_PENDING_UNSUBSCRIPTIONS,
-        15000,
-      )
+    return promise
+  }
 
-      return result
-    } catch (error) {
-      this.requireClient().logger.subscription(
-        LogLevel.ERROR,
-        'Failed to commit unsubscriptions',
-        { channel: this.name, events: Array.from(this.events) },
-        error as Error,
-      )
-      return {}
+  /**
+   * Cancels pending debounced and in-flight subscription/unsubscription commits
+   * during client teardown without emitting false timeout errors.
+   */
+  cancelPendingCommits(): void {
+    if (this.subscribeDebounceTimeout) {
+      clearTimeout(this.subscribeDebounceTimeout)
+      this.subscribeDebounceTimeout = undefined
     }
+    if (this.unsubscribeDebounceTimeout) {
+      clearTimeout(this.unsubscribeDebounceTimeout)
+      this.unsubscribeDebounceTimeout = undefined
+    }
+
+    this.pendingSubscriptions.clear()
+    this.pendingUnsubscriptions.clear()
+
+    for (const resolve of this.pendingSubscribeResolvers.splice(0)) {
+      resolve({})
+    }
+    for (const resolve of this.pendingUnsubscribeResolvers.splice(0)) {
+      resolve({})
+    }
+
+    for (const controller of Array.from(this.activeCommitControllers)) {
+      controller.abort(CHANNEL_CLOSED_REASON)
+    }
+
+    this.emit(TypeFerryEvents.COMMIT_PENDING_SUBSCRIPTIONS, {})
+    this.emit(TypeFerryEvents.COMMIT_PENDING_UNSUBSCRIPTIONS, {})
   }
 
   async resubscribe() {

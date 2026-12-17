@@ -41,6 +41,60 @@ describe('ClientHttp', () => {
       }),
     )
   })
+
+  it('aborts a stalled fetch at timeoutMs and clears timers when resolved early', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.mocked(global.fetch).mockImplementationOnce((_input, init) => {
+        return new Promise((_resolve, reject) => {
+          const signal = init?.signal
+          signal?.addEventListener('abort', () => reject(signal.reason), {
+            once: true,
+          })
+        })
+      })
+
+      const resolve = vi.fn()
+      const reject = vi.fn()
+      const pending = clientHttp.request(
+        { method: 'slow.call' },
+        resolve,
+        reject,
+        undefined,
+        50,
+      )
+
+      await vi.advanceTimersByTimeAsync(50)
+      await pending
+
+      expect(resolve).not.toHaveBeenCalled()
+      expect(reject).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'TypeFerry: Request timed out' }),
+      )
+
+      const spyClearTimeout = vi.spyOn(globalThis, 'clearTimeout')
+      vi.mocked(global.fetch).mockResolvedValueOnce({
+        status: 200,
+        text: () => Promise.resolve('{"t":"rpc:res","id":"1","result":"ok"}'),
+      } as Response)
+
+      const okResolve = vi.fn()
+      const okReject = vi.fn()
+      await clientHttp.request(
+        { method: 'fast.call' },
+        okResolve,
+        okReject,
+        undefined,
+        500,
+      )
+
+      expect(okResolve).toHaveBeenCalledWith('ok')
+      expect(okReject).not.toHaveBeenCalled()
+      expect(spyClearTimeout).toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe('ClientHttp error handling', () => {

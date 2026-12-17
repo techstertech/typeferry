@@ -1,5 +1,5 @@
 import { EJSON } from '../ejson'
-import { throwIfAborted } from '../utils/abort'
+import { getAbortReason, throwIfAborted } from '../utils/abort'
 import {
   CLIENT_ID_HEADER_KEY,
   ClientEvents,
@@ -83,13 +83,34 @@ export class ClientHttp {
     resolve: Resolve<TResult> | null,
     reject: Reject,
     signal?: AbortSignal,
+    timeoutMs?: number,
   ) {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let forwardAbort: (() => void) | undefined
+    let effectiveSignal = signal
+
+    if (timeoutMs !== undefined && timeoutMs > 0) {
+      const controller = new AbortController()
+      if (signal) {
+        if (signal.aborted) {
+          controller.abort(getAbortReason(signal))
+        } else {
+          forwardAbort = (): void => controller.abort(getAbortReason(signal))
+          signal.addEventListener('abort', forwardAbort, { once: true })
+        }
+      }
+      timer = setTimeout(() => {
+        controller.abort(new Error('TypeFerry: Request timed out'))
+      }, Math.max(0, timeoutMs))
+      effectiveSignal = controller.signal
+    }
+
     try {
-      throwIfAborted(signal)
+      throwIfAborted(effectiveSignal)
       const httpFetch = this.client.options.httpFetch ?? fetch
       const data = await httpFetch(this.uri, {
         method: 'POST',
-        ...(signal ? { signal } : {}),
+        ...(effectiveSignal ? { signal: effectiveSignal } : {}),
         headers: {
           [CLIENT_ID_HEADER_KEY]: this.client.uuid,
           Accept: 'text/plain, */*',
@@ -105,7 +126,7 @@ export class ClientHttp {
         }),
       })
 
-      throwIfAborted(signal)
+      throwIfAborted(effectiveSignal)
 
       if (data.status !== 200) {
         const errorText = await data.text()
@@ -137,7 +158,7 @@ export class ClientHttp {
       if (!resolve) return
 
       const response = await data.text()
-      throwIfAborted(signal)
+      throwIfAborted(effectiveSignal)
 
       const decoded = Presentation.decode<
         Presentation.Payload & { result: TResult }
@@ -160,6 +181,11 @@ export class ClientHttp {
       )
 
       return reject(error)
+    } finally {
+      if (timer) clearTimeout(timer)
+      if (signal && forwardAbort) {
+        signal.removeEventListener('abort', forwardAbort)
+      }
     }
   }
 }

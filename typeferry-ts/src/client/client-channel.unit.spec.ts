@@ -80,10 +80,18 @@ describe('ClientChannel', () => {
 
       await promise
 
-      expect(mockClient.call).toHaveBeenCalledWith(Methods.RPC_ON, {
-        events: ['my-event'],
-        channel: 'test-channel',
-      })
+      expect(mockClient.call).toHaveBeenCalledWith(
+        Methods.RPC_ON,
+        {
+          events: ['my-event'],
+          channel: 'test-channel',
+        },
+        expect.objectContaining({
+          httpFallback: false,
+          timeout: 20_000,
+          signal: expect.any(AbortSignal),
+        }),
+      )
     })
 
     it('debounces multiple subscribe calls', async () => {
@@ -96,10 +104,18 @@ describe('ClientChannel', () => {
 
       // Both events should have been batched into one call
       expect(mockClient.call).toHaveBeenCalledTimes(1)
-      expect(mockClient.call).toHaveBeenCalledWith(Methods.RPC_ON, {
-        events: ['e1', 'e2'],
-        channel: 'test-channel',
-      })
+      expect(mockClient.call).toHaveBeenCalledWith(
+        Methods.RPC_ON,
+        {
+          events: ['e1', 'e2'],
+          channel: 'test-channel',
+        },
+        expect.objectContaining({
+          httpFallback: false,
+          timeout: 20_000,
+          signal: expect.any(AbortSignal),
+        }),
+      )
     })
 
     it('clears existing debounce timeout when called again (line 132)', async () => {
@@ -129,8 +145,8 @@ describe('ClientChannel', () => {
       // Advance past the 100ms debounce
       await vi.advanceTimersByTimeAsync(100)
 
-      // Advance past the 15s waitFor timeout
-      await vi.advanceTimersByTimeAsync(15000)
+      // Advance past the 20s waitFor timeout
+      await vi.advanceTimersByTimeAsync(20000)
 
       const result = await promise
 
@@ -155,6 +171,57 @@ describe('ClientChannel', () => {
 
       // waitFor resolves with {} from the emit, subscribe returns it
       expect(result).toEqual({})
+    })
+
+    it('isolates overlapping subscribe batches instead of sharing one completion event', async () => {
+      let resolveFirst: ((value: Record<string, boolean>) => void) | undefined
+      let resolveSecond: ((value: Record<string, boolean>) => void) | undefined
+      mockClient.call
+        .mockImplementationOnce(
+          () =>
+            new Promise<Record<string, boolean>>(resolve => {
+              resolveFirst = resolve
+            }),
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise<Record<string, boolean>>(resolve => {
+              resolveSecond = resolve
+            }),
+        )
+
+      const first = channel.subscribe('e1')
+      await vi.advanceTimersByTimeAsync(100)
+
+      const second = channel.subscribe('e2')
+      await vi.advanceTimersByTimeAsync(100)
+
+      let secondSettled = false
+      void second.then(() => {
+        secondSettled = true
+      })
+
+      resolveFirst?.({ e1: true })
+      await expect(first).resolves.toEqual({ e1: true })
+      await Promise.resolve()
+      expect(secondSettled).toBe(false)
+
+      resolveSecond?.({ e2: true })
+      await expect(second).resolves.toEqual({ e2: true })
+    })
+
+    it('cancelPendingCommits resolves pending callers without logging false timeouts', async () => {
+      mockClient.call.mockImplementation(() => new Promise(() => {}))
+
+      const inFlight = channel.subscribe('e1')
+      await vi.advanceTimersByTimeAsync(100)
+      const debounced = channel.subscribe('e2')
+
+      channel.cancelPendingCommits()
+
+      await expect(inFlight).resolves.toEqual({})
+      await expect(debounced).resolves.toEqual({})
+      expect(mockClient.logger.subscription).not.toHaveBeenCalled()
     })
   })
 
@@ -196,10 +263,18 @@ describe('ClientChannel', () => {
       await vi.advanceTimersByTimeAsync(100)
       await promise
 
-      expect(mockClient.call).toHaveBeenCalledWith(Methods.RPC_OFF, {
-        events: ['my-event'],
-        channel: 'test-channel',
-      })
+      expect(mockClient.call).toHaveBeenCalledWith(
+        Methods.RPC_OFF,
+        {
+          events: ['my-event'],
+          channel: 'test-channel',
+        },
+        expect.objectContaining({
+          httpFallback: false,
+          timeout: 20_000,
+          signal: expect.any(AbortSignal),
+        }),
+      )
     })
 
     it('clears existing debounce timeout when called again', async () => {
@@ -222,9 +297,9 @@ describe('ClientChannel', () => {
 
       const promise = channel.unsubscribe('fail-event')
 
-      // Advance past debounce and waitFor timeout
+      // Advance past debounce and 20s timeout
       await vi.advanceTimersByTimeAsync(100)
-      await vi.advanceTimersByTimeAsync(15000)
+      await vi.advanceTimersByTimeAsync(20000)
 
       const result = await promise
 
@@ -248,10 +323,18 @@ describe('ClientChannel', () => {
       await vi.advanceTimersByTimeAsync(100)
       await promise
 
-      expect(mockClient.call).toHaveBeenCalledWith(Methods.RPC_ON, {
-        events: expect.arrayContaining(['e1', 'e2']),
-        channel: 'test-channel',
-      })
+      expect(mockClient.call).toHaveBeenCalledWith(
+        Methods.RPC_ON,
+        {
+          events: expect.arrayContaining(['e1', 'e2']),
+          channel: 'test-channel',
+        },
+        expect.objectContaining({
+          httpFallback: false,
+          timeout: 20_000,
+          signal: expect.any(AbortSignal),
+        }),
+      )
     })
   })
 
