@@ -44,6 +44,26 @@ export interface ResolveWebAuthnConfigOptions {
  */
 const LOCAL_WEBAUTHN_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 
+const VALID_WEBAUTHN_TRANSPORTS: ReadonlySet<WebAuthnAuthenticatorTransport> = new Set([
+  'ble',
+  'cable',
+  'hybrid',
+  'internal',
+  'nfc',
+  'smart-card',
+  'usb',
+])
+
+function normalizeWebAuthnTransports(
+  transports: readonly string[] | undefined,
+): WebAuthnAuthenticatorTransport[] {
+  if (!transports) return []
+  return transports.filter(
+    (transport): transport is WebAuthnAuthenticatorTransport =>
+      VALID_WEBAUTHN_TRANSPORTS.has(transport as WebAuthnAuthenticatorTransport),
+  )
+}
+
 export function resolveWebAuthnConfig(options: ResolveWebAuthnConfigOptions = {}): WebAuthnConfig {
   const host = options.host?.trim()
 
@@ -312,7 +332,7 @@ export function createWebAuthnHandlers<TUserId = string, TChallengeId = string>(
         credentialId: verifiedCredential.id,
         publicKey: isoBase64URL.fromBuffer(verifiedCredential.publicKey),
         counter: verifiedCredential.counter,
-        transports: verifiedCredential.transports ?? [],
+        transports: normalizeWebAuthnTransports(verifiedCredential.transports),
         name,
         createdAt: now,
         lastUsedAt: now,

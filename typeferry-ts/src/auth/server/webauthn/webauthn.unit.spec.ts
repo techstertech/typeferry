@@ -234,4 +234,67 @@ describe('server WebAuthn handlers', () => {
       }).success,
     ).toBe(false)
   })
+
+  it('retains known WebAuthn transports and filters unknown future transports during registration', async () => {
+    const challenges = new Map<string, { id: string; challenge: string; type: 'registration' | 'authentication'; userId?: string }>()
+    const savedTransports: Array<readonly string[] | undefined> = []
+
+    const handlers = createWebAuthnHandlers({
+      getConfig: () => ({ rpId: 'example.com', rpName: 'Example', origin: 'https://example.com' }),
+      challenges: {
+        create: async input => {
+          const id = `ch-${challenges.size + 1}`
+          challenges.set(id, { id, ...input })
+          return { id }
+        },
+        consume: async id => {
+          const existing = challenges.get(id) ?? null
+          challenges.delete(id)
+          return existing
+        },
+      },
+      credentials: {
+        listForUser: async () => [],
+        saveCredential: async (_userId, credential) => {
+          savedTransports.push(credential.transports)
+        },
+        findByCredentialId: async () => null,
+        updateCounter: async () => true,
+      },
+    })
+
+    mocks.generateRegistrationOptions.mockResolvedValueOnce({ challenge: 'reg-challenge-transports' })
+    const regOpts = await handlers.createRegistrationOptions({
+      userId: 'user-1',
+      userName: 'user@example.com',
+    })
+
+    mocks.verifyRegistrationResponse.mockResolvedValueOnce({
+      verified: true,
+      registrationInfo: {
+        credential: {
+          id: 'cred-transports',
+          publicKey: new Uint8Array([1, 2, 3]),
+          counter: 0,
+          transports: ['internal', 'future-transport', 'hybrid', 'unknown'],
+        },
+      },
+    })
+
+    const verified = await handlers.verifyRegistration({
+      userId: 'user-1',
+      challengeId: regOpts.challengeId,
+      credential: {
+        id: 'cred-transports',
+        rawId: 'cred-transports',
+        type: 'public-key',
+        response: { clientDataJSON: 'c', attestationObject: 'a' },
+        clientExtensionResults: {},
+      },
+      name: 'Device',
+    })
+
+    expect(verified.credential.transports).toEqual(['internal', 'hybrid'])
+    expect(savedTransports).toEqual([['internal', 'hybrid']])
+  })
 })

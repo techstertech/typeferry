@@ -215,8 +215,8 @@
   "peerDependencies": {
     "@capacitor/core": ">=8 <9",
     "@react-oauth/google": ">=0.12",
-    "@simplewebauthn/browser": ">=13 <14",
-    "@simplewebauthn/server": ">=13 <14",
+    "@simplewebauthn/browser": ">=13 <15",
+    "@simplewebauthn/server": ">=13 <15",
     "@workos-inc/node": ">=12 <13",
     "mongodb": ">=6",
     "react": ">=18"
@@ -249,8 +249,8 @@
     "@capacitor/core": "^8.6.3",
     "@capacitor/ios": "^8.6.3",
     "@react-oauth/google": "^0.13.5",
-    "@simplewebauthn/browser": "^13.3.0",
-    "@simplewebauthn/server": "^13.3.2",
+    "@simplewebauthn/browser": "^14.2.0",
+    "@simplewebauthn/server": "^14.2.1",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^24.19.4",
     "@types/react": "^19.3.3",
