@@ -532,7 +532,7 @@ describe('HTTP security headers middleware and resolution', () => {
       )
 
       const fallbackResponse = await fetch(
-        `http://${HOST}:${staticServer.port}/gh/techstertech/typeferry`,
+        `http://${HOST}:${staticServer.port}/gh/bomshield/typeferry`,
       )
 
       expect(fallbackResponse.status).toBe(200)

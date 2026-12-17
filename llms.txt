@@ -8,44 +8,44 @@ instructions are separate from application guidance.
 
 ## Application development
 
-- [TypeFerry skill](https://github.com/techstertech/typeferry/blob/main/skills/typeferry/SKILL.md): Select only the references needed for the current task. Copy the entire skill directory when installing.
+- [TypeFerry skill](https://github.com/bomshield/typeferry/blob/main/skills/typeferry/SKILL.md): Select only the references needed for the current task. Copy the entire skill directory when installing.
 
-- [Application framework](https://github.com/techstertech/typeferry/blob/main/docs/typescript/application-framework.md): Canonical commands (`develop`, `test`, `build`), conventions, configuration, migration, upgrades, and troubleshooting.
-- [AI agent application guide](https://github.com/techstertech/typeferry/blob/main/docs/agents/application-development.md): Supported structure, public imports, commands, configuration, implementation workflow, safety boundaries, and completion checks.
-- [Getting started](https://github.com/techstertech/typeferry/blob/main/docs/getting-started.md): Run the React and Node.js template with in-memory storage.
-- [Application template](https://github.com/techstertech/typeferry/blob/main/template/README.md): Executable consumer application and production workflow.
-- [TypeScript package](https://github.com/techstertech/typeferry/blob/main/typeferry-ts/README.md): Published package entry points and API overview.
+- [Application framework](https://github.com/bomshield/typeferry/blob/main/docs/typescript/application-framework.md): Canonical commands (`develop`, `test`, `build`), conventions, configuration, migration, upgrades, and troubleshooting.
+- [AI agent application guide](https://github.com/bomshield/typeferry/blob/main/docs/agents/application-development.md): Supported structure, public imports, commands, configuration, implementation workflow, safety boundaries, and completion checks.
+- [Getting started](https://github.com/bomshield/typeferry/blob/main/docs/getting-started.md): Run the React and Node.js template with in-memory storage.
+- [Application template](https://github.com/bomshield/typeferry/blob/main/template/README.md): Executable consumer application and production workflow.
+- [TypeScript package](https://github.com/bomshield/typeferry/blob/main/typeferry-ts/README.md): Published package entry points and API overview.
 
 ## TypeScript features
 
-- [Server and RPC](https://github.com/techstertech/typeferry/blob/main/docs/typescript/server-rpc.md): Server lifecycle, namespaces, methods, Zod validation, protection, and caching.
-- [Server HTTP utilities](https://github.com/techstertech/typeferry/blob/main/docs/typescript/server-http.md): Private byte-range responses, RFC 5987 `Content-Disposition`, conditional headers, and SSRF-safe DNS-pinned outbound fetching (`typeferry/server/http`).
-- [Client](https://github.com/techstertech/typeferry/blob/main/docs/typescript/client.md): Framework-agnostic HTTP and WebSocket client, plus local-first caching and optimistic mutations (`typeferry/sync`).
-- [React](https://github.com/techstertech/typeferry/blob/main/docs/typescript/react.md): Provider, hooks (`useRpc`, `useMethod`, `useRemoteEvent`, `useSubscribe`, `useSyncedResource`, `useOptimisticMutation`, `useMongoLivePublication`), RPC state, and subscriptions.
-- [Authentication](https://github.com/techstertech/typeferry/blob/main/docs/typescript/authentication.md): Context, sessions, cookies, OAuth, Web Locks refresh, and security boundaries.
-- [WorkOS AuthKit and RBAC](https://github.com/techstertech/typeferry/blob/main/docs/typescript/workos.md): Sealed-cookie BFF (`typeferry/workos/server`), `@RequireOrg`, `@RequirePermission`, webhook revocation, React provider, and `createFakeWorkOS`.
-- [Events and channels](https://github.com/techstertech/typeferry/blob/main/docs/typescript/events-and-channels.md): Real-time publication, invalidation patterns, and `revalidateOnDelivery`.
-- [MongoDB](https://github.com/techstertech/typeferry/blob/main/docs/typescript/mongodb.md): Typed collections, schemas, change streams, and live publications.
-- [SQLite](https://github.com/techstertech/typeferry/blob/main/docs/typescript/sqlite.md): Zero-daemon `node:sqlite` runtime, nestable transactions, and server-owned live SQL publications (`typeferry/sqlite`, `typeferry/sqlite/server`, `typeferry/sqlite/react`).
-- [EJSON](https://github.com/techstertech/typeferry/blob/main/docs/typescript/ejson.md): Extended wire-safe value serialization (`Date`, `Uint8Array`, `RegExp`, `ObjectId`, custom codecs).
-- [Local document collections](https://github.com/techstertech/typeferry/blob/main/docs/typescript/minimongo.md): Immutable, event-driven in-memory Mongo-style collections.
-- [iOS applications](https://github.com/techstertech/typeferry/blob/main/docs/typescript/ios-applications.md): Optional Capacitor iOS build, native bridge sync, doctor, and simulator commands.
-- [Native authentication](https://github.com/techstertech/typeferry/blob/main/docs/typescript/native-authentication.md): Native session handoff and storage boundaries on iOS.
-- [Deployment](https://github.com/techstertech/typeferry/blob/main/docs/typescript/deployment.md): Production build and operational checklist.
+- [Server and RPC](https://github.com/bomshield/typeferry/blob/main/docs/typescript/server-rpc.md): Server lifecycle, namespaces, methods, Zod validation, protection, and caching.
+- [Server HTTP utilities](https://github.com/bomshield/typeferry/blob/main/docs/typescript/server-http.md): Private byte-range responses, RFC 5987 `Content-Disposition`, conditional headers, and SSRF-safe DNS-pinned outbound fetching (`typeferry/server/http`).
+- [Client](https://github.com/bomshield/typeferry/blob/main/docs/typescript/client.md): Framework-agnostic HTTP and WebSocket client, plus local-first caching and optimistic mutations (`typeferry/sync`).
+- [React](https://github.com/bomshield/typeferry/blob/main/docs/typescript/react.md): Provider, hooks (`useRpc`, `useMethod`, `useRemoteEvent`, `useSubscribe`, `useSyncedResource`, `useOptimisticMutation`, `useMongoLivePublication`), RPC state, and subscriptions.
+- [Authentication](https://github.com/bomshield/typeferry/blob/main/docs/typescript/authentication.md): Context, sessions, cookies, OAuth, Web Locks refresh, and security boundaries.
+- [WorkOS AuthKit and RBAC](https://github.com/bomshield/typeferry/blob/main/docs/typescript/workos.md): Sealed-cookie BFF (`typeferry/workos/server`), `@RequireOrg`, `@RequirePermission`, webhook revocation, React provider, and `createFakeWorkOS`.
+- [Events and channels](https://github.com/bomshield/typeferry/blob/main/docs/typescript/events-and-channels.md): Real-time publication, invalidation patterns, and `revalidateOnDelivery`.
+- [MongoDB](https://github.com/bomshield/typeferry/blob/main/docs/typescript/mongodb.md): Typed collections, schemas, change streams, and live publications.
+- [SQLite](https://github.com/bomshield/typeferry/blob/main/docs/typescript/sqlite.md): Zero-daemon `node:sqlite` runtime, nestable transactions, and server-owned live SQL publications (`typeferry/sqlite`, `typeferry/sqlite/server`, `typeferry/sqlite/react`).
+- [EJSON](https://github.com/bomshield/typeferry/blob/main/docs/typescript/ejson.md): Extended wire-safe value serialization (`Date`, `Uint8Array`, `RegExp`, `ObjectId`, custom codecs).
+- [Local document collections](https://github.com/bomshield/typeferry/blob/main/docs/typescript/minimongo.md): Immutable, event-driven in-memory Mongo-style collections.
+- [iOS applications](https://github.com/bomshield/typeferry/blob/main/docs/typescript/ios-applications.md): Optional Capacitor iOS build, native bridge sync, doctor, and simulator commands.
+- [Native authentication](https://github.com/bomshield/typeferry/blob/main/docs/typescript/native-authentication.md): Native session handoff and storage boundaries on iOS.
+- [Deployment](https://github.com/bomshield/typeferry/blob/main/docs/typescript/deployment.md): Production build and operational checklist.
 
 ## Other servers
 
-- [Python](https://github.com/techstertech/typeferry/blob/main/typeferry-py/README.md): Server library and tests.
-- [Go](https://github.com/techstertech/typeferry/blob/main/typeferry-go/README.md): Server packages and adapters.
+- [Python](https://github.com/bomshield/typeferry/blob/main/typeferry-py/README.md): Server library and tests.
+- [Go](https://github.com/bomshield/typeferry/blob/main/typeferry-go/README.md): Server packages and adapters.
 
 ## Contracts and release integrity
 
-- [Application framework conventions](https://github.com/techstertech/typeferry/blob/main/docs/architecture/application-framework-toolchain.md): Framework-owned commands, defaults, configuration, and boundaries.
-- [Wire protocol](https://github.com/techstertech/typeferry/blob/main/PROTOCOL.md): Normative cross-language protocol across TypeScript, Go, and Python.
-- [Declarative conformance (`TFTest IR v1`)](https://github.com/techstertech/typeferry/blob/main/docs/conformance/README.md): Schema-validated unit tables and real-wire protocol scenarios.
-- [Release status and verification](https://github.com/techstertech/typeferry/blob/main/RELEASING.md): GitHub Release tarballs, SHA-256 digests, and SLSA/SBOM attestation checks.
-- [Documentation home](https://github.com/techstertech/typeferry/blob/main/docs/README.md): Complete documentation map, including Python and Go servers.
+- [Application framework conventions](https://github.com/bomshield/typeferry/blob/main/docs/architecture/application-framework-toolchain.md): Framework-owned commands, defaults, configuration, and boundaries.
+- [Wire protocol](https://github.com/bomshield/typeferry/blob/main/PROTOCOL.md): Normative cross-language protocol across TypeScript, Go, and Python.
+- [Declarative conformance (`TFTest IR v1`)](https://github.com/bomshield/typeferry/blob/main/docs/conformance/README.md): Schema-validated unit tables and real-wire protocol scenarios.
+- [Release status and verification](https://github.com/bomshield/typeferry/blob/main/RELEASING.md): GitHub Release tarballs, SHA-256 digests, and SLSA/SBOM attestation checks.
+- [Documentation home](https://github.com/bomshield/typeferry/blob/main/docs/README.md): Complete documentation map, including Python and Go servers.
 
 ## Optional maintainer context
 
-- [Repository agent router](https://github.com/techstertech/typeferry/blob/main/docs/agents/README.md): Use only when changing TypeFerry itself, not a consumer application.
+- [Repository agent router](https://github.com/bomshield/typeferry/blob/main/docs/agents/README.md): Use only when changing TypeFerry itself, not a consumer application.

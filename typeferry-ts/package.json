@@ -302,11 +302,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/techstertech/typeferry.git",
+    "url": "git+https://github.com/bomshield/typeferry.git",
     "directory": "typeferry-ts"
   },
-  "homepage": "https://github.com/techstertech/typeferry#readme",
+  "homepage": "https://github.com/bomshield/typeferry#readme",
   "bugs": {
-    "url": "https://github.com/techstertech/typeferry/issues"
+    "url": "https://github.com/bomshield/typeferry/issues"
   }
 }

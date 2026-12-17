@@ -6,8 +6,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/leonardoventurini/typeferry/typeferry-go/protocol"
-	"github.com/leonardoventurini/typeferry/typeferry-go/runtime"
+	"github.com/bomshield/typeferry/typeferry-go/protocol"
+	"github.com/bomshield/typeferry/typeferry-go/runtime"
 )
 
 func FuzzHandleMalformedHTTPRequests(f *testing.F) {

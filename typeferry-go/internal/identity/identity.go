@@ -5,7 +5,7 @@ package identity
 import (
 	"math"
 
-	"github.com/leonardoventurini/typeferry/typeferry-go/ejson"
+	"github.com/bomshield/typeferry/typeferry-go/ejson"
 )
 
 func Accepted(value ejson.Value) bool {

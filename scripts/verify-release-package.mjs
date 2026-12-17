@@ -5,9 +5,9 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const EXPECTED_NAME = "typeferry";
-const REPOSITORY_URL = "git+https://github.com/techstertech/typeferry.git";
-const HOMEPAGE_URL = "https://github.com/techstertech/typeferry#readme";
-const BUGS_URL = "https://github.com/techstertech/typeferry/issues";
+const REPOSITORY_URL = "git+https://github.com/bomshield/typeferry.git";
+const HOMEPAGE_URL = "https://github.com/bomshield/typeferry#readme";
+const BUGS_URL = "https://github.com/bomshield/typeferry/issues";
 const ROOT_DIR = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
@@ -202,7 +202,7 @@ async function validatePackageFiles(manifest, fileEntries) {
   const packagedAgentsPath = path.join(PACKAGE_DIR, "dist/AGENTS.md");
   if (existsSync(packagedAgentsPath)) {
     const agentsContents = await readFile(packagedAgentsPath, "utf8");
-    const expectedTemplateUrl = `https://github.com/techstertech/typeferry/tree/v${manifest.version}/template`;
+    const expectedTemplateUrl = `https://github.com/bomshield/typeferry/tree/v${manifest.version}/template`;
     assert(
       agentsContents.includes(expectedTemplateUrl),
       `dist/AGENTS.md must reference ${expectedTemplateUrl}`,

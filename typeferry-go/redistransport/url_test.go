@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/leonardoventurini/typeferry/typeferry-go/runtime"
+	"github.com/bomshield/typeferry/typeferry-go/runtime"
 )
 
 func TestParseURLSupportsValkeyAndTLSAndFailsClosedOnInvalidSchemes(t *testing.T) {

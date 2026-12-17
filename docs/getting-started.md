@@ -14,7 +14,7 @@ The template pins its runtime in `template/.mise.toml` and uses its own npm proj
 ## 1. Clone and install
 
 ```sh
-git clone https://github.com/techstertech/typeferry.git
+git clone https://github.com/bomshield/typeferry.git
 cd typeferry/template
 mise install
 export PATH="$(dirname "$(mise which node)"):$PATH"

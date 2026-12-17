@@ -61,7 +61,7 @@ verify-template-release:
     set -euo pipefail
 
     curl --fail --silent --show-error --location --max-time 20 \
-      https://api.github.com/repos/techstertech/typeferry/releases/latest |
+      https://api.github.com/repos/bomshield/typeferry/releases/latest |
       jq -er --slurpfile app template/package.json --slurpfile lock template/package-lock.json '
         (.tag_name | ltrimstr("v")) as $version |
         (.assets | map(select(.name == "typeferry-\($version).tgz")) | first.browser_download_url) as $url |

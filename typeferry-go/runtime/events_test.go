@@ -5,8 +5,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/leonardoventurini/typeferry/typeferry-go/ejson"
-	"github.com/leonardoventurini/typeferry/typeferry-go/protocol"
+	"github.com/bomshield/typeferry/typeferry-go/ejson"
+	"github.com/bomshield/typeferry/typeferry-go/protocol"
 )
 
 type recordingSocket struct {

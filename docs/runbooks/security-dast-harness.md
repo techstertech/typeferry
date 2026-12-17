@@ -90,5 +90,5 @@ Verify no orphaned DAST containers, images, or internal networks remain (`docker
 If DAST uncovers an exploitable vulnerability on `main` or in a published tarball (`v0.21.0`):
 
 1. Do **not** commit exploit payloads to public pull requests before mitigation is ready.
-2. Open or update a private advisory per [`SECURITY.md`](../../SECURITY.md) (`https://github.com/techstertech/typeferry/security/advisories/new`).
+2. Open or update a private advisory per [`SECURITY.md`](../../SECURITY.md) (`https://github.com/bomshield/typeferry/security/advisories/new`).
 3. If remediation alters wire envelopes, default error codes, or cross-language behavior, escalate via [`docs/runbooks/protocol-changes.md`](protocol-changes.md) and update `typeferry-ts`, `typeferry-py`, and `typeferry-go` together.

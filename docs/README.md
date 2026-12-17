@@ -4,7 +4,7 @@ New to TypeFerry? [Run the message app](getting-started.md), then follow a messa
 from the [React component](../template/client/app.tsx) to the [server method](../template/server/methods/messages.ts).
 
 Already have an app? [Install the TypeScript package](../typeferry-ts/README.md)
-from [GitHub Releases](https://github.com/techstertech/typeferry/releases).
+from [GitHub Releases](https://github.com/bomshield/typeferry/releases).
 Check [release status and verification](../RELEASING.md) before upgrading.
 
 ## Choose a starting point

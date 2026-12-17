@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/leonardoventurini/typeferry/typeferry-go/ejson"
+	"github.com/bomshield/typeferry/typeferry-go/ejson"
 )
 
 func TestAuthenticatedCachedMethodsKeepCallerResultsSeparate(t *testing.T) {

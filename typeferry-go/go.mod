@@ -1,4 +1,4 @@
-module github.com/leonardoventurini/typeferry/typeferry-go
+module github.com/bomshield/typeferry/typeferry-go
 
 go 1.27
 

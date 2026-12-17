@@ -22,7 +22,7 @@ Do **not** open a public GitHub issue for suspected security vulnerabilities.
 
 Report vulnerabilities privately through GitHub Security Advisories:
 
-- [Report a vulnerability privately](https://github.com/techstertech/typeferry/security/advisories/new)
+- [Report a vulnerability privately](https://github.com/bomshield/typeferry/security/advisories/new)
 
 Include:
 
@@ -41,7 +41,7 @@ Include:
 ## Verifying Release Artifacts
 
 TypeScript releases are distributed exclusively as verified tarballs on
-[GitHub Releases](https://github.com/techstertech/typeferry/releases), never
+[GitHub Releases](https://github.com/bomshield/typeferry/releases), never
 on `registry.npmjs.org`. Each release includes:
 
 - `typeferry-<version>.tgz`
@@ -51,9 +51,9 @@ on `registry.npmjs.org`. Each release includes:
   GitHub CLI:
 
 ```sh
-gh attestation verify typeferry-<version>.tgz --repo techstertech/typeferry
+gh attestation verify typeferry-<version>.tgz --repo bomshield/typeferry
 gh attestation verify typeferry-<version>.tgz \
-  --repo techstertech/typeferry \
+  --repo bomshield/typeferry \
   --predicate-type https://spdx.dev/Document
 ```
 

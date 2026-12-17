@@ -415,7 +415,7 @@ def test_package_manifest_and_lock_guard_against_npm_publication() -> None:
     assert "publishConfig" not in manifest
     assert (
         manifest["repository"]["url"]
-        == "git+https://github.com/techstertech/typeferry.git"
+        == "git+https://github.com/bomshield/typeferry.git"
     )
     assert package_lock["name"] == "typeferry"
     assert package_lock["version"] == manifest["version"]
@@ -434,7 +434,7 @@ def test_template_consumes_github_release_tarball() -> None:
 
     tarball_url = template_manifest["dependencies"]["typeferry"]
     assert re.fullmatch(
-        r"https://github\.com/techstertech/typeferry/releases/download/v\d+\.\d+\.\d+/typeferry-\d+\.\d+\.\d+\.tgz",
+        r"https://github\.com/bomshield/typeferry/releases/download/v\d+\.\d+\.\d+/typeferry-\d+\.\d+\.\d+\.tgz",
         tarball_url,
     )
     assert (
@@ -495,14 +495,14 @@ const sample = [
 ].join('\\n')
 
 const rendered = renderPackagedAgentGuide(sample, '0.26.0')
-assert.match(rendered, /https:\\/\\/github\\.com\\/techstertech\\/typeferry\\/tree\\/v0\\.26\\.0\\/template/u)
+assert.match(rendered, /https:\\/\\/github\\.com\\/bomshield\\/typeferry\\/tree\\/v0\\.26\\.0\\/template/u)
 assert.match(rendered, /node_modules\\/typeferry\\/dist\\/AGENTS\\.md/u)
-assert.ok(rendered.includes('[Router](https://github.com/techstertech/typeferry/blob/v0.26.0/docs/agents/README.md)'))
-assert.ok(rendered.includes('[Sibling](https://github.com/techstertech/typeferry/blob/v0.26.0/docs/agents/other.md)'))
-assert.ok(rendered.includes('[Template](https://github.com/techstertech/typeferry/tree/v0.26.0/template)'))
+assert.ok(rendered.includes('[Router](https://github.com/bomshield/typeferry/blob/v0.26.0/docs/agents/README.md)'))
+assert.ok(rendered.includes('[Sibling](https://github.com/bomshield/typeferry/blob/v0.26.0/docs/agents/other.md)'))
+assert.ok(rendered.includes('[Template](https://github.com/bomshield/typeferry/tree/v0.26.0/template)'))
 assert.ok(rendered.includes('[Anchor](#section)'))
-assert.ok(rendered.includes('[Doc](https://github.com/techstertech/typeferry/blob/v0.26.0/docs/typescript/client.md#usage)'))
-assert.ok(rendered.includes('[Titled](https://github.com/techstertech/typeferry/blob/v0.26.0/docs/typescript/client.md "Client Guide")'))
+assert.ok(rendered.includes('[Doc](https://github.com/bomshield/typeferry/blob/v0.26.0/docs/typescript/client.md#usage)'))
+assert.ok(rendered.includes('[Titled](https://github.com/bomshield/typeferry/blob/v0.26.0/docs/typescript/client.md "Client Guide")'))
 assert.ok(rendered.includes('[External](https://example.test)'))
 assert.ok(rendered.includes('Inside fence [Example](relative.md)'))
 assert.ok(rendered.includes('Inside tilde fence [Nested](../../secret.md)'))

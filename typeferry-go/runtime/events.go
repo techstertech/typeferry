@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/leonardoventurini/typeferry/typeferry-go/ejson"
-	"github.com/leonardoventurini/typeferry/typeferry-go/protocol"
+	"github.com/bomshield/typeferry/typeferry-go/ejson"
+	"github.com/bomshield/typeferry/typeferry-go/protocol"
 )
 
 // Socket is the narrow runtime-facing part of a WebSocket connection.

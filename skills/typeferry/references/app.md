@@ -1,7 +1,7 @@
 # Project setup, CLI or builds
 
 For a new TypeScript app, use a verified GitHub Release archive from
-`techstertech/typeferry`. Match Node and npm to its manifest. The reference
+`bomshield/typeferry`. Match Node and npm to its manifest. The reference
 template pins a specific archive and uses development credentials and memory storage.
 
 For the conventional layout, start with `client/index.html` and `server/index.ts`.

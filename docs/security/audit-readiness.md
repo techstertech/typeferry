@@ -18,16 +18,16 @@ Normative wire semantics live in [`PROTOCOL.md`](../../PROTOCOL.md). Trust bound
 
 ### Verify a published TypeScript package
 
-Choose the exact [GitHub Release](https://github.com/techstertech/typeferry/releases)
+Choose the exact [GitHub Release](https://github.com/bomshield/typeferry/releases)
 under review. Download the archive, checksum and attestation bundle into
 an empty directory. Set `archive` to the downloaded tarball's filename.
 Run each check there and stop on failure. Record the tag and results.
 
 ```sh
 shasum -a 256 -c "${archive}.sha256"
-gh attestation verify "$archive" --repo techstertech/typeferry
-gh attestation verify "$archive" --repo techstertech/typeferry --bundle "${archive}.intoto.jsonl"
-gh attestation verify "$archive" --repo techstertech/typeferry --predicate-type https://spdx.dev/Document
+gh attestation verify "$archive" --repo bomshield/typeferry
+gh attestation verify "$archive" --repo bomshield/typeferry --bundle "${archive}.intoto.jsonl"
+gh attestation verify "$archive" --repo bomshield/typeferry --predicate-type https://spdx.dev/Document
 ```
 
 ---
@@ -136,4 +136,4 @@ For dynamic grey-box verification against a containerized target stack, follow [
 
 ## Coordinated Disclosure
 
-Report suspected vulnerabilities privately through GitHub Security Advisories per [`SECURITY.md`](../../SECURITY.md) (`https://github.com/techstertech/typeferry/security/advisories/new`). Do not open public issues with exploit details or unpatched security findings.
+Report suspected vulnerabilities privately through GitHub Security Advisories per [`SECURITY.md`](../../SECURITY.md) (`https://github.com/bomshield/typeferry/security/advisories/new`). Do not open public issues with exploit details or unpatched security findings.

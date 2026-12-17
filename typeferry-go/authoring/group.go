@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/leonardoventurini/typeferry/typeferry-go/runtime"
+	"github.com/bomshield/typeferry/typeferry-go/runtime"
 )
 
 type Options struct {

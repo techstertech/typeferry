@@ -17,7 +17,7 @@ const APPLICATION_DEVELOPMENT_GUIDE_PATH = new URL(
   '../../docs/agents/application-development.md',
   import.meta.url,
 )
-const TYPEFERRY_REPOSITORY_URL = 'https://github.com/techstertech/typeferry'
+const TYPEFERRY_REPOSITORY_URL = 'https://github.com/bomshield/typeferry'
 const SEMVER_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u
 const MARKDOWN_LINK_PATTERN = /(\[[^\]]+\]\()([^)\s]+)((?:\s+"[^"]*")?\))/gu
 const FENCE_OPEN_PATTERN = /^[ ]{0,3}(`{3,}|~{3,})/u

@@ -10,11 +10,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/leonardoventurini/typeferry/typeferry-go/ejson"
-	"github.com/leonardoventurini/typeferry/typeferry-go/httptransport"
-	"github.com/leonardoventurini/typeferry/typeferry-go/protocol"
-	"github.com/leonardoventurini/typeferry/typeferry-go/runtime"
-	"github.com/leonardoventurini/typeferry/typeferry-go/websocket"
+	"github.com/bomshield/typeferry/typeferry-go/ejson"
+	"github.com/bomshield/typeferry/typeferry-go/httptransport"
+	"github.com/bomshield/typeferry/typeferry-go/protocol"
+	"github.com/bomshield/typeferry/typeferry-go/runtime"
+	"github.com/bomshield/typeferry/typeferry-go/websocket"
 )
 
 func main() {

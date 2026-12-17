@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/leonardoventurini/typeferry/typeferry-go/ejson"
+	"github.com/bomshield/typeferry/typeferry-go/ejson"
 )
 
 const (

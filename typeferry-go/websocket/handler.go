@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/leonardoventurini/typeferry/typeferry-go/protocol"
-	"github.com/leonardoventurini/typeferry/typeferry-go/runtime"
+	"github.com/bomshield/typeferry/typeferry-go/protocol"
+	"github.com/bomshield/typeferry/typeferry-go/runtime"
 )
 
 const (

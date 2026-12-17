@@ -5,7 +5,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/leonardoventurini/typeferry/typeferry-go/ejson"
+	"github.com/bomshield/typeferry/typeferry-go/ejson"
 )
 
 func TestAuthenticationUsesJavaScriptTruthiness(t *testing.T) {

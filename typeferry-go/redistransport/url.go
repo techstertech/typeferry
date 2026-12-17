@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net/url"
 
-	"github.com/leonardoventurini/typeferry/typeferry-go/runtime"
+	"github.com/bomshield/typeferry/typeferry-go/runtime"
 	"github.com/redis/go-redis/v9"
 )
 

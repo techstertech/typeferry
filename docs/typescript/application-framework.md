@@ -15,7 +15,7 @@ application, choose a task:
 ## Install and add scripts
 
 ```sh
-npm install https://github.com/techstertech/typeferry/releases/download/v0.38.1/typeferry-0.38.1.tgz
+npm install https://github.com/bomshield/typeferry/releases/download/v0.38.1/typeferry-0.38.1.tgz
 ```
 
 Expose the package-owned commands through the application manifest:
@@ -596,7 +596,7 @@ that workflow.
 
 ## Upgrade
 
-Choose a [release](https://github.com/techstertech/typeferry/releases) and review its changes.
+Choose a [release](https://github.com/bomshield/typeferry/releases) and review its changes.
 Use the [install command](#install-and-add-scripts) with the chosen version in both the tag and filename.
 Then verify the application from its root.
 

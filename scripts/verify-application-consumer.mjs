@@ -837,7 +837,7 @@ async function verifyTemplateReferenceSurface(applicationRoot, cleanNoticeEnv) {
       'utf8',
     ),
   )
-  const expectedTemplateUrl = `https://github.com/techstertech/typeferry/tree/v${installedManifest.version}/template`
+  const expectedTemplateUrl = `https://github.com/bomshield/typeferry/tree/v${installedManifest.version}/template`
 
   const packagedAgents = await readFile(
     path.join(applicationRoot, 'node_modules/typeferry/dist/AGENTS.md'),

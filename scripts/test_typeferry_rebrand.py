@@ -45,7 +45,7 @@ class TypeFerryRebrandTest(unittest.TestCase):
         self.assertIs(True, package_json.get("private"))
         self.assertNotIn("publishConfig", package_json)
         self.assertEqual(
-            "git+https://github.com/techstertech/typeferry.git",
+            "git+https://github.com/bomshield/typeferry.git",
             package_json["repository"]["url"],
         )
 
@@ -85,7 +85,7 @@ class TypeFerryRebrandTest(unittest.TestCase):
 
         self.assertRegex(
             tarball_url,
-            r"^https://github\.com/techstertech/typeferry/releases/download/v\d+\.\d+\.\d+/typeferry-\d+\.\d+\.\d+\.tgz$",
+            r"^https://github\.com/bomshield/typeferry/releases/download/v\d+\.\d+\.\d+/typeferry-\d+\.\d+\.\d+\.tgz$",
         )
         installed = package_lock["packages"]["node_modules/typeferry"]
         self.assertEqual(tarball_url, installed["resolved"])

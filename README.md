@@ -7,7 +7,7 @@
 
 # TypeFerry
 
-[![Release](https://img.shields.io/github/v/release/techstertech/typeferry)](https://github.com/techstertech/typeferry/releases)
+[![Release](https://img.shields.io/github/v/release/bomshield/typeferry)](https://github.com/bomshield/typeferry/releases)
 
 **Call server methods from TypeScript and get live updates when data changes.**
 
@@ -24,7 +24,7 @@ The example is a React message list with a Node.js server. You need Git and
 can try it without setting up a database.
 
 ```sh
-git clone https://github.com/techstertech/typeferry.git
+git clone https://github.com/bomshield/typeferry.git
 cd typeferry/template
 mise install
 export PATH="$(dirname "$(mise which node)"):$PATH"

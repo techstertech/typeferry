@@ -6,11 +6,11 @@ contract. React, MongoDB, and SQLite integrations are optional.
 
 ## Get started
 
-- For a working application, follow the [template quickstart](https://github.com/techstertech/typeferry/blob/main/docs/getting-started.md). The template has its own dependency lockfile.
+- For a working application, follow the [template quickstart](https://github.com/bomshield/typeferry/blob/main/docs/getting-started.md). The template has its own dependency lockfile.
 - For a new integration, install the release archive from GitHub. This package requires Node.js `>=24.19.0 <27` and npm `11.17.0`.
 
 ```sh
-npm install https://github.com/techstertech/typeferry/releases/download/v0.38.1/typeferry-0.38.1.tgz
+npm install https://github.com/bomshield/typeferry/releases/download/v0.38.1/typeferry-0.38.1.tgz
 ```
 
 See [a typed method](#define-and-serve-a-typed-method) or run `npx typeferry --help`.
@@ -128,7 +128,7 @@ application `dependencies`, and the application must ship them in its
 production runtime installation.
 
 See the full
-[application framework guide](https://github.com/techstertech/typeferry/blob/main/docs/typescript/application-framework.md)
+[application framework guide](https://github.com/bomshield/typeferry/blob/main/docs/typescript/application-framework.md)
 for command behavior, test discovery, every configuration field, migration,
 ownership boundaries, upgrades, and troubleshooting.
 
@@ -239,4 +239,4 @@ npm pack --dry-run
 
 ## Guides
 
-Start at the [documentation home](https://github.com/techstertech/typeferry/blob/main/docs/README.md) or jump to the [application framework](https://github.com/techstertech/typeferry/blob/main/docs/typescript/application-framework.md), [server and RPC](https://github.com/techstertech/typeferry/blob/main/docs/typescript/server-rpc.md), [client](https://github.com/techstertech/typeferry/blob/main/docs/typescript/client.md), [React](https://github.com/techstertech/typeferry/blob/main/docs/typescript/react.md), [authentication](https://github.com/techstertech/typeferry/blob/main/docs/typescript/authentication.md), [events and channels](https://github.com/techstertech/typeferry/blob/main/docs/typescript/events-and-channels.md), [MongoDB](https://github.com/techstertech/typeferry/blob/main/docs/typescript/mongodb.md), [EJSON](https://github.com/techstertech/typeferry/blob/main/docs/typescript/ejson.md), or [deployment](https://github.com/techstertech/typeferry/blob/main/docs/typescript/deployment.md).
+Start at the [documentation home](https://github.com/bomshield/typeferry/blob/main/docs/README.md) or jump to the [application framework](https://github.com/bomshield/typeferry/blob/main/docs/typescript/application-framework.md), [server and RPC](https://github.com/bomshield/typeferry/blob/main/docs/typescript/server-rpc.md), [client](https://github.com/bomshield/typeferry/blob/main/docs/typescript/client.md), [React](https://github.com/bomshield/typeferry/blob/main/docs/typescript/react.md), [authentication](https://github.com/bomshield/typeferry/blob/main/docs/typescript/authentication.md), [events and channels](https://github.com/bomshield/typeferry/blob/main/docs/typescript/events-and-channels.md), [MongoDB](https://github.com/bomshield/typeferry/blob/main/docs/typescript/mongodb.md), [EJSON](https://github.com/bomshield/typeferry/blob/main/docs/typescript/ejson.md), or [deployment](https://github.com/bomshield/typeferry/blob/main/docs/typescript/deployment.md).

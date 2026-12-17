@@ -8,7 +8,7 @@ import type { ResolvedApplicationConfig } from './config'
  * Canonical TypeFerry GitHub repository URL.
  */
 export const TYPEFERRY_REPOSITORY_URL =
-  'https://github.com/techstertech/typeferry'
+  'https://github.com/bomshield/typeferry'
 
 /**
  * Relative path to the bundled offline agent guide inside consumer

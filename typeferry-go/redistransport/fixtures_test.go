@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/leonardoventurini/typeferry/typeferry-go/runtime"
+	"github.com/bomshield/typeferry/typeferry-go/runtime"
 )
 
 type fakePublisher struct{ channel, payload string }

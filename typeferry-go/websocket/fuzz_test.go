@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/leonardoventurini/typeferry/typeferry-go/runtime"
+	"github.com/bomshield/typeferry/typeferry-go/runtime"
 )
 
 func FuzzReceiveMalformedFrames(f *testing.F) {

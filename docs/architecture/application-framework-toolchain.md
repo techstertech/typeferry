@@ -316,7 +316,7 @@ while release inspection enforces separation between runtime and tooling code.
 The intended upgrade installs the target GitHub Release tarball:
 
 ```sh
-npm install https://github.com/techstertech/typeferry/releases/download/v<version>/typeferry-<version>.tgz
+npm install https://github.com/bomshield/typeferry/releases/download/v<version>/typeferry-<version>.tgz
 npm test
 npm run build
 ```

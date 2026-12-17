@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/leonardoventurini/typeferry/typeferry-go/ejson"
-	"github.com/leonardoventurini/typeferry/typeferry-go/runtime"
+	"github.com/bomshield/typeferry/typeferry-go/ejson"
+	"github.com/bomshield/typeferry/typeferry-go/runtime"
 )
 
 func TestHTTPUpgradeOriginAndRPC(t *testing.T) {

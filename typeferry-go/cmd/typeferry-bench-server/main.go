@@ -25,12 +25,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/leonardoventurini/typeferry/typeferry-go/auth"
-	"github.com/leonardoventurini/typeferry/typeferry-go/ejson"
-	"github.com/leonardoventurini/typeferry/typeferry-go/httptransport"
-	"github.com/leonardoventurini/typeferry/typeferry-go/protocol"
-	tf "github.com/leonardoventurini/typeferry/typeferry-go/runtime"
-	"github.com/leonardoventurini/typeferry/typeferry-go/websocket"
+	"github.com/bomshield/typeferry/typeferry-go/auth"
+	"github.com/bomshield/typeferry/typeferry-go/ejson"
+	"github.com/bomshield/typeferry/typeferry-go/httptransport"
+	"github.com/bomshield/typeferry/typeferry-go/protocol"
+	tf "github.com/bomshield/typeferry/typeferry-go/runtime"
+	"github.com/bomshield/typeferry/typeferry-go/websocket"
 )
 
 const (

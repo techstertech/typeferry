@@ -13,10 +13,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/leonardoventurini/typeferry/typeferry-go/ejson"
-	authidentity "github.com/leonardoventurini/typeferry/typeferry-go/internal/identity"
-	"github.com/leonardoventurini/typeferry/typeferry-go/protocol"
-	"github.com/leonardoventurini/typeferry/typeferry-go/runtime"
+	"github.com/bomshield/typeferry/typeferry-go/ejson"
+	authidentity "github.com/bomshield/typeferry/typeferry-go/internal/identity"
+	"github.com/bomshield/typeferry/typeferry-go/protocol"
+	"github.com/bomshield/typeferry/typeferry-go/runtime"
 )
 
 const AuthenticationTimeout = 5 * time.Second
