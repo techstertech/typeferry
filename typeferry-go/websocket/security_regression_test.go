@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/coder/websocket"
 	"github.com/bomshield/typeferry/typeferry-go/ejson"
 	"github.com/bomshield/typeferry/typeferry-go/protocol"
 	"github.com/bomshield/typeferry/typeferry-go/runtime"
+	"github.com/coder/websocket"
 )
 
 type blockingSocket struct {

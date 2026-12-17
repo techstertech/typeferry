@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/coder/websocket"
 	"github.com/bomshield/typeferry/typeferry-go/ejson"
 	"github.com/bomshield/typeferry/typeferry-go/protocol"
 	tf "github.com/bomshield/typeferry/typeferry-go/runtime"
+	"github.com/coder/websocket"
 )
 
 func TestCrudValidationAndMiddleware(t *testing.T) {

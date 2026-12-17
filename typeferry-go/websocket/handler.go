@@ -12,9 +12,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/coder/websocket"
 	"github.com/bomshield/typeferry/typeferry-go/protocol"
 	"github.com/bomshield/typeferry/typeferry-go/runtime"
+	"github.com/coder/websocket"
 )
 
 const (
