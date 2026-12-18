@@ -7,7 +7,7 @@ contract. React, MongoDB, and SQLite integrations are optional.
 ## Get started
 
 - For a working application, follow the [template quickstart](https://github.com/bomshield/typeferry/blob/main/docs/getting-started.md). The template has its own dependency lockfile.
-- For a new integration, install the release archive from GitHub. This package requires Node.js `>=24.19.0 <27` and npm `11.17.0`.
+- For a new integration, install the release archive from GitHub. This package requires Node.js `>=24.19.0 <25 || >=26.15.1 <27` and npm `>=11.17.0 <12`.
 
 ```sh
 npm install https://github.com/bomshield/typeferry/releases/download/v0.38.1/typeferry-0.38.1.tgz

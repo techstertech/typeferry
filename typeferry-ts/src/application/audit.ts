@@ -9,6 +9,13 @@ import type { ResolvedApplicationConfig } from './config'
 /** Official Node.js release index audited for same-major security floors. */
 export const NODE_RELEASE_INDEX_URL = 'https://nodejs.org/dist/index.json'
 
+/**
+ * Explicit same-major security floors for vulnerabilities whose fixed release
+ * (such as Node.js 26.15.1 for CVE-2026-143945) is not yet flagged with
+ * `security: true` in the upstream Node.js release index.
+ */
+const KNOWN_NODE_SECURITY_FLOORS = new Map<string, string>([['26', '26.15.1']])
+
 /** Maximum attempts used when retrying transient npm registry failures. */
 export const MAX_AUDIT_ATTEMPTS = 12
 
@@ -134,7 +141,9 @@ export function assessNodeSecurity(
     throw new Error(`Node.js ${version} is not an exact published release.`)
   }
 
-  const majorPrefix = `v${version.split('.')[0]}.`
+  const major = version.split('.')[0] ?? ''
+  const majorPrefix = `v${major}.`
+  const knownFloor = KNOWN_NODE_SECURITY_FLOORS.get(major)
   const securityReleases = releases
     .filter(
       (release) =>
@@ -143,7 +152,12 @@ export function assessNodeSecurity(
         !release.version.includes('-'),
     )
     .map((release) => release.version.slice(1))
-    .sort(compareVersions)
+
+  if (knownFloor !== undefined) {
+    securityReleases.push(knownFloor)
+  }
+
+  securityReleases.sort(compareVersions)
 
   const securityVersion = securityReleases.at(-1)
   if (!securityVersion) {

@@ -47,6 +47,37 @@ describe('assessNodeSecurity', () => {
       assessNodeSecurity('20.1.0', [{ version: 'v20.1.0', security: false }]),
     ).toThrow('No security release metadata for Node.js 20.x.')
   })
+
+  it('enforces the Node.js 26.15.1 security floor for CVE-2026-143945 even when upstream metadata marks it false', () => {
+    const node26Releases = [
+      { version: 'v26.15.1', security: false },
+      { version: 'v26.15.0', security: true },
+      { version: 'v26.5.1', security: false },
+    ] as const
+
+    expect(assessNodeSecurity('26.15.0', node26Releases)).toEqual({
+      version: '26.15.0',
+      securityVersion: '26.15.1',
+      vulnerable: true,
+    })
+
+    expect(assessNodeSecurity('26.15.1', node26Releases)).toEqual({
+      version: '26.15.1',
+      securityVersion: '26.15.1',
+      vulnerable: false,
+    })
+
+    expect(
+      assessNodeSecurity('26.15.1', [
+        { version: 'v26.16.0', security: true },
+        ...node26Releases,
+      ]),
+    ).toEqual({
+      version: '26.15.1',
+      securityVersion: '26.16.0',
+      vulnerable: true,
+    })
+  })
 })
 
 describe('auditNodeRuntime', () => {

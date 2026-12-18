@@ -41,7 +41,9 @@ class TypeFerryRebrandTest(unittest.TestCase):
             (REPO_ROOT / "typeferry-ts/package.json").read_text(encoding="utf-8")
         )
         self.assertEqual(PUBLIC_TYPESCRIPT_NAME, package_json["name"])
-        self.assertEqual(">=24.19.0 <27", package_json["engines"]["node"])
+        self.assertEqual(
+            ">=24.19.0 <25 || >=26.15.1 <27", package_json["engines"]["node"]
+        )
         self.assertIs(True, package_json.get("private"))
         self.assertNotIn("publishConfig", package_json)
         self.assertEqual(

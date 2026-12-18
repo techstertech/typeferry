@@ -67,9 +67,6 @@ updates:
       # Major production/public-API upgrade deferred to a dedicated migration PR.
       - dependency-name: "redis"
         versions: [">= 5.0.0"]
-      # Major Hono v5 upgrade (ESM-only, stricter types) deferred to a dedicated migration PR.
-      - dependency-name: "hono"
-        versions: [">= 5.0.0"]
       # Keep TypeScript major upgrades deliberate and aligned across packages.
       - dependency-name: "typescript"
         versions: [">= 6.0.0"]
