@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2026-12-18
 
+- chore(release): prepare TypeScript 0.43.0 GitHub Release
 - feat(server)!: upgrade `hono` runtime dependency from `4.13.x` to `^5.0.3`. Downstream consumers must migrate to Hono v5 requirements: ESM-only package (`tsconfig.json` `moduleResolution` must be `bundler`, `node16`, or `nodenext`; avoid `"module": "node16"` with Hono ESM imports), `c.req.json()` returns `Promise<unknown>`, unkeyed `c.req.query()` / `c.req.queries()` include `undefined` values, non-`Error` throws route to `onError`, `c.json(undefined)` throws `TypeError`, wildcard routing rules (`*`) tightened, Hono signed cookies bind cookie names (invalidating v4 cookies), and removed APIs moved to `@hono/<runtime>`, `hono/mount`, and `hono/route`.
 - security(node): address Node.js 26 `JSON.parse()` vulnerability (`CVE-2026-143945`) by tightening consumer `engines.node` to `>=24.19.0 <25 || >=26.15.1 <27`, widening `engines.npm` to `>=11.17.0 <12` for Node `26.15.1`'s bundled npm, and enforcing the `26.15.1` security floor in `typeferry audit`.
 
