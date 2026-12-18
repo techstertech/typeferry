@@ -44,7 +44,7 @@ gh attestation verify "$archive" --repo bomshield/typeferry --predicate-type htt
 | WorkOS AuthKit BFF, native PKCE, RBAC & revocation | `src/workos/server/`, `src/workos/react/` | — | — | RFC 6265 cookies, HMAC login `state`, `native.redirectUris` scheme/query/fragment blocks, S256 PKCE, `Sec-Fetch-Site: same-origin` + `Referer` CSRF checks, single-use WS tickets, expired-JWT logout revocation fan-out |
 | SQLite WAL live queries & browser isolation | `src/sqlite/server/`, `src/sqlite/{client,window}.ts` | — | — | `PRAGMA query_only = ON`, allowlisted tables, `authorize()` on initial subscribe and cached resync, splice bounds, zero `node:*` imports in client code |
 | Browser default origin & `develop` WS proxy | `src/client/backend-origin.ts`, `src/client/client.ts`, `src/application/proxy.ts` | — | — | `http(s)`/`ws(s)` validation without credential leakage, `'null'` origin rejection, CRLF / `Transfer-Encoding` smuggling protection on non-101 proxy rejections |
-| Reference application & container build | `template/server/`, `template/client/`, `template/Dockerfile` | — | — | Digest-pinned base image (`node:26.5.1-bookworm-slim@sha256:...`), non-root `USER node`, lockfile install-script allowlist |
+| Reference application & container build | `template/server/`, `template/client/`, `template/Dockerfile` | — | — | Digest-pinned base image (`node:26.15.1-bookworm-slim@sha256:...`), non-root `USER node`, lockfile install-script allowlist |
 
 ---
 

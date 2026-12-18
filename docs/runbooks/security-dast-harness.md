@@ -33,7 +33,7 @@ Run optional grey-box Dynamic Application Security Testing (DAST) against an eph
 
 3. **Build and launch the containerized `template/` target:**
 
-   Build from [`template/Dockerfile`](../../template/Dockerfile) (which already pins `node:26.5.1-bookworm-slim@sha256:...` and runs as non-root `USER node`) and start the container attached to the internal network using the variables required by [`template/server/config/environment.ts`](../../template/server/config/environment.ts):
+   Build from [`template/Dockerfile`](../../template/Dockerfile) (which already pins `node:26.15.1-bookworm-slim@sha256:...` and runs as non-root `USER node`) and start the container attached to the internal network using the variables required by [`template/server/config/environment.ts`](../../template/server/config/environment.ts):
 
    ```sh
    docker build -t "typeferry-dast-target:${run_id}" ./template

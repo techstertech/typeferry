@@ -295,7 +295,7 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 26.5.1
+          node-version: 26.15.1
           cache: npm
           cache-dependency-path: template/package-lock.json
 
@@ -303,8 +303,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(node --version)" = "v26.5.1"
-          test "$(npm --version)" = "11.17.0"
+          test "$(node --version)" = "v26.15.1"
+          test "$(npm --version)" = "11.21.3"
 
       - name: Verify install-script allowlist
         run: node ../scripts/verify-install-scripts.mjs template

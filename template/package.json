@@ -3,20 +3,20 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "packageManager": "npm@11.17.0",
+  "packageManager": "npm@11.21.3",
   "engines": {
-    "node": "26.5.1",
-    "npm": "11.17.0"
+    "node": "26.15.1",
+    "npm": "11.21.3"
   },
   "devEngines": {
     "runtime": {
       "name": "node",
-      "version": "26.5.1",
+      "version": "26.15.1",
       "onFail": "error"
     },
     "packageManager": {
       "name": "npm",
-      "version": "11.17.0",
+      "version": "11.21.3",
       "onFail": "error"
     }
   },
@@ -41,7 +41,7 @@
   "dependencies": {
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "typeferry": "https://github.com/bomshield/typeferry/releases/download/v0.42.1/typeferry-0.42.1.tgz",
+    "typeferry": "https://github.com/bomshield/typeferry/releases/download/v0.43.0/typeferry-0.43.0.tgz",
     "zod": "4.6.7"
   },
   "devDependencies": {
