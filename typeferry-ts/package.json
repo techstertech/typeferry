@@ -252,7 +252,7 @@
     "@simplewebauthn/browser": "^14.2.0",
     "@simplewebauthn/server": "^14.2.1",
     "@testing-library/react": "^16.3.3",
-    "@types/node": "^24.19.4",
+    "@types/node": "^24.19.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@types/sinon": "^22.0.2",
